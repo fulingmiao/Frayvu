@@ -4,7 +4,7 @@
 namespace qf {
 namespace {
 UINT useDpi(UINT dpi,HMONITOR monitor,bool normal,Box size={0,0,W,H}) {
-    if (!normal || !monitor) return dpi;
+    if ((!normal && size.w<barSize.w) || !monitor) return dpi;
     MONITORINFO mi{};mi.cbSize=sizeof mi;
     if (!GetMonitorInfoW(monitor,&mi)) return dpi;
     return std::min({dpi,UINT((width(mi.rcWork)-8)*96/size.w),UINT((height(mi.rcWork)-8)*96/size.h)});
@@ -73,7 +73,7 @@ void App::layout(bool floating) {
     auto r=mi.rcWork;
     const bool editor=wide(page) && !floating;
     if(!floating) frame=editor?studioSize:Box{0,0,W,H};
-    else frame=page==Page::Countdown?Box{0,0,252,77}:Box{0,0,372,54};
+    else frame=page==Page::Countdown?Box{0,0,252,77}:(sketch.editing?paletteSize:barSize);
     dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating,frame));scale=dpi/96;
     if(editor) {
         frame.w=std::clamp(float(preferredSize.w),frame.w,std::max(frame.w,(width(r)-8)/scale));
@@ -566,9 +566,12 @@ void App::snapshots(const fs::path& dir) {
     }
     enter(Page::Countdown);counter=3;frame={0,0,252,77};render(L"countdown");
     enter(Page::Recording);
-    frame={0,0,372,54};
+    frame=barSize;
     control.ready=true;control.elapsed=65*sec;control.level=.5f;
     render(L"bar");canvas.dark=true;render(L"barDark");control.pause=true;render(L"barPause");control.pause=false;canvas.dark=false;
+    frame=paletteSize;sketch.editing=true;render(L"barPen");render(L"barPen100",1);
+    sketch.white=true;sketch.tool=Nib::Marker;canvas.dark=true;render(L"barBoard");render(L"barBoard100",1);
+    sketch.reset();canvas.dark=false;
     keys.fill(false);
     DestroyWindow(hwnd);
 }

@@ -540,6 +540,7 @@ void App::wheel(int d) {
 }
 
 void App::onKey(int k) {
+    if(sketchKey(k))return;
     if(rates.open){typeRate(k);return;}
     if(k==VK_ESCAPE && (desk.drag!=Drag::None || movingAnchor || decor.drag>=0)) {
         desk.drag=Drag::None;movingAnchor=false;decor.drag=-1;pressed=-1;
@@ -613,7 +614,7 @@ void App::hotkey(int n) {
     if (page==Page::Recording) {
         if(n==0) stop();
         else if (n==1 && control.ready && !control.finish) control.pause=!control.pause;
-        else if (n==2 && control.ready && !control.pause && !control.hiddenTarget) control.manual=true;
+        else if (n==2 && !sketch.editing && control.ready && !control.pause && !control.hiddenTarget) control.manual=true;
         redraw();return;
     }
     if (page==Page::Home && pop.items.empty() && (n==0 || n==3)) request(n==3);
@@ -666,9 +667,11 @@ void App::start() {
 }
 void App::stop() {
     if(page==Page::Countdown) {restoreHome();return;}
-    if(page==Page::Recording) {control.finish=true;redraw();}
+    if(page==Page::Recording) {control.finish=true;sketch.sync();redraw();}
 }
 void App::restoreHome() {
+    sketch.reset();
+    control.ink.reset();
     KillTimer(hwnd,1);
     UnregisterHotKey(hwnd,104);
     if (screenGuard) SetWindowDisplayAffinity(hwnd,WDA_NONE);
@@ -701,6 +704,7 @@ void App::tray(bool show) {
 }
 void App::hideBar() {
     if (!trayVisible && !keys[0]) return;
+    if(sketch.editing)sketchMode(false);
     minimizedByUser=true;
     ShowWindow(hwnd,SW_HIDE);
 }
@@ -716,6 +720,10 @@ void App::trayMenu() {
     Finally remove([menu]{DestroyMenu(menu);});
     if (screenGuard || target.mode==Mode::Window)
         AppendMenuW(menu,MF_STRING,1,IsWindowVisible(hwnd)?L"隐藏悬浮条":L"显示悬浮条");
+    if(!shooting && control.ready && !control.finish && (screenGuard || target.mode==Mode::Window)) {
+        AppendMenuW(menu,MF_STRING,6,sketch.editing?L"退出画笔，恢复鼠标":L"屏幕画笔");
+        AppendMenuW(menu,MF_STRING,7,sketch.white?L"返回屏幕":L"切换白板");
+    }
     AppendMenuW(menu,MF_STRING,2,control.pause?L"继续录制":L"暂停录制");
     if(opt.mic) AppendMenuW(menu,MF_STRING,3,control.micMuted?L"恢复麦克风":L"麦克风静音");
     if(opt.loopback) AppendMenuW(menu,MF_STRING,4,control.systemMuted?L"恢复系统声音":L"关闭系统声音");
@@ -729,6 +737,8 @@ void App::trayMenu() {
     if (k==3) control.micMuted=!control.micMuted;
     if (k==4) control.systemMuted=!control.systemMuted;
     if (k==5) stop();
+    if (k==6) sketchMode(!sketch.editing);
+    if (k==7) sketchMode(true,!sketch.white);
     PostMessageW(hwnd,WM_NULL,0,0);
 }
 void App::tick() {
@@ -738,6 +748,10 @@ void App::tick() {
         auto next=int((deadline-now+sec-1)/sec);
         if (counter!=next) {counter=next;redraw();}
     } else if (page==Page::Recording) {
+        if(sketch.surface) {
+            try {sketch.sync();}
+            catch (...) {control.pause=true;sketch.reset();control.ink.drawing=false;sizeBar();tell(L"画布不可用，录制已暂停");}
+        }
         if (trayVisible && now-lastUpdate>sec) {tray(true);lastUpdate=now;}
         if (IsWindowVisible(hwnd)) redraw();
     } else if (page==Page::Exporting){reportProgress();redraw();}

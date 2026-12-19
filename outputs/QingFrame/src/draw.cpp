@@ -277,6 +277,22 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     case Mark::Crop:wire({{6,2},{6,18},{22,18}});wire({{2,6},{18,6},{18,22}});break;
     case Mark::Edit:
         ring(6,6,3.4f,c,s);ring(6,18,3.4f,c,s);bar(8.8f,8.3f,21,20.5f);bar(8.8f,15.7f,21,3.5f);break;
+    case Mark::Pen:
+        wire({{4,16},{15,5},{19,9},{8,20},{3,21},{4,16}});
+        wire({{15,5},{17.5f,2.5f},{21.5f,6.5f},{19,9}});bar(4,16,8,20);break;
+    case Mark::Marker:
+        wire({{6,12},{15,3},{21,9},{12,18},{6,12}});
+        wire({{7,13},{4,16},{8,20},{11,17}});bar(3,21,18,21);bar(17,6,20,9);break;
+    case Mark::Erase:
+        wire({{3,15},{15,3},{22,10},{12,20},{8,20},{3,15}});
+        bar(8,10,15,17);bar(12,20,21,20);break;
+    case Mark::RectTool:rect(3,5,18,14,1.8f);break;
+    case Mark::OvalTool:ring(12,12,8.6f,c,s);break;
+    case Mark::Board:
+        rect(3,4,18,13,1.5f);bar(2,4,22,4);bar(12,17,12,21);bar(8,21,16,21);bar(14,14,17,14);break;
+    case Mark::Trash:
+        wire({{5,7},{6.5f,21},{17.5f,21},{19,7}});
+        bar(3,6,21,6);wire({{9,6},{10,3},{14,3},{15,6}});bar(10,10,10,17);bar(14,10,14,17);break;
     case Mark::Grip: for (float u:{9.f,15.f}) for(float v:{6.f,12.f,18.f}) dot(u,v,1.4f,c);break;
     case Mark::Keyboard:
         rect(2,5,20,14);bar(8,15.5f,16,15.5f);

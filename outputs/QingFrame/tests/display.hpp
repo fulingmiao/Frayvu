@@ -50,6 +50,68 @@ void displayChecks(HINSTANCE instance) {
         if(app.page==Page::Error)fail(app.failure);
     };
     auto key=[&](int k){SendMessageW(win,WM_KEYDOWN,k,0);};
+    // Exercise actual Win32 hit testing and tool switching on the isolated
+    // test desktop. No recording or audio session is started here.
+    {
+        app.target=displays().front();
+        auto m=app.target.screen;app.target.mode=Mode::Area;
+        app.target.area={m.left+40,m.top+40,m.left+640,m.top+400};
+        app.showTestSurface=true;app.control.ready=true;
+        app.enter(Page::Recording);
+        app.screenGuard=SetWindowDisplayAffinity(win,WDA_EXCLUDEFROMCAPTURE)!=FALSE;
+        app.layout(true);
+        Finally teardown([&]{
+            app.sketch.reset();app.showTestSurface=false;app.control.reset();
+            if(app.screenGuard)SetWindowDisplayAffinity(win,WDA_NONE);
+            app.screenGuard=false;app.enter(Page::Home);app.layout(false);
+        });
+        click(361,26);flush();
+        if(!app.sketch.editing)fail(L"Native canvas: "+app.toast);
+        auto layer=app.sketch.window();
+        DWORD flag{};
+        bool excluded=GetWindowDisplayAffinity(layer,&flag) && flag==WDA_EXCLUDEFROMCAPTURE;
+        RECT bounds{};GetWindowRect(layer,&bounds);
+        logLine(L"Overlay affinity "+to_wstring(flag)+L" / toolbar "+to_wstring(app.screenGuard)+L", area "+dimsText(sizeOf(bounds)));
+        expect(IsWindowVisible(layer) && excluded && EqualRect(&bounds,&app.target.area),L"overlay covers the selection and is excluded");
+        expect(SendMessageW(layer,WM_NCHITTEST,0,0)==HTCLIENT && app.frame.h==paletteSize.h,L"pen mode intercepts input");
+        auto drag=[&](int y){
+            SendMessageW(layer,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(80,y));
+            SendMessageW(layer,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(240,y));
+            SendMessageW(layer,WM_LBUTTONUP,0,MAKELPARAM(420,y));
+            expect(!GetCapture(),L"release mouse capture");
+        };
+        click(81,84);expect(app.sketch.tool==Nib::Marker,L"marker button");
+        click(182,127);expect(app.sketch.color()==4,L"blue highlighter");
+        click(469,128);expect(app.sketch.weight==2,L"large nib");
+        drag(160);
+        auto& feed=app.control.ink;
+        auto sample=[&](int y){return feed.pixels.at(600*y+210);};
+        expect(feed.drawing && feed.visible && !feed.white && sample(160) && !sample(112),L"published marker");
+        auto marker=sample(160);
+        click(447,25);expect(app.sketch.white && feed.white && sample(160)==0xffffffff,L"board toggle");
+        key('P');drag(230);
+        expect(sample(230)==(0xff000000u|swatches[0]),L"red pen on white");
+        click(468,78);expect(!app.sketch.hasInk(),L"clear current sheet");
+        click(355,80);expect(app.sketch.hasInk(),L"restore clear");
+        click(413,80);expect(!app.sketch.hasInk(),L"redo clear");
+        SendMessageW(layer,WM_RBUTTONDOWN,0,0);expect(app.sketch.hasInk(),L"right-click undo");
+        key('W');expect(!app.sketch.white && sample(160)==marker && !sample(230),L"screen drawing recovered");
+        key('W');expect(app.sketch.white && sample(230)!=0xffffffff,L"board recovered");
+        SendMessageW(layer,WM_KEYDOWN,VK_ESCAPE,0);flush();
+        expect(!feed.drawing && !feed.white && sample(160)==marker && !app.sketch.editing && app.frame.h==barSize.h,L"Esc returns to screen");
+        expect((GetWindowLongPtrW(layer,GWL_EXSTYLE)&WS_EX_TRANSPARENT) &&
+            SendMessageW(layer,WM_NCHITTEST,0,0)==HTTRANSPARENT,L"click-through after Esc");
+        click(361,26);key(VK_DELETE);click(361,26);
+        expect(!feed.visible && !IsWindowVisible(layer) && feed.pixels.empty(),L"clear + exit frees raster");
+        click(446,25);expect(app.sketch.white && app.sketch.hasInk(),L"reopen saved board from compact strip");
+        click(225,26);expect(app.control.pause,L"pause during drawing");
+        key('E');drag(230);expect(sample(230)==0xffffffff,L"paused eraser");
+        click(225,26);expect(!app.control.pause,L"resume on board");
+        key(VK_ESCAPE);paint();app.sketch.reset();
+        expect(!IsWindow(layer),L"end destroys annotation window");
+        logLine(L"Private desktop area, palette, shortcuts, pause, undo, pass-through and cleanup passed");
+    }
+
     auto bounds=[&](){RECT box{};GetWindowRect(win,&box);return box;};
     auto clientBox=[&](){
         RECT area{};GetClientRect(win,&area);

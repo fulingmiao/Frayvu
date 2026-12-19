@@ -20,6 +20,34 @@ void CaptureGraph::checkComposition() {
     };
     for (int y=0;y<360;y++) for(int x=0;x<640;x++)
         if (at(x,y)!=inside) fail(L"An adjacent pixel escaped the selected region");
+    InkFeed ink;
+    ink.size={640,360};ink.visible=true;ink.drawing=true;
+    ink.pixels.assign(640*360,0u);
+    for(int y=90;y<110;++y)std::fill_n(ink.pixels.data()+640*y+112,100,0xff3ad051u);
+    ink.publish({0,0,640,360});
+    graph.render({.25f,.1f,.5f,.35f,.5f,.4f},0,&ink);frame=graph.pixels();
+    if(at(132,102)!=0xff3ad051u || at(120,124)!=inside || at(90,180)!=inside)
+        fail(L"Screen ink was displaced by crop, zoom or empty pixels");
+    // Two UI updates before the next video frame. Neither may be lost.
+    ink.pixels[98*640+115]=0xffbfc5c8;
+    ink.publish({115,98,116,99});
+    ink.pixels[106*640+192]=0xff2dcb74;
+    ink.publish({192,106,193,107});
+    graph.render({},0,&ink);frame=graph.pixels();
+    if(at(115,98)!=0xffbfc5c8 || at(192,106)!=0xff2dcb74 || at(134,101)!=0xff3ad051u)
+        fail(L"Dirty regions not merged correctly");
+    ink.drawing=false;
+    graph.render({.125f,.125f,.5f},0,&ink);frame=graph.pixels();
+    if(at(100,110)!=0xff3ad051u || at(100,140)!=inside)fail(L"Screen ink did not follow source zoom");
+    ink.drawing=ink.white=true;
+    ink.size={320,180};ink.pixels.assign(320*180,0);
+    ink.publish({0,0,320,180});
+    graph.render({},0,&ink);frame=graph.pixels();
+    for(int y=0;y<360;++y)for(int x=0;x<640;++x)
+        if(at(x,y)!=0xffffffffu)fail(L"Whiteboard exposed a source pixel");
+    ink.white=ink.visible=false;ink.drawing=false;ink.publish({});
+    graph.render({},0,&ink);frame=graph.pixels();
+    if(at(132,102)!=inside || p.inkView)fail(L"Sketch texture not released");
     p.camSize={192,128};
     p.cam=p.texture(p.camSize,bgra,D3D11_BIND_SHADER_RESOURCE);
     check_hresult(p.dev->CreateShaderResourceView(p.cam.get(),nullptr,p.pip.put()));

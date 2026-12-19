@@ -1,4 +1,5 @@
 #include "media.hpp"
+#include "raster.hpp"
 #include <imm.h>
 #pragma comment(lib,"imm32.lib")
 #include "ui.hpp"
@@ -63,6 +64,7 @@ void colors(const Image& image) {
     expect(pixel(image.w-24,24,1)>160,L"green tile");
     expect(pixel(24,image.h-24,0)>190 && pixel(24,image.h-24,2)<90,L"blue tile or upside-down");
 }
+#include "board.hpp"
 #include "workflow.hpp"
 #include "studio.hpp"
 #include "backdrops.hpp"
@@ -178,6 +180,7 @@ void testWindow(Target t) {
     Mix::checkSynthetic();
     logLine(L"Offscreen crop, four camera positions, mirroring and click effects");
     CaptureGraph::checkComposition();
+    checkInkRaster();
     Options opts;
     opts.folder=dir; opts.loopback=false; opts.mic=false; opts.cursor=false;
     opts.camera=false; opts.ripple=false;

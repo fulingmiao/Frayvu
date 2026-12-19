@@ -367,7 +367,7 @@ void App::advanced() {
     row(161,L"全局快捷键",opt.shortcuts?L"已开启":L"已关闭",[this]{enter(Page::Keys);});
     row(209,L"保存位置",shortPath(opt.folder),[this]{changeFolder();});
     row(257,L"界面外观",opt.appearance==0?L"跟随系统":opt.appearance==1?L"浅色":L"深色",[this]{appearanceMenu({206,257,207,44});});
-    canvas.text(L"录制中可从任务栏通知区域找回悬浮条。",{28,317,396,31},13,ink::muted);
+    canvas.text(L"悬浮条可打开画笔和白板。隐藏后从通知区域找回。",{28,317,396,31},13,ink::muted);
     canvas.card({22,366,410,167});
     canvas.symbol(Mark::Logo,41,385,32,ink::accent);
     canvas.text(L"轻帧录屏",{85,383,155,34},16,ink::title,650);
@@ -930,7 +930,85 @@ void App::bar() {
     c.box(halt,9,h?0xbd2c38:0xd8353b);
     c.symbol(Mark::Stop,258,18,18,0xffffff);
     c.text(L"结束",{280,9,43,36},13.5f,0xffffff,600);
-    iconButton({333,10,31,34},Mark::Minus,L"隐藏到托盘",[this]{hideBar();},17);
+    auto action=[&](Box b,Mark mark,const wchar_t* title,const wchar_t* hint,bool on,Action fn) {
+        bool hoverHere=ready && link(b,hint,std::move(fn));
+        c.box(b,9,on?ink::hint:hoverHere?ink::hover:ink::inset);
+        auto tint=!ready?ink::faint:on||hoverHere?ink::accent:ink::text;
+        c.symbol(mark,b.x+8,b.y+9,18,tint);
+        c.text(title,{b.x+30,b.y,b.w-32,b.h},13,tint,600);
+    };
+    action({334,9,67,36},sketch.editing?Mark::Cursor:Mark::Pen,
+        sketch.editing?L"鼠标":L"画笔",sketch.editing?L"回到屏幕并恢复鼠标  Esc":L"在录制画面上标注",
+        sketch.editing,[this]{sketchMode(!sketch.editing);});
+    action({407,9,67,36},sketch.white?Mark::Display:Mark::Board,
+        sketch.white?L"屏幕":L"白板",sketch.white?L"回到屏幕  W":L"打开空白画板  W",
+        sketch.white,[this]{sketchMode(true,!sketch.white);});
+    iconButton({477,10,31,34},Mark::Minus,L"隐藏到托盘",[this]{hideBar();},17);
+    if(sketch.editing)sketchBar();
+    if(toastEnd>clockNow() && !toast.empty()) {
+        c.box({8,4,198,46},7,ink::peach);
+        c.text(toast,{16,4,182,46},11.5f,ink::warn,550,Align::Left,true);
+    }
+}
+void App::sketchBar() {
+    auto& c=canvas;
+    c.line({14,54},{500,54},ink::line);
+    c.line({322,66},{322,99},ink::line);
+    constexpr Mark icons[]{Mark::Pen,Mark::Marker,Mark::Arrow,Mark::RectTool,Mark::OvalTool,Mark::Erase,
+                           Mark::Undo,Mark::Redo,Mark::Trash};
+    constexpr const wchar_t* labels[]{L"画笔",L"荧光笔",L"箭头",L"矩形",L"椭圆",L"橡皮",L"撤销",L"重做",L"清空"};
+    constexpr const wchar_t* hints[]{L"画笔  P   ·   按住 Shift 画直线",L"荧光笔  M   ·   按住 Shift 画直线",
+        L"箭头  A   ·   Shift 对齐方向",L"矩形  R   ·   按住 Shift 画正方形",L"椭圆  O   ·   按住 Shift 画圆",
+        L"橡皮  E   ·   拖动擦除经过的位置",L"撤销上一笔  Ctrl + Z  或右键",L"重做  Ctrl + Y",L"清空当前画布  Delete   ·   可撤销"};
+    const bool ready=control.ready && !control.saving && !control.finish;
+    for(int i=0;i<9;++i) {
+        Box b{i<6?11+i*51.f:332+(i-6)*57.f,60,48,46};
+        bool enabled=ready && (i<6 || (i==6?sketch.canUndo():i==7?sketch.canRedo():sketch.hasInk()));
+        bool selected=i<6 && int(sketch.tool)==i;
+        bool hot=enabled && link(b,hints[i],[this,i]{
+            if(i<6)sketch.tool=Nib(i);
+            else if(i==8)sketch.clear();
+            else sketch.undo(i==7);
+        });
+        if(selected || hot)c.box(b,9,selected?ink::hint:i==8?ink::alert:ink::hover);
+        Color color=!enabled?ink::faint:selected?ink::accent:hot && i==8?ink::red:ink::text;
+        c.symbol(icons[i],b.cx()-9.5f,b.y+4,19,color);
+        c.text(labels[i],{b.x,b.y+23,b.w,21},11.5f,color,selected?650:500,center);
+    }
+    constexpr const wchar_t* names[]{L"红色",L"橙色",L"黄色",L"绿色",L"蓝色",L"紫色",L"墨色",L"白色"};
+    bool erase=sketch.tool==Nib::Eraser;
+    for(int i=0;i<8;++i) {
+        Box b{14+i*38.f,111,34,33};
+        const bool enabled=ready && (!sketch.white || i!=7);
+        bool hot=enabled && link(b,names[i],[this,i]{
+            if(sketch.tool==Nib::Eraser)sketch.tool=Nib::Pen;
+            sketch.setColor(i);
+        });
+        bool selected=!erase && i==sketch.color();
+        if(selected || hot)c.ring(b.cx(),b.cy(),13,selected?ink::title:ink::faint,selected?1.6f:1.f);
+        c.dot(b.cx(),b.cy(),9.7f,swatches[i],enabled?1.f:.4f);
+        if(i==6 || i==7)c.ring(b.cx(),b.cy(),9.5f,ink::muted,.85f,.7f);
+        if(!enabled && i==7)c.line({b.cx()-7,b.cy()+7},{b.cx()+7,b.cy()-7},ink::faint);
+    }
+    c.box({332,111,169,33},9,ink::inset);
+    constexpr const wchar_t* weights[]{L"细",L"中",L"粗"};
+    for(int i=0;i<3;++i) {
+        Box b{335+i*55.f,114,53,27};
+        bool hot=ready && link(b,wstring(erase?L"橡皮尺寸 · ":L"笔触 · ")+weights[i],[this,i]{sketch.weight=i;});
+        bool selected=sketch.weight==i;
+        if(selected || hot)c.box(b,7,selected?ink::raised:ink::hover);
+        if(selected)c.stroke(b,7,ink::selection);
+        auto tint=selected?ink::accent:ink::muted;
+        c.dot(b.x+15,b.cy(),2.f+1.65f*i,tint);
+        c.text(weights[i],{b.x+25,b.y,22,b.h},12,tint,selected?650:500,center);
+    }
+    c.box({0,150,frame.w,32},0,ink::inset);
+    c.dot(19,166,3.1f,ink::green);
+    c.text(sketch.white?L"白板":L"屏幕",{28,150,35,32},12,ink::accent,600);
+    wstring prompt=hints[int(sketch.tool)];
+    if(hover>=0 && hover<int(hits.size()) && !keyboardNav)prompt=hits[hover].hint;
+    c.text(prompt,{71,150,303,32},11.5f,ink::muted);
+    c.text(L"W 切换    Esc 退出",{381,150,116,32},11.5f,ink::muted,500,right);
 }
 void App::menu() {
     auto& c=canvas;

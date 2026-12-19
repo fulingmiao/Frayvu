@@ -1,5 +1,6 @@
 #pragma once
 #include "draw.hpp"
+#include "sketch.hpp"
 #include <shobjidl.h>
 #include "ls_local.hpp"
 #include "wallpaper.hpp"
@@ -11,6 +12,7 @@ constexpr wchar_t className[]=L"QingFrame.Native.Tests.1";
 constexpr wchar_t className[]=L"QingFrame.Native.Main.1";
 #endif
 constexpr float W=454,H=556;
+constexpr Box barSize{0,0,514,54},paletteSize{0,0,514,182};
 constexpr Box trimRange{22,329,410,51},gifRange{22,252,410,50};
 constexpr Box studioSize{0,0,920,654};
 enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
@@ -168,6 +170,14 @@ struct App {
     bool shooting{},onResult{},muting{},exportSmooth{},loaded{},pendingPreview{};
     int counter{},lastSelection{};
     State control;
+    Sketch sketch;
+#ifdef QF_TEST
+    bool showTestSurface{};
+#endif
+    void sketchMode(bool edit,bool white=false);
+    void sizeBar();
+    void sketchBar();
+    bool sketchKey(int k);
     std::thread worker;
     Clip clip;
     Image preview;
