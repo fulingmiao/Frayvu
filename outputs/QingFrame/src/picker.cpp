@@ -51,7 +51,7 @@ struct Selector {
             SetDCBrushColor(memory,color);
             FillRect(memory,&area,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         };
-        brush(r,RGB(6,22,27));
+        brush(r,RGB(12,12,12));
         auto draw=[&](RECT area,const wstring& label,int sz,UINT flags) {
             HFONT font=CreateFontW(-scale(sz),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Microsoft YaHei UI");
             auto prev=SelectObject(memory,font);
@@ -64,14 +64,17 @@ struct Selector {
             OffsetRect(&cut,-desktop.left,-desktop.top);
             RECT outline=cut;
             InflateRect(&outline,scale(2),scale(2));
-            brush(outline,RGB(42,248,200));
+            RECT edge=outline;
+            InflateRect(&edge,scale(1),scale(1));
+            brush(edge,RGB(0,0,0));
+            brush(outline,RGB(255,255,255));
             brush(cut,transparentKey);
             LONG w=scale(191),h=scale(36);
             LONG left=std::clamp(cut.left,0L,std::max(0L,r.right-w));
             LONG top=cut.top>h+scale(8)?cut.top-h-scale(7):cut.bottom+scale(7);
             if (top+h>r.bottom) top=std::max(0L,r.bottom-h);
             RECT badge{left,top,left+w,top+h};
-            brush(badge,RGB(1,83,70));
+            brush(badge,RGB(0,0,0));
             draw(badge,dimsText(sizeOf(cut)),15,DT_CENTER);
         } else {
             auto s=active.screen;
@@ -79,7 +82,7 @@ struct Selector {
             LONG x=(s.left+s.right)/2,y=(s.top+s.bottom)/2;
             auto nx=scale(260),ny=scale(57);
             RECT box{x-nx,y-ny,x+nx,y+ny};
-            brush(box,RGB(6,42,42));
+            brush(box,RGB(0,0,0));
             draw({box.left,y-scale(41),box.right,y+scale(4)},tooSmall?L"区域过小，请重新选择":L"按住鼠标拖选录制区域",21,DT_CENTER);
             draw({box.left,y+scale(6),box.right,y+scale(41)},L"松开确认     ·     Shift 固定 16:9     ·     Esc 或右键取消",14,DT_CENTER);
         }
@@ -151,4 +154,3 @@ std::optional<Target> pickArea(HWND parent,HINSTANCE instance) {
     return s.selected;
 }
 } // namespace qf
-

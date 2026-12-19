@@ -12,11 +12,11 @@ constexpr wchar_t className[]=L"QingFrame.Native.Tests.1";
 constexpr wchar_t className[]=L"QingFrame.Native.Main.1";
 #endif
 constexpr float W=454,H=556;
-constexpr Box barSize{0,0,514,54},paletteSize{0,0,514,182};
+constexpr Box barSize{0,0,286,54},boardBarSize{0,0,514,54},paletteSize{0,0,514,182};
 constexpr Box trimRange{22,329,410,51},gifRange{22,252,410,50};
 constexpr Box studioSize{0,0,920,654};
 enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
-                  Convert, Engine, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error };
+                  Convert, Engine, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error, BoardDesk };
 using Action=std::function<void()>;
 struct Hit {Box bounds; wstring hint; Action call;};
 struct Choice {wstring label; bool selected{};};
@@ -156,7 +156,25 @@ struct App {
     std::atomic<bool> stopPreview{};
     Tick decodedTime{};
     wstring previewIssue;
-    Target target;
+    Target target, boardTarget;
+    bool boardSelected{},allowScreen{},fromDesk{};
+    bool inBoard() const {return control.board!=BoardSession::Off;}
+    bool canSwitch() const {return control.board==BoardSession::WithScreen && page==Page::Recording;}
+    const Target& recordingTarget() const {return inBoard()?boardTarget:target;}
+    Box recordingBar() const;
+    void selectBoard();
+    void boardCard();
+    void boardDesk();
+    void boardFile();
+    void prepareBoard();
+    void leaveBoard();
+    void resumeDesk();
+    bool checkBoard();
+    wstring boardWarning;
+    void boardInterrupted(const wchar_t* reason);
+    void boardDisplayChanged();
+    void boardChoice(Box);
+    void setCountdown();
     vector<Target> choices;
     vector<fs::path> history;
     vector<int> fileKinds;
@@ -267,6 +285,7 @@ struct App {
     void start();
     void stop();
     void tray(bool);
+    void recordingMenu(HMENU menu) const;
     void trayMenu();
     void showBar();
     void hideBar();
@@ -291,6 +310,8 @@ struct App {
     void group(float y,int rows);
     void paint(HDC,int w,int h,float dpiOverride=0);
     void home();
+    void homeScene();
+    void boardTools(bool ready);
     void settings();
     void advanced();
     void sound();

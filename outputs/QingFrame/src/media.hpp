@@ -48,7 +48,7 @@ class CaptureGraph {
     struct Impl;
     std::unique_ptr<Impl> g;
 public:
-    CaptureGraph(const Target&, const Options&, bool still);
+    CaptureGraph(const Target&, const Options&, bool still, bool whiteOnly=false);
     explicit CaptureGraph(Dims source,Dims output={}); // File export. Does not create a graphics capture session.
     ~CaptureGraph();
     ID3D11Device* device() const;

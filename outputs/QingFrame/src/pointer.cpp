@@ -172,7 +172,7 @@ void App::pointerPage() {
         Box b=pointerBounds={grid.cx()-.5f*w,grid.cy()-.5f*h,w,h};
         c.clip(b);
         for(int row=0;row*14<b.h;row++)for(int col=0;col*14<b.w;col++)if(((row+col)&1)==0)
-            c.box({b.x+14*col,b.y+14*row,14,14},0,Color{0xd9e4e7,0x324251});
+            c.box({b.x+14*col,b.y+14*row,14,14},0,Color{0xdbdbdb,0x3c3c3c});
         c.unclip();
         c.stroke(b,0,ink::faint,.8f);
         c.alphaImage(*image,b);
@@ -209,8 +209,8 @@ void App::pointerPage() {
         }
         c.unclip();
     };
-    show({578,124,144,116},0xf1f5f5,0x007462);
-    show({733,124,144,116},0x17363c,0x66f8d6);
+    show({578,124,144,116},0xf1f1f1,0x111111);
+    show({733,124,144,116},0x222222,0xffffff);
     button({578,255,299,40},image?L"更换图片":L"导入图片",[this]{pickArt();},false,Mark::Image);
     heading(578,316,L"图案大小");
     Box choose{743,316,135,33};

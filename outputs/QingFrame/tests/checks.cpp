@@ -71,6 +71,8 @@ void colors(const Image& image) {
 #include "backdrops.hpp"
 #include "pointer.hpp"
 #include "artwork.hpp"
+#include "icon.hpp"
+#include "paper.hpp"
 #include "display.hpp"
 #include "rates.hpp"
 #include "endurance.hpp"
@@ -343,6 +345,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         catch(...) {logLine(L"ERROR  "+describe());code=1;}
         MFShutdown();winrt::uninit_apartment();return code;
     }
+    if (wstring(args)==L"icon") {
+        int code=0;
+        try {buildAppIcon();logLine(L"PASS");}
+        catch (...) {logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"ui") {
         int code=0;
         try {
@@ -418,7 +426,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         return code;
     }
     WNDCLASSW c{};
-    bool lesson=wstring(args)==L"board";
+    bool prepared=wstring(args)==L"standalone";
+    bool lesson=prepared || wstring(args)==L"board";
     c.lpfnWndProc=lesson?lessonProc:fixtureProc; c.hInstance=instance; c.lpszClassName=L"QingFrame.Colors";
     RegisterClassW(&c);
     bool workflow=wstring(args)==L"workflow";
@@ -431,7 +440,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     if(lesson) {
         int code=0;
         UpdateWindow(h);
-        try {testInkRecording(instance,h);logLine(L"PASS");}
+        try {testInkRecording(instance,h,prepared);logLine(L"PASS");}
         catch (...) {logLine(L"ERROR  "+describe()); code=1;}
         DestroyWindow(h); MFShutdown();winrt::uninit_apartment();return code;
     }

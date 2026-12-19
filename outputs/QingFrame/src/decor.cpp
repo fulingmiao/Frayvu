@@ -82,9 +82,9 @@ void App::canvasSizePage() {
         bool on=item.w==d.choice.width && item.h==d.choice.height;
         bool hot=link(card,labels[i],[this,item]{chooseCanvas(item);});
         c.box(card,10,on?ink::hint:hot?ink::hover:ink::inset);
-        c.stroke(card.inset(.7f),10,on?ink::green:ink::border,on?1.5f:1.f);
+        c.stroke(card.inset(.7f),10,on?ink::active:ink::border,on?1.5f:1.f);
         Box tiny=insetImage({card.cx()-36,card.y+13,72,42},dims);
-        c.gradient(tiny,4,0x227571,0x8ce1bb);
+        c.gradient(tiny,4,0x2c2c2c,0xb3b3b3);
         auto crop=letterbox(original,dims);
         c.box(project(tiny,crop).inset(2.8f),1,0xffffff,.74f);
         c.text(labels[i],{card.x,card.y+59,card.w,27},13.5f,on?ink::accent:ink::title,600,center);
@@ -99,7 +99,7 @@ void App::canvasSizePage() {
         c.text(i?L"高度":L"宽度",{input.x,156,input.w,26},13,ink::text,500);
         c.box(input,8,ink::inset);
         bool focusHere=d.field==i;
-        c.stroke(input,8,focusHere?ink::accent:hot?ink::green:ink::border,focusHere?1.6f:1.f);
+        c.stroke(input,8,focusHere?ink::accent:hot?ink::active:ink::border,focusHere?1.6f:1.f);
         if(focusHere&&d.overwrite)c.box({input.x+9,input.y+9,63,28},4,ink::selection);
         c.text(d.input[i]+(focusHere&&!d.overwrite?L"|":L""),{input.x+12,input.y,79,input.h},17,ink::title,550);
         c.text(L"px",{input.right()-31,input.y,26,input.h},13,ink::muted,450);
@@ -111,9 +111,9 @@ void App::canvasSizePage() {
     c.box({605,318,271,157},10,ink::inset);
     if(ok){
         Box custom=insetImage({618,331,245,131},typed);
-        c.box(custom,0,0x183d42);
+        c.box(custom,0,0x1c1c1c);
         Box inside=project(custom,letterbox(original,typed));
-        c.box(inside,0,0x007465);
+        c.box(inside,0,0x525252);
         if(inside.h>25 && inside.w>84)c.text(L"原片比例",inside,12.5f,0xffffff,550,center);
     } else c.text(L"请检查尺寸",{605,318,271,157},14,ink::muted,500,center);
     button({605,501,271,49},L"使用自定义尺寸",[this]{canvasSizeKey(VK_RETURN);},true,Mark::Check,!ok);
@@ -144,7 +144,7 @@ Box App::drawBackdrop(Box box,const Backdrop& b,const Image* picture,Effects vie
     auto radius=layout.radius*std::min(box.w,box.h);
     c.clip(box);
     if(b.style) {
-        c.box(box,0,0x090c11);
+        c.box(box,0,0x0e0e0e);
         if(b.style<3)c.gradient(paper,0,b.style==1?0x0f404f:0x3b387d,b.style==1?0xc7e8ba:0xffc2b0);
         else if(d.background)c.image(*d.background,paper,0,true);
         else if(d.broken)c.box(paper,0,0x493434);
@@ -373,7 +373,7 @@ void App::galleryPage() {
     if(d.walls.empty()){
         c.card({22,94,876+dx,451+dy},16);
         c.translate(dx*.5f,dy*.5f);
-        c.symbol(Mark::Library,438,198,44,ink::green);
+        c.symbol(Mark::Library,438,198,44,ink::active);
         c.text(d.scanning?L"正在浏览壁纸库":L"未找到可用的壁纸",{50,260,820,40},19,ink::title,600,center);
         if(!d.scanning) {
             c.text(L"可选择创意工坊的 431960 目录、wallpaper_engine 安装目录或单个项目。",{55,306,810,36},14,ink::muted,400,center);
@@ -393,7 +393,7 @@ void App::galleryPage() {
         });
         bool on=wall.media==d.choice.file;
         c.card(box,13);
-        if(hot || on)c.stroke(box.inset(.75f),13,ink::green,on?2.f:1.2f);
+        if(hot || on)c.stroke(box.inset(.75f),13,ink::active,on?2.f:1.2f);
         Box thumb{box.x+8,box.y+8,box.w-16,box.h-71};
         c.box(thumb,8,ink::inset);
         if(d.thumbs[i])c.image(d.thumbs[i],thumb,8,true);
@@ -434,7 +434,7 @@ void App::decorPage() {
     c.translate();systemButtons([this]{back();});
     c.card({22,63,546+dx,363+dy},15);
     Box well{34,75,522+dx,296+dy};
-    c.box(well,9,0x1a2b30);
+    c.box(well,9,0x1a1a1a);
     auto bounds=well;
     auto fx=editing?viewAt(desk.data,previewTime):FocusFrame{};
     auto img=drawBackdrop(bounds,b,editing?&preview:nullptr,fx.view,d.at);
@@ -474,7 +474,7 @@ void App::decorPage() {
         Box swatch{x+17,541,20,15};
         if(style==1||style==2)c.gradient(swatch,4,style==1?0x164a52:0x424784,style==1?0xbde8c4:0xefbaa8);
         else if(!style)c.symbol(Mark::Crop,x+19,541,16,ink::muted);
-        else c.box(swatch,4,0x0a161c);
+        else c.box(swatch,4,0x131313);
         c.text(name,{x+45,box.y,72,box.h},13,chosen?ink::accent:ink::text,550);
     };
     choice(0,0,L"原画面");choice(1,1,L"青山");choice(2,2,L"暮光");choice(3,5,L"墨色");
@@ -493,7 +493,7 @@ void App::decorPage() {
             else {v.zoom=100;v.bx=v.by=50;}
             redraw();
         });
-        c.text(L"重置",reset,12.5f,hot?ink::green:ink::accent,550,right);
+        c.text(L"重置",reset,12.5f,hot?ink::active:ink::accent,550,right);
     };
     auto slider=[&](int id,float y,const wchar_t* name){
         auto& val=setting(b,id);
@@ -509,8 +509,8 @@ void App::decorPage() {
         iconButton({851,y-1,26,26},Mark::Plus,L"增大"+wstring(name),[this,id]{decorNudge(id,1);},14);
         float x=rail.x+rail.w*(n-lows[id])/(highs[id]-lows[id]),cy=rail.cy();
         c.line({rail.x,cy},{rail.right(),cy},ink::track,4);
-        if(x>rail.x)c.line({rail.x,cy},{x,cy},ink::green,4);
-        if(hot||d.drag==id)c.dot(x,cy,11,ink::green,.1f);
+        if(x>rail.x)c.line({rail.x,cy},{x,cy},ink::active,4);
+        if(hot||d.drag==id)c.dot(x,cy,11,ink::active,.1f);
         c.dot(x,cy,6.5f,ink::accent);c.dot(x,cy,4.2f,ink::paper);
     };
     heading(76,true);

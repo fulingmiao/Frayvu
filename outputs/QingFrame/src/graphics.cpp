@@ -31,7 +31,7 @@ static_assert(sizeof(Layout) == 144);
 struct CaptureGraph::Impl {
     Target target;
     Options opt;
-    bool still{};
+    bool still{},whiteOnly{};
     Dims out{}, input{}, camSize{};
     com_ptr<ID3D11Device> dev;
     com_ptr<ID3D11DeviceContext> dc;
@@ -148,7 +148,24 @@ struct CaptureGraph::Impl {
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(native.get(),obj.put()));
         bridge = obj.as<D3DDevice>();
     }
+    void startWhiteboard() {
+        // Board-only sessions have no capture item, frame pool or desktop
+        // texture. The constant source stays white even on a canvas failure.
+        whiteOnly=true;
+        input=target.size();
+        out=fit(input,opt.maxSide);
+        if(out.w<64 || out.h<64)fail(L"白板尺寸不可用，请重新选择显示器。");
+        if(opt.camera)camera=std::make_unique<Camera>(opt.cameraId);
+        constexpr uint32_t paperPixel=0xffffffffu;
+        screen=texture({1,1},bgra,D3D11_BIND_SHADER_RESOURCE);
+        dc->UpdateSubresource(screen.get(),0,nullptr,&paperPixel,4,0);
+        check_hresult(dev->CreateShaderResourceView(screen.get(),nullptr,source.put()));
+    }
     void start() {
+#ifdef QF_TEST
+        if(target.mode!=Mode::Window || target.pid!=GetCurrentProcessId())
+            fail(L"Capture tests must target the owned window only.");
+#endif
         if (!wc::GraphicsCaptureSession::IsSupported()) fail(L"此设备不支持 Windows 图形捕获，请检查系统版本和录屏权限。");
         auto factory = winrt::get_activation_factory<wc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
         const auto id = winrt::guid_of<wc::GraphicsCaptureItem>();
@@ -237,6 +254,7 @@ struct CaptureGraph::Impl {
         dc->UpdateSubresource(cam.get(),0,nullptr,frame.bgra.data(),frame.w*4,0);
     }
     bool acquire() {
+        if (whiteOnly)return true;
         if (gone->load()) return false;
         // Drain at most one pool. Holding only the latest frame avoids growing latency.
         wc::Direct3D11CaptureFrame fresh{nullptr};
@@ -347,10 +365,10 @@ struct CaptureGraph::Impl {
     }
 };
 
-CaptureGraph::CaptureGraph(const Target& t, const Options& opt, bool still) : g(std::make_unique<Impl>()) {
+CaptureGraph::CaptureGraph(const Target& t, const Options& opt, bool still,bool whiteOnly) : g(std::make_unique<Impl>()) {
     g->target = t; g->opt = opt; g->still = still;
     g->device();
-    g->start();
+    if(whiteOnly)g->startWhiteboard();else g->start();
     g->shaders();
 }
 CaptureGraph::CaptureGraph(Dims source,Dims output) : g(std::make_unique<Impl>()) {
@@ -392,7 +410,7 @@ bool CaptureGraph::update(bool start, State& state) {
     }
 }
 void CaptureGraph::refreshFirstFrame() {
-    if (!g->session) return; // offline conversion already prepared the first real frame
+    if (!g->session) return; // board-only and offline frames are already composed
     if (!g->acquire()) fail(L"准备录制时目标已关闭。");
     g->updateCamera();
     render({});

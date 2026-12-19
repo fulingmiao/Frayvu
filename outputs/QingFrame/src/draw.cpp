@@ -122,11 +122,11 @@ float Canvas::measure(const wstring& s,float size,int weight) {
 void Canvas::clip(Box r) { dc->PushAxisAlignedClip(r.rect(),D2D1_ANTIALIAS_MODE_ALIASED); }
 void Canvas::unclip() { dc->PopAxisAlignedClip(); }
 void Canvas::toggle(Box b,bool on,bool hover) {
-    const Color track=on?(hover?ink::primaryHot:ink::green):hover?Color{0x8da0ae,0x647c92}:Color{0xb4c2ca,0x495e70};
+    const Color track=on?(hover?ink::primaryHot:ink::active):hover?Color{0x919191,0x757575}:Color{0xbbbbbb,0x595959};
     box(b,b.h*.5f,track);
     float x=on?b.right()-b.h*.5f:b.x+b.h*.5f;
-    dot(x,b.cy()+.65f,b.h*.5f-2.4f,0x102e2d,.14f);
-    dot(x,b.cy(),b.h*.5f-2.75f,on?ink::onPrimary:Color{0xffffff,0xe1eaf1});
+    dot(x,b.cy()+.65f,b.h*.5f-2.4f,0x000000,.14f);
+    dot(x,b.cy(),b.h*.5f-2.75f,on?ink::onPrimary:Color{0xffffff,0xe9e9e9});
 }
 void Canvas::card(Box b,float r,Color c) {
     box(b.offset(0,2),r,ink::shadow,dark?.12f:.035f);
@@ -208,11 +208,25 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
         rect(7,8.5f,14.5f,11.5f,2.4f);
         fill({{12.2f,11.6f},{12.2f,17.1f},{17,14.3f}});break;
     case Mark::ZoomOut:ring(10,10,7.1f,c,s);bar(15.5f,15.5f,21.5f,21.5f);bar(7,10,13,10);break;
-    case Mark::Logo:
-        gradient({0,0,24,24},6,0x17b595,0x007365,true);
-        poly({{4.9f,10.8f},{4.9f,7.5f},{5.25f,6.3f},{6.4f,5.2f},{7.6f,4.9f},{12,4.9f}},0xffffff,false,1.7f);
-        poly({{19.1f,13.2f},{19.1f,16.5f},{18.75f,17.7f},{17.6f,18.8f},{16.4f,19.1f},{12,19.1f}},0xffffff,false,1.7f);
-        dot(12,12,4.1f,0xffffff); dot(18.9f,5.1f,1.72f,0xffd38d); break;
+    case Mark::Logo: {
+        gradient({0,0,24,24},6,0x303030,0x060606,true);
+        if(dark)stroke({.4f,.4f,23.2f,23.2f},5.7f,0xffffff,.8f,.35f);
+        com_ptr<ID2D1PathGeometry> cornersPath;
+        com_ptr<ID2D1GeometrySink> cornersSink;
+        check_hresult(factory->CreatePathGeometry(cornersPath.put()));
+        check_hresult(cornersPath->Open(cornersSink.put()));
+        for(float side:{1.f,-1.f}) {
+            auto pt=[side](float u,float v){return Pt{12+u*side,12+v*side};};
+            cornersSink->BeginFigure(pt(-7.1f,-1.2f),D2D1_FIGURE_BEGIN_HOLLOW);
+            cornersSink->AddLine(pt(-7.1f,-4.4f));
+            cornersSink->AddArc({pt(-4.4f,-7.1f),{2.7f,2.7f},0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL});
+            cornersSink->AddLine(pt(0,-7.1f));
+            cornersSink->EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        check_hresult(cornersSink->Close());
+        dc->DrawGeometry(cornersPath.get(),brush(0xffffff),1.7f,round.get());
+        dot(12,12,4.1f,0xffffff); dot(18.9f,5.1f,1.72f,0xff5156);break;
+    }
     case Mark::Library:
         wire({{3,5},{3,10},{8,10}});
         wire({{3.3f,9.7f},{4.3f,6.8f},{7,4.1f},{10,3},{14,3},{17,4.1f},{19.9f,7},{21,10},{21,14},
@@ -319,67 +333,67 @@ void Canvas::landscape(Box b,float radius) {
     check_hresult(factory->CreateRoundedRectangleGeometry({full.rect(),radius<0?15.f:radius*410/b.w,radius<0?15.f:radius*116/b.h},mask.put()));
     dc->PushLayer(D2D1::LayerParameters(full.rect(),mask.get()),nullptr);
     bool night=dark && radius<0;
-    gradient(full,0,night?0x122943:0xbbe4ea,night?0x4691a5:0xffedd0,true);
+    gradient(full,0,night?0x181818:0xd7d7d7,night?0x717171:0xf9f9f9,true);
     if(night) {
         for(int i=0;i<30;++i) {
             float x=217.f+(i*109)%193,y=6.f+(i*23)%48;
-            if(std::abs(x-311)>32)dot(x,y,.5f+.25f*(i%3),0xd1fbff,.4f+.18f*(i%4));
+            if(std::abs(x-311)>32)dot(x,y,.5f+.25f*(i%3),0xffffff,.4f+.18f*(i%4));
         }
         for(auto v:{Pt{259,28},Pt{368,16},Pt{394,28}}) {
-            line({v.x-1.8f,v.y},{v.x+1.8f,v.y},0xb4dceb,.8f);
-            line({v.x,v.y-2.3f},{v.x,v.y+2.3f},0xc2eff9,1.f);
+            line({v.x-1.8f,v.y},{v.x+1.8f,v.y},0xdfdfdf,.8f);
+            line({v.x,v.y-2.3f},{v.x,v.y+2.3f},0xeeeeee,1.f);
         }
-        dot(311,41,33,0x91eefa,.08f);
-        dot(311,41,24,0x91eefa,.12f);
-        dot(311,41,16,0xb9fbff);
-        dot(311,40,15.2f,0xfff6d2);
-        dot(305,45,2.8f,0xf6df9b,.75f);dot(313,36,4.4f,0xeadaaa,.38f);
-        dot(319,42,2.3f,0xeaca99,.34f);
+        dot(311,41,33,0xeeeeee,.08f);
+        dot(311,41,24,0xeeeeee,.12f);
+        dot(311,41,16,0xebebeb);
+        dot(311,40,15.2f,0xffffff);
+        dot(305,45,2.8f,0xcbcbcb,.75f);dot(313,36,4.4f,0xb4b4b4,.38f);
+        dot(319,42,2.3f,0xbbbbbb,.34f);
     } else {
-        dot(311,43,33,0xfff6c8,.20f);dot(311,43,24.5f,0xfffbd2,.43f);
-        dot(311,43,17.2f,0xffbb75);dot(311,41.6f,16.2f,0xffd483);
+        dot(311,43,33,0xffffff,.20f);dot(311,43,24.5f,0xffffff,.43f);
+        dot(311,43,17.2f,0xdcdcdc);dot(311,41.6f,16.2f,0xffffff);
     }
-    const Color haze=night?0x7dcddc:0xfffae6;
+    const Color haze=night?0xababab:0xffffff;
     box({268,36,32,1.6f},.8f,haze,.6f);
     box({287,40,22,1.4f},.7f,haze,.7f);
     box({348,22,29,1.4f},.7f,haze,.47f);
     box({352,25,13,1.2f},.6f,haze,.47f);
     poly({{158,77},{201,60},{219,62},{246,51},{252,52},{266,45},{281,48},{288,53},{298,54},{322,66},
-          {363,61},{370,54},{405,47},{412,49},{412,100},{166,100}},(night?0x5886a3:0xb3d6bf),true);
+          {363,61},{370,54},{405,47},{412,49},{412,100},{166,100}},(night?0x909090:0xc6c6c6),true);
     poly({{227,88},{258,72},{272,69},{296,55},{306,57},{316,52},{323,54},{339,44},{348,41},{360,33},
-          {367,35},{376,42},{389,46},{410,40},{410,96},{227,96}},(night?0x467291:0x82bdad),true);
-    poly({{318,64},{342,45},{349,41},{360,33},{356,40},{355,45},{350,50},{346,51},{343,55},{339,54},{334,59}},(night?0xa7d2de:0xd7e6cc),true);
-    poly({{360,33},{366,34},{378,43},{391,47},{412,54},{412,68},{378,64},{375,56},{369,54},{365,48},{361,43}},(night?0x385877:0x609f97),true);
+          {367,35},{376,42},{389,46},{410,40},{410,96},{227,96}},(night?0x6a6a6a:0xaaaaaa),true);
+    poly({{318,64},{342,45},{349,41},{360,33},{356,40},{355,45},{350,50},{346,51},{343,55},{339,54},{334,59}},(night?0xd5d5d5:0xececec),true);
+    poly({{360,33},{366,34},{378,43},{391,47},{412,54},{412,68},{378,64},{375,56},{369,54},{365,48},{361,43}},(night?0x505050:0x888888),true);
     poly({{120,83},{205,55},{228,58},{247,63},{251,62},{270,69},{282,71},{297,77},{314,81},{325,91},{120,98}},
-          (night?0x396488:0x88bfaa),true);
-    poly({{185,78},{201,71},{218,68},{231,70},{240,74},{258,76},{282,81},{295,89},{305,93},{175,97}},(night?0x2d5677:0x4b9a8c),true);
+          (night?0x585858:0xafafaf),true);
+    poly({{185,78},{201,71},{218,68},{231,70},{240,74},{258,76},{282,81},{295,89},{305,93},{175,97}},(night?0x424242:0x7c7c7c),true);
     poly({{275,89},{300,79},{321,72},{333,72},{345,68},{364,62},{379,52},{392,48},{410,45},{410,101},{283,98}},
-          (night?0x23536d:0x428f84),true);
-    gradient({130,85,280,32},0,(night?0x4e9eaf:0xb8dfc6),(night?0x20435e:0x60b5a8),true);
+          (night?0x353535:0x636363),true);
+    gradient({130,85,280,32},0,(night?0x888888:0xd5d5d5),(night?0x3a3a3a:0x999999),true);
     for(int i=0;i<25;i++) {
         float x=float(224+(i*43)%152), y=float(87+(i*11)%29), w=float(4+(i*5)%29);
-        line({x,y},{x+w,y},i%3?(night?0xb8f7f0:0xf9f8d0):(night?0x24638a:0x1d8e81),.9f,i%3?.46f:.32f);
+        line({x,y},{x+w,y},i%3?(night?0xf1f1f1:0xffffff):(night?0x505050:0x5a5a5a),.9f,i%3?.46f:.32f);
     }
-    poly({{181,74},{211,78},{223,80},{238,84},{251,85},{268,89},{281,95},{188,96}},(night?0x254667:0x397f73),true);
-    poly({{301,86},{321,82},{343,80},{365,73},{393,65},{410,57},{410,90},{330,87}},(night?0x193a50:0x1a6b65),true);
-    poly({{312,117},{333,107},{348,102},{363,94},{374,94},{395,82},{410,78},{410,117}},(night?0x102a3b:0x104e4e),true);
+    poly({{181,74},{211,78},{223,80},{238,84},{251,85},{268,89},{281,95},{188,96}},(night?0x383838:0x585858),true);
+    poly({{301,86},{321,82},{343,80},{365,73},{393,65},{410,57},{410,90},{330,87}},(night?0x292929:0x454545),true);
+    poly({{312,117},{333,107},{348,102},{363,94},{374,94},{395,82},{410,78},{410,117}},(night?0x171717:0x242424),true);
     auto tree=[&](float x,float y,float h,Color tint) {
         const float d=h*.167f;
         poly({{x,y-h},{x-d*.61f,y-h*.56f},{x-d*.28f,y-h*.61f},{x-d*.85f,y-h*.29f},{x-d*.51f,y-h*.34f},
               {x-d,y-h*.08f},{x-d*.18f,y-h*.09f},{x,y},{x+d*.14f,y-h*.1f},{x+d,y-h*.07f},
               {x+d*.52f,y-h*.36f},{x+d*.88f,y-h*.27f},{x+d*.3f,y-h*.62f},{x+d*.59f,y-h*.56f}},tint,true);
     };
-    for(int i=0;i<21;i++) tree(321+i*4.5f,86.f-i*.59f,6.f+(i*17)%13+i*.47f,(night?0x193a50:0x1a6b65));
-    tree(364,109,36,(night?0x143344:0x125b54)); tree(377,105,56,(night?0x143344:0x125b54));
-    tree(391,97,64,(night?0x102a3b:0x104e4e)); tree(404,100,75,(night?0x12334a:0x174c48));
-    for(int i=0;i<14;i++) tree(335+i*5.9f,120.f-i*1.6f,10.f+(i*17)%13+i*1.9f,(night?0x0b2130:0x0d4a49));
-    for(int i=0;i<11;i++) tree(197+i*5.f,87.f+i*.45f,8.f+((i*23)%13),(night?0x254667:0x397f73));
+    for(int i=0;i<21;i++) tree(321+i*4.5f,86.f-i*.59f,6.f+(i*17)%13+i*.47f,(night?0x292929:0x454545));
+    tree(364,109,36,(night?0x1c1c1c:0x363636)); tree(377,105,56,(night?0x1c1c1c:0x363636));
+    tree(391,97,64,(night?0x171717:0x242424)); tree(404,100,75,(night?0x212121:0x333333));
+    for(int i=0;i<14;i++) tree(335+i*5.9f,120.f-i*1.6f,10.f+(i*17)%13+i*1.9f,(night?0x0b0b0b:0x161616));
+    for(int i=0;i<11;i++) tree(197+i*5.f,87.f+i*.45f,8.f+((i*23)%13),(night?0x383838:0x585858));
     const auto bird=[&](float x,float y,float scale) {
         poly({{x-4*scale,y-1.5f*scale},{x-1*scale,y-.6f*scale},{x,y+1.2f*scale},{x+1*scale,y-.7f*scale},{x+4*scale,y-2.5f*scale}},
-             0x286e65,false,1.15f);
+             0x404040,false,1.15f);
     };
     if(!night){bird(268,24,1.02f);bird(255,31,.66f);bird(277,32,.58f);}
-    const Color fogTint=night?0x1b3548:0xe0f4ee;
+    const Color fogTint=night?0x242424:0xefefef;
     D2D1_GRADIENT_STOP veil[]={{0,color(fogTint)},{.38f,color(fogTint,.99f)},{.48f,color(fogTint,.88f)},{.68f,color(fogTint,0)}};
     com_ptr<ID2D1GradientStopCollection> collection;
     check_hresult(dc->CreateGradientStopCollection(veil,4,collection.put()));
@@ -387,7 +401,7 @@ void Canvas::landscape(Box b,float radius) {
     check_hresult(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{410,0}),collection.get(),fog.put()));
     dc->FillRectangle(full.rect(),fog.get());
     dc->PopLayer();
-    if(radius<0)stroke(full.inset(.5f),15,night?0x76cee0:0x126953,.8f,.14f);
+    if(radius<0)stroke(full.inset(.5f),15,night?0xffffff:0x000000,.8f,.14f);
     dc->SetTransform(old);
 }
 } // namespace qf

@@ -36,23 +36,26 @@ LRESULT CALLBACK lessonProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     return DefWindowProcW(h,msg,wp,lp);
 }
 
-void testInkRecording(HINSTANCE instance,HWND fixture) {
+void testInkRecording(HINSTANCE instance,HWND fixture,bool prepared) {
     App app(instance);
     app.createWindow();
     auto& opt=app.opt;
-    opt=Options{};opt.folder=dir/L"lesson";
+    opt=Options{};opt.folder=dir/(prepared?L"standalone":L"lesson");
     opt.loopback=opt.mic=opt.camera=opt.shortcuts=false;
     opt.studio=opt.editCursor=true;opt.cursor=opt.ripple=opt.follow=true;
     opt.countdown=0;opt.fps=30;
-    auto& target=app.target;
+    auto& target=app.boardTarget;
+    opt.cursor=false;
     target={};target.mode=Mode::Window;target.window=fixture;target.pid=GetCurrentProcessId();
     expect(validate(target) && target.pid==GetCurrentProcessId(),L"owned window required");
     auto& state=app.control;
     std::atomic<bool> done{};
     state.pointerFixture=[&](Tick){return Pointer{.5f,.4f,true,state.ink.drawing.load()};};
-    app.page=Page::Recording;
+    app.page=prepared?Page::BoardDesk:Page::Recording;
     auto& p=app.sketch;
-    std::thread worker([&]{capture(target,opt,state,false);done=true;});
+    state.board=prepared?BoardSession::WhiteOnly:BoardSession::WithScreen;
+    p.begin(app,true);
+    std::thread worker;
     Finally cleanup([&]{
         state.finish=true;
         if(worker.joinable())worker.join();
@@ -71,13 +74,9 @@ void testInkRecording(HINSTANCE instance,HWND fixture) {
         }while(true);
     };
     auto wait=[&](int n){waitUntil(clockNow()+ms*n);};
-    Tick started=clockNow();
-    while(!state.ready && clockNow()-started<15*sec)wait(20);
-    expect(state.ready,L"recording startup");wait(710);
-    auto opening=state.elapsed.load()-230*ms;
-    p.begin(app,false);auto layer=p.window();
+    auto layer=p.window();
     DWORD flag{};
-    expect(GetWindowDisplayAffinity(layer,&flag) && flag==WDA_EXCLUDEFROMCAPTURE,L"capture exclusion");
+    if(!prepared)expect(GetWindowDisplayAffinity(layer,&flag) && flag==WDA_EXCLUDEFROMCAPTURE,L"capture exclusion");
     RECT bounds{};GetWindowRect(layer,&bounds);
     expect(width(bounds)==1280 && height(bounds)==720,L"native drawing target");
     auto gesture=[&](Nib tool,int tint,int weight,std::initializer_list<POINT> path,int duration) {
@@ -102,14 +101,37 @@ void testInkRecording(HINSTANCE instance,HWND fixture) {
         send(WM_LBUTTONUP,last);
         if(state.pause || !state.ink.visible)fail(L"stroke failed: "+app.toast);
     };
-    gesture(Nib::Marker,2,1,{{259,453},{345,453},{460,453}},420);
-    gesture(Nib::Oval,0,1,{{839,463},{970,538}},420);
-    gesture(Nib::Arrow,2,1,{{1041,253},{917,355}},420);
-    wait(760);auto screen=state.elapsed.load()-300*ms;
-    logLine(L"Screen mark at "+to_wstring(screen/ms)+L"ms · display affinity "+to_wstring(flag));
-    p.begin(app,true);
-    wait(470);auto clean=state.elapsed.load()-230*ms;
-    gesture(Nib::Box,4,1,{{370,92},{910,452}},560);
+    if(prepared) {
+        // Draw the question before starting, using the same input and raster
+        // as a normal free-writing session. No frame has been recorded yet.
+        state.ready=true;
+        gesture(Nib::Box,4,1,{{370,92},{910,452}},0);
+        gesture(Nib::Pen,6,1,{{654,22},{643,23},{630,34},{624,49},{625,62},{633,69},{647,69},{655,61},{655,52},{648,46},{639,46},{625,53}},0);
+        gesture(Nib::Pen,6,1,{{331,247},{308,281},{342,281}},0);
+        gesture(Nib::Pen,6,1,{{333,258},{333,298}},0);
+        expect(p.modified && p.hasInk() && !state.frames,L"prepared problem before first frame");
+        state.reset(true);app.page=Page::Recording;
+    }
+    worker=std::thread([&]{capture(target,opt,state,false);done=true;});
+    Tick started=clockNow();
+    while(!state.ready && clockNow()-started<15*sec)wait(20);
+    expect(state.ready,L"recording startup");wait(520);
+    Tick opening{},screen{},clean{},returned{};
+    if(!prepared) {
+        p.begin(app,false);
+        wait(710);
+        opening=state.elapsed.load()-230*ms;
+        gesture(Nib::Marker,2,1,{{259,453},{345,453},{460,453}},420);
+        gesture(Nib::Oval,0,1,{{839,463},{970,538}},420);
+        gesture(Nib::Arrow,2,1,{{1041,253},{917,355}},420);
+        wait(760);screen=state.elapsed.load()-300*ms;
+        logLine(L"Screen mark at "+to_wstring(screen/ms)+L"ms · display affinity "+to_wstring(flag));
+        p.begin(app,true);
+        wait(470);clean=state.elapsed.load()-230*ms;
+        gesture(Nib::Box,4,1,{{370,92},{910,452}},560);
+    } else {
+        gesture(Nib::Pen,3,1,{{371,414},{408,414},{408,450}},285);
+    }
     gesture(Nib::Pen,4,1,{{370,92},{910,452}},435);
     wait(260);
     // Handwriting on the board. The screen and board follow independent histories.
@@ -128,22 +150,17 @@ void testInkRecording(HINSTANCE instance,HWND fixture) {
     gesture(Nib::Pen,0,1,{{892,550},{901,537},{918,534},{931,540},{934,555},{924,571},{892,610},{940,610}},262);
     gesture(Nib::Marker,2,1,{{826,617},{951,617}},197);
     wait(1050);auto answer=state.elapsed.load()-350*ms;
-    p.begin(app,false);
-    wait(760);auto returned=state.elapsed.load()-300*ms;
-    p.leave();wait(340);
-    expect(!state.ink.drawing && state.ink.visible && !state.ink.white,L"exit keeps screen annotation");
+    if(!prepared) {
+        p.begin(app,false);
+        wait(760);returned=state.elapsed.load()-300*ms;
+        p.leave();wait(340);
+        expect(!state.ink.drawing && state.ink.visible && !state.ink.white,L"exit keeps screen annotation");
+    } else expect(state.ink.white && state.ink.drawing,L"standalone throughout");
     state.finish=true;worker.join();
     if(!state.error.empty())fail(state.error);
     const auto& out=state.result;note(out);
-    expect(out.hasProject && !out.hasAudio && out.size.w==1280 && out.size.h==720,L"recording plus editable cursor project");
-    Project project;expect(loadProject(out,project),L"load the generated cursor project");
-    bool absent=false;
-    for(auto q:project.cues) {
-        if(q.action==3)absent=true;
-        expect(q.action==0 || q.action==3,L"mark gestures are not pointer clicks");
-        expect(q.time<screen || q.time>returned || q.action==3,L"cursor hidden while painting");
-    }
-    expect(absent && project.edits.shots.empty(),L"no zoom triggered by drawing");
+    expect(!out.hasProject && !out.hasAudio && out.size.w==1280 && out.size.h==720,L"clean board recording");
+    expect(!fs::exists(focusPath(out.file)),L"no desktop cursor metadata for board");
     auto read=[&](Tick at,const wchar_t* name) {
         Image im=readVideo(out.file,at,1280);
         expect(im && im.w==1280 && im.h==720,L"decoded true-size frame");
@@ -160,17 +177,30 @@ void testInkRecording(HINSTANCE instance,HWND fixture) {
         expect(yellow[0]>185 && yellow[1]>137 && yellow[2]<116,L"arrow matches source, no stale crop");
         expect(sample(frame,11,12)[0]<45,L"screen source visible");
     };
-    auto original=read(opening,L"original");
-    expect(sample(original,839,501)[0]<65,L"no mark before drawing");
-    auto marked=read(screen,L"pen");check(marked);
-    expect(sample(marked,310,453)[0]>sample(original,310,453)[0]+38,L"translucent marker in MP4");
-    auto plain=read(clean,L"plain");
-    for(int y=0;y<720;++y)for(int x=0;x<1280;++x)for(int value:sample(plain,x,y))
-        if(value<244)fail(L"uncovered pixel or controls on the empty board");
+    auto initial=read(0,L"initial");
+    if(prepared) {
+        auto side=sample(initial,370,200);
+        expect(side[2]>175 && side[0]<105 && sample(initial,640,272)[0]>244 &&
+            sample(initial,857,575)[1]>244,L"prepared question, no answer yet");
+    } else {
+        for(int y=0;y<720;++y)for(int x=0;x<1280;++x)for(int v:sample(initial,x,y))
+            if(v<244)fail(L"The very first frame must already be the whiteboard");
+        auto original=read(opening,L"original");
+        expect(sample(original,839,501)[0]<65,L"no mark before drawing");
+        auto marked=read(screen,L"pen");check(marked);
+        expect(sample(marked,310,453)[0]>sample(original,310,453)[0]+38,L"translucent marker in MP4");
+        auto plain=read(clean,L"plain");
+        for(int y=0;y<720;++y)for(int x=0;x<1280;++x)for(int value:sample(plain,x,y))
+            if(value<244)fail(L"uncovered pixel or controls on the empty board");
+    }
     auto white=read(answer,L"whiteboard");
     auto edge=sample(white,370,200),digit=sample(white,857,575);
     expect(edge[2]>165 && edge[0]<115 && digit[0]>165 && digit[1]<126,L"board ink recorded");
     expect(sample(white,839,501)[0]>240 && sample(white,370,380)[1]<184,L"no old screen marks");
+    if(prepared) {
+        logLine(L"First frame has the prepared problem. Diagonal, calculation and answer recorded without a desktop session.");
+        return;
+    }
     check(read(returned,L"returned"));
     logLine(L"Whiteboard plain "+to_wstring(clean/ms)+L" ms, answer "+to_wstring(answer/ms)+L" ms, restored "+to_wstring(returned/ms)+L" ms");
     logLine(L"Decoded recording: 921600 clean white pixels, translucent marker, pen, arrow and independent screen/board state passed");

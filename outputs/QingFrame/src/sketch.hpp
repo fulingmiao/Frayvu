@@ -9,7 +9,7 @@ inline constexpr uint32_t swatches[]{0xe6384e,0xf57c19,0xffcc0f,0x00996d,0x1976e
 struct Sketch {
     struct Surface;
     std::unique_ptr<Surface> surface;
-    bool editing{}, white{}, folded{};
+    bool editing{}, white{}, folded{}, modified{};
     bool open() const {return editing && !folded;}
     Nib tool=Nib::Pen;
     int tone=0, weight=1, markerTone=2;
@@ -26,6 +26,7 @@ struct Sketch {
     bool hasInk() const;
     void undo(bool redo=false);
     void clear();
+    Image snapshot();
     HWND window() const;
 };
 } // namespace qf

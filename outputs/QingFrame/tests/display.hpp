@@ -50,6 +50,7 @@ void displayChecks(HINSTANCE instance) {
         if(app.page==Page::Error)fail(app.failure);
     };
     auto key=[&](int k){SendMessageW(win,WM_KEYDOWN,k,0);};
+    paperWorkflow(app);
     // Exercise actual Win32 hit testing and tool switching on the isolated
     // test desktop. No recording or audio session is started here.
     {
@@ -65,8 +66,49 @@ void displayChecks(HINSTANCE instance) {
             if(app.screenGuard)SetWindowDisplayAffinity(win,WDA_NONE);
             app.screenGuard=false;app.enter(Page::Home);app.layout(false);
         });
-        click(361,26);flush();
+        // The ordinary strip has no drawing controls or whiteboard switch.
+        paint();
+        expect(app.frame.w==286 && app.frame.h==54 && !app.sketch.window() && !app.inBoard(),L"compact normal recording");
+        for(auto& h:app.hits)expect(h.hint.find(L"白板")==wstring::npos && h.hint.find(L"画笔")==wstring::npos,L"ordinary strip does not expose board");
+        auto stopIcon=[&]{
+            paint();
+            for(auto& item:app.hits)if(item.hint==L"停止并保存") {
+                auto r=item.bounds;
+                expect(r.w==36 && r.h==36 && r.cy()==27,L"stop uses a square hit area");
+                return r;
+            }
+            fail(L"Missing stop button");
+        };
+        for(int sound=0;sound<4;++sound) {
+            app.opt.loopback=(sound&1)!=0;app.opt.mic=(sound&2)!=0;app.sizeBar();
+            auto stopBounds=stopIcon();
+            expect(app.frame.w==(app.opt.mic?322:app.opt.loopback?286:260) && stopBounds.cx()==app.frame.w-64,
+                L"recording controls fit all four audio choices");
+            expect(app.hit({stopBounds.x-2,27})==-1 && app.hit({stopBounds.right()+2,27})==-1,L"gaps either side prevent accidental stop");
+            click(app.frame.w-106,27);expect(app.control.pause && !app.control.finish,L"pause distinct from stop");
+            click(app.frame.w-106,27);expect(!app.control.pause && !app.control.finish,L"resume distinct from stop");
+            if(app.opt.mic) {
+                click(app.frame.w-142,27);expect(app.control.micMuted && !app.control.finish,L"mute distinct from stop");
+                click(app.frame.w-142,27);expect(!app.control.micMuted,L"unmute");
+            }
+        }
+        app.opt.loopback=true;app.opt.mic=false;app.sizeBar();
+        logLine(L"Icon-only stop, separate pause/mute and spacing passed for all four audio choices");
+        verifyRecordingMenu(app,L"屏幕画笔",L"");
+        key('W');app.sketchMode(true,true);
+        expect(!app.sketch.window(),L"W cannot promote ordinary recording to board");
+        app.sketchMode(true,false);key('W');paint();
+        expect(app.sketch.editing && !app.sketch.white && app.frame.h==paletteSize.h,L"on-demand screen-only pen");
+        key(VK_ESCAPE);paint();expect(app.frame.w==286 && !app.sketch.editing,L"restore compact strip");
+        app.sketch.reset();app.control.ink.reset();
+        app.control.board=BoardSession::WithScreen;app.boardTarget=app.target;
+        app.sketch.begin(app,true);app.layout(true);
+        expect(stopIcon().cx()==272,L"board has the same stop icon");
+        verifyRecordingMenu(app,L"",L"切到屏幕");
+        click(400,26);flush();
+        expect(!app.sketch.white,L"switch from whiteboard to screen");
         if(!app.sketch.editing)fail(L"Native canvas: "+app.toast);
+        verifyRecordingMenu(app,L"退出画笔，恢复鼠标",L"返回白板");
         auto layer=app.sketch.window();
         DWORD flag{};
         bool excluded=GetWindowDisplayAffinity(layer,&flag) && flag==WDA_EXCLUDEFROMCAPTURE;
@@ -103,6 +145,9 @@ void displayChecks(HINSTANCE instance) {
         SendMessageW(layer,WM_RBUTTONDOWN,0,0);expect(app.sketch.hasInk(),L"right-click undo");
         key('W');expect(!app.sketch.white && sample(160)==marker && !sample(230),L"screen drawing recovered");
         key('W');expect(app.sketch.white && sample(230)!=0xffffffff,L"board recovered");
+        key(VK_ESCAPE);paint();
+        expect(feed.white && feed.drawing && app.sketch.folded,L"Esc must not expose the desktop from white");
+        key('H');click(400,26);
         SendMessageW(layer,WM_KEYDOWN,VK_ESCAPE,0);flush();
         expect(!feed.drawing && !feed.white && sample(160)==marker && !app.sketch.editing && app.frame.h==barSize.h,L"Esc returns to screen");
         expect((GetWindowLongPtrW(layer,GWL_EXSTYLE)&WS_EX_TRANSPARENT) &&
@@ -117,9 +162,17 @@ void displayChecks(HINSTANCE instance) {
         expect(GetCursor()!=nullptr && GetCursor()!=LoadCursorW(nullptr,IDC_CROSS),L"eraser diameter cursor");
         drag(230);expect(sample(230)==0xffffffff,L"paused eraser");
         click(225,26);expect(!app.control.pause,L"resume on board");
-        key(VK_ESCAPE);paint();app.sketch.reset();
+        key(VK_ESCAPE);paint();
+        app.boardTarget.device+=L"-removed";
+        SendMessageW(win,WM_DISPLAYCHANGE,32,0);
+        expect(app.control.finish && !app.boardWarning.empty() && feed.visible && feed.white,
+            L"lost monitor stops capture without unmasking the last board frame");
+        key('W');expect(feed.white,L"cannot switch during shutdown");
+        app.sketch.reset();app.control.reset();app.control.ready=true;
+        app.boardWarning.clear();
         expect(!IsWindow(layer),L"end destroys annotation window");
         logLine(L"Private desktop area, palette, shortcuts, pause, undo, pass-through and cleanup passed");
+        app.control.board=BoardSession::Off;
         testInkLoad(app);
     }
 

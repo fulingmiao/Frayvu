@@ -544,19 +544,19 @@ void App::studio() {
         tab({346,13,74,36},Mark::Layers,L"背景",L"更换背景和视频布局  B",edit.backdrop.style!=0,[this]{openDecor();});
         tiny({427,15,48,32},L"GIF",L"带镜头和遮挡导出为动图",[this]{gifStart();});
         auto historyButton=[&](float x,Mark m,const wchar_t* title,bool available,bool redo){
-            if(!available)c.symbol(m,x+6,21,20,Color{0x99aab5,0x6c7b8a});
+            if(!available)c.symbol(m,x+6,21,20,Color{0xa4a4a4,0x797979});
             else icon(x,15,m,title,[this,redo]{undoEdit(redo);},20);
         };
         historyButton(494,Mark::Undo,L"撤销  Ctrl + Z",!s.undo.empty(),false);
         historyButton(538,Mark::Redo,L"重做  Ctrl + Y",!s.redo.empty(),true);
         c.box({578,21,1,19},0,ink::border);
         tab({590,13,106,36},Mark::Save,L"保存工程",L"在原片旁保存 .qfz 镜头文件  Ctrl + S",s.dirty,[this]{saveEdits();});
-        if(s.dirty)c.dot(687,18,3.2f,ink::green);
+        if(s.dirty)c.dot(687,18,3.2f,ink::active);
         icon(705,15,Mark::Screenshot,L"保存当前效果为 PNG",[this]{stillFrame();},19);
         icon(751,15,Mark::Folder,L"打开原片所在文件夹",[this]{reveal(clip.file,true);});
     }
     c.translate();systemButtons();
-    c.box(picture,12,0x0d161c);
+    c.box(picture,12,0x121212);
     auto effects=viewAt(s.data,previewTime);
     Effects view=raw?Effects{}:effects.view;
     Box img=picture;
@@ -577,17 +577,19 @@ void App::studio() {
     if(s.drag==Drag::Region) {
         Box box{std::min(s.anchor.x,s.corner.x),std::min(s.anchor.y,s.corner.y),
             abs(s.anchor.x-s.corner.x),abs(s.anchor.y-s.corner.y)};
-        c.box(box,2,0x0e1920,.83f);c.stroke(box,2,0xfbc27c,1.8f);
+        c.box(box,2,0x151515,.83f);c.stroke(box,2,0xfbc27c,1.8f);
     } else if(!s.cinema && zoom && !s.playing && !s.mark && !edit.zoomMuted && !s.reviewPanel && shotAt(s.data,previewTime)==s.selected) {
         auto& lens=edit.shots[s.selected];
         if(raw) {
             float extent=100.f/lens.percent;
             Pt a=at(std::clamp(lens.x-extent*.5f,0.f,1.f-extent),std::clamp(lens.y-extent*.5f,0.f,1.f-extent));
-            c.stroke({a.x,a.y,img.w*extent,img.h*extent},3,0x49e8b9,1.6f);
+            Box guide{a.x,a.y,img.w*extent,img.h*extent};
+            c.stroke(guide,3,0x000000,3.5f,.75f);
+            c.stroke(guide,3,0xffffff,1.5f);
         }
         if(!lens.follow || raw) {
-            Pt p=at(lens.x,lens.y);c.ring(p.x,p.y,9,0x0f2624,4,.48f);
-            c.ring(p.x,p.y,9,0x8affe1,2);c.dot(p.x,p.y,2.5f,0xffffff);
+            Pt p=at(lens.x,lens.y);c.ring(p.x,p.y,9,0x000000,4,.48f);
+            c.ring(p.x,p.y,9,0xffffff,2);c.dot(p.x,p.y,2.5f,0xffffff);
         }
     }
     c.unclip();
@@ -607,7 +609,7 @@ void App::studio() {
         float x=std::clamp(cursor.x-w*.5f,ruler.x-20,ruler.right()+12-w);
         float y=s.cinema?ruler.y-21:ruler.y-3;
         float end=s.cinema?ruler.cy()+9:ruler.bottom()-7;
-        c.line({cursor.x,y+25},{cursor.x,end},ink::green,1.25f);
+        c.line({cursor.x,y+25},{cursor.x,end},ink::active,1.25f);
         c.box({x,y,w,25},7,ink::primary);
         c.text(label,{x,y,w,25},12.5f,ink::onPrimary,600,center);
     };
@@ -617,7 +619,7 @@ void App::studio() {
         c.text(clockLabel,{67,ruler.y,171,ruler.h},c.measure(clockLabel,13,550)>170?11.5f:13,ink::text,550);
         c.box({ruler.x,ruler.cy()-2,ruler.w,4},2,ink::border);
         float x=ruler.x+float(previewTime)*ruler.w/clip.duration;
-        c.box({ruler.x,ruler.cy()-2,x-ruler.x,4},2,ink::green);
+        c.box({ruler.x,ruler.cy()-2,x-ruler.x,4},2,ink::active);
         c.dot(x,ruler.cy(),6,ink::primary);c.dot(x,ruler.cy(),2.8f,ink::onPrimary);
         link(ruler,L"",[]{});hoverGuide();
         tiny({frame.w-108,ruler.cy()-17,86,34},s.raw?L"看效果":L"看原画",L"对比原片与编辑效果",original,s.raw);
@@ -627,7 +629,7 @@ void App::studio() {
         wstring tip=s.mark?L"拖动框选遮挡区域，Esc 取消":raw?L"原画面 · 点击定焦":L"点击画面设置放大位置";
         float w=c.measure(tip,12.5f,500)+24;
         Box note{34,346+dy,w,26};
-        c.box(note,7,0x0e2123,.82f);c.text(tip,note,12.5f,0xffffff,500,center);
+        c.box(note,7,0x0c0c0c,.82f);c.text(tip,note,12.5f,0xffffff,500,center);
     }
     playButton(22,390+dy);
     c.text(clockLabel,{66,390+dy,181+dx,34},c.measure(clockLabel,13,550)>180+dx?12.f:13.f,ink::text,550);
@@ -813,7 +815,7 @@ void App::studio() {
     c.text(edit.zoomMuted?L"已关":L"放大",{57,474+dy,42,32},13,edit.zoomMuted?ink::muted:ink::accent,600);
     c.symbol(Mark::Hide,34,517+dy,17,warm);
     c.text(L"遮挡",{57,510+dy,42,32},13,warm,600);
-    c.box(zoomLane,7,{0xedf4f4,0x111f28});c.box(coverLane,7,{0xf5f2ef,0x25282e});
+    c.box(zoomLane,7,{0xefefef,0x161616});c.box(coverLane,7,{0xf5f5f5,0x232323});
     // Anchor ruler labels to real time rather than rounding equal-width
     // subdivisions. They stay on the same ticks as the viewport moves.
     static constexpr int steps[]{100,200,500,1000,2000,5000,10000,15000,30000,60000,
@@ -852,7 +854,7 @@ void App::studio() {
         Box r{x,lane.y,std::max(2.f,end-x),lane.h};
         auto tone=cover?warm:edit.zoomMuted?ink::faint:ink::accent;
         const Color fill=cover?ink::warn:edit.zoomMuted?ink::muted:ink::primary;
-        const Color soft=cover?Color{0xf7dcc0,0x4f3925}:edit.zoomMuted?ink::track:Color{0xb5e9db,0x19473f};
+        const Color soft=cover?Color{0xf7dcc0,0x4f3925}:edit.zoomMuted?ink::track:Color{0xd2d2d2,0x434343};
         const Color letters=active?(cover?Color{0xffffff,0x3b220f}:ink::onPrimary):tone;
         c.box(r,5,active?fill:soft);
         if(r.w>62)c.text(label,r.inset(4),12,letters,600,center);
@@ -875,7 +877,7 @@ void App::studio() {
     if(inserting) {
         auto left=std::min(s.anchor.x,s.corner.x);
         Box pending{left,zoomLane.y,std::max(1.f,abs(s.anchor.x-s.corner.x)),zoomLane.h};
-        c.box(pending,4,ink::green,.22f);c.stroke(pending,4,ink::accent,1.2f);
+        c.box(pending,4,ink::active,.22f);c.stroke(pending,4,ink::accent,1.2f);
     } else if(edit.shots.empty())c.text(L"在这里拖选放大时间段，或按 Z 添加镜头",zoomLane,11.5f,ink::muted,400,center);
     if(edit.covers.empty())c.text(L"按 M 后在画面里框选遮挡区域",coverLane,11.5f,ink::muted,400,center);
     if(previewTime>=s.start && previewTime<=s.start+s.range) {

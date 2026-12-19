@@ -4,7 +4,7 @@
 namespace qf {
 namespace {
 UINT useDpi(UINT dpi,HMONITOR monitor,bool normal,Box size={0,0,W,H}) {
-    if ((!normal && size.w<barSize.w) || !monitor) return dpi;
+    if ((!normal && size.w<300) || !monitor) return dpi;
     MONITORINFO mi{};mi.cbSize=sizeof mi;
     if (!GetMonitorInfoW(monitor,&mi)) return dpi;
     return std::min({dpi,UINT((width(mi.rcWork)-8)*96/size.w),UINT((height(mi.rcWork)-8)*96/size.h)});
@@ -34,7 +34,7 @@ void App::syncAppearance() {
     if(hwnd) {
         BOOL useDark=canvas.dark;
         DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof useDark);
-        COLORREF border=useDark?RGB(51,67,80):RGB(207,218,224);
+        COLORREF border=useDark?RGB(60,60,60):RGB(216,216,216);
         DwmSetWindowAttribute(hwnd,DWMWA_BORDER_COLOR,&border,sizeof border);
         redraw();
     }
@@ -67,13 +67,16 @@ void App::centerWindow() {
     placement={x,y,x+w,y+h};
 }
 void App::layout(bool floating) {
-    HMONITOR mon=MonitorFromRect(&placement,MONITOR_DEFAULTTONEAREST);
+    HMONITOR mon=floating && inBoard()?boardTarget.monitor:MonitorFromRect(&placement,MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{};mi.cbSize=sizeof mi;
-    GetMonitorInfoW(mon,&mi);
+    if(!GetMonitorInfoW(mon,&mi)){
+        mon=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+        if(!GetMonitorInfoW(mon,&mi))return;
+    }
     auto r=mi.rcWork;
     const bool editor=wide(page) && !floating;
     if(!floating) frame=editor?studioSize:Box{0,0,W,H};
-    else frame=page==Page::Countdown?Box{0,0,252,77}:(sketch.open()?paletteSize:barSize);
+    else frame=page==Page::Countdown?Box{0,0,252,77}:recordingBar();
     dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating,frame));scale=dpi/96;
     if(editor) {
         frame.w=std::clamp(float(preferredSize.w),frame.w,std::max(frame.w,(width(r)-8)/scale));
@@ -176,6 +179,7 @@ LRESULT CALLBACK App::proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
 LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     Pt p{GET_X_LPARAM(lp)/scale,GET_Y_LPARAM(lp)/scale};
     const bool active=page==Page::Recording || page==Page::Countdown;
+    const bool barWindow=active || page==Page::BoardDesk;
     switch(msg) {
     case WM_NCCALCSIZE:{
         // On maximized windows Windows may keep a non-visible resize border
@@ -215,8 +219,8 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_DPICHANGED: {
         auto r=*reinterpret_cast<RECT*>(lp);
         auto mon=MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST);
-        Box base=active?frame:wide(page)?studioSize:Box{0,0,W,H};
-        dpi=float(useDpi(HIWORD(wp),mon,!active,base));scale=dpi/96;
+        Box base=barWindow?frame:wide(page)?studioSize:Box{0,0,W,H};
+        dpi=float(useDpi(HIWORD(wp),mon,!barWindow,base));scale=dpi/96;
         MONITORINFO mi{};mi.cbSize=sizeof mi;
         if(GetMonitorInfoW(mon,&mi)) {
             auto space=mi.rcWork;
@@ -235,7 +239,8 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         redraw();return 0;
     }
     case WM_DISPLAYCHANGE:
-        if (!active && !IsIconic(hwnd) && !changingFrame) {
+        if (barWindow && inBoard()) {boardDisplayChanged();return 0;}
+        if (!barWindow && !IsIconic(hwnd) && !changingFrame) {
             GetWindowRect(hwnd,&placement);
             layout(false);redraw();
         }
@@ -313,7 +318,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         auto h=reinterpret_cast<HDROP>(wp);
         wchar_t path[32768]{};
         DragQueryFileW(h,0,path,UINT(std::size(path)));DragFinish(h);
-        if (active || page==Page::Exporting || chooseActive || blocked || rates.open) return 0;
+        if (active || page==Page::BoardDesk || page==Page::Exporting || chooseActive || blocked || rates.open) return 0;
         if(page==Page::Decor) {
             if(decor.sizing)return 0;
             try{importBackdrop(path);}catch(...){tell(describe());}
@@ -377,7 +382,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         return TRUE;
     case WM_SYSCOMMAND:
         if((wp&0xfff0)==SC_MAXIMIZE && !wide(page))return 0;
-        if((wp&0xfff0)==SC_MINIMIZE && page==Page::Recording) {hideBar();return 0;}
+        if((wp&0xfff0)==SC_MINIMIZE && (page==Page::Recording || page==Page::BoardDesk)) {hideBar();return 0;}
         break;
     case WM_CLOSE:
         if(chooseActive || blocked) return 0;
@@ -386,6 +391,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(page==Page::Decor){finishDecor(false);return 0;}
         if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
            (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
+        if(page==Page::BoardDesk){leaveBoard();return 0;}
         if(active) {stop();return 0;}
         if(page==Page::Exporting && job) {
             if (MessageBoxW(hwnd,L"要取消导出并退出轻帧吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
@@ -432,7 +438,20 @@ void App::snapshots(const fs::path& dir) {
         Image im{w,h,vector<BYTE>(static_cast<BYTE*>(ptr),static_cast<BYTE*>(ptr)+size_t(w)*h*4)};
         for (size_t i=3;i<im.bgra.size();i+=4) im.bgra[i]=255;
         SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
-        savePng(dir/(wstring(name)+L".png"),im);
+        // These views have no media, pen swatches or cursor art. They should
+        // use neutrals plus warm status accents, in either appearance.
+        const wstring view=name;
+        if(view==L"home" || view==L"dark" || view.starts_with(L"boardHome") ||
+           view.starts_with(L"boardSwitch") || view==L"bar" || view==L"barHint" ||
+           view==L"barDark" || view==L"barPause" || view==L"barMic" || view==L"barQuiet" ||
+           view==L"rates" || view==L"ratesDark" || view==L"engine" ||
+           view==L"settings" || view==L"settingsDark" || view==L"more" || view==L"moreDark") {
+            for(size_t i=0;i<im.bgra.size();i+=4) {
+                auto* px=im.bgra.data()+i;
+                if(px[1]>px[2]+3 || px[0]>px[2]+3)fail(view+L" 控件主题颜色不匹配");
+            }
+        }
+        savePng(dir/(view+L".png"),im);
     };
     opt=Options{};opt.studio=true;opt.editCursor=true;opt.ripple=false;
     canvas.dark=false;
@@ -441,6 +460,9 @@ void App::snapshots(const fs::path& dir) {
     enter(Page::Home);
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
     canvas.dark=true;render(L"dark");render(L"dark100",1);canvas.dark=false;
+    selectBoard();render(L"boardHome");render(L"boardHome100",1);
+    allowScreen=true;canvas.dark=true;render(L"boardSwitch");render(L"boardSwitch100",1);
+    boardSelected=false;allowScreen=false;canvas.dark=false;
     opt.studio=false;opt.autoSmooth=true;
     render(L"auto");render(L"direct",1);
     press({108,221});release({108,221});render(L"modes",1);hideMenu();
@@ -566,12 +588,21 @@ void App::snapshots(const fs::path& dir) {
     }
     enter(Page::Countdown);counter=3;frame={0,0,252,77};render(L"countdown");
     enter(Page::Recording);
-    frame=barSize;
+    opt.loopback=true;opt.mic=false;frame=recordingBar();
     control.ready=true;control.elapsed=65*sec;control.level=.5f;
-    render(L"bar");canvas.dark=true;render(L"barDark");control.pause=true;render(L"barPause");control.pause=false;canvas.dark=false;
-    frame=paletteSize;sketch.editing=true;render(L"barPen");render(L"barPen100",1);
-    sketch.white=true;sketch.tool=Nib::Marker;canvas.dark=true;render(L"barBoard");render(L"barBoard100",1);
-    sketch.folded=true;frame=barSize;render(L"barFolded");sketch.reset();canvas.dark=false;
+    render(L"bar");render(L"bar100",1);
+    cursor={frame.w-64,27};hover=hit(cursor);bubble=true;render(L"barHint",1);
+    cursor={-100,-100};hover=-1;bubble=false;
+    canvas.dark=true;render(L"barDark");control.pause=true;render(L"barPause");control.pause=false;canvas.dark=false;
+    opt.loopback=false;frame=recordingBar();render(L"barQuiet",1);
+    opt.mic=true;frame=recordingBar();render(L"barMic",1);
+    sketch.editing=true;frame=recordingBar();render(L"barPen");render(L"barPen100",1);
+    control.board=BoardSession::WhiteOnly;sketch.white=true;sketch.tool=Nib::Marker;
+    enter(Page::BoardDesk);render(L"boardDesk");render(L"boardDesk100",1);
+    enter(Page::Recording);canvas.dark=true;render(L"barBoard");render(L"barBoard100",1);
+    sketch.folded=true;frame=recordingBar();render(L"barFolded");
+    control.board=BoardSession::WithScreen;sketch.folded=false;frame=recordingBar();render(L"barSwitch");
+    sketch.reset();control.reset();canvas.dark=false;
     keys.fill(false);
     DestroyWindow(hwnd);
 }

@@ -78,11 +78,11 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     pump([&]{return app.control.ready.load() && app.page==Page::Recording;},15000);
     logLine(L"Surface exclusion = "+to_wstring(app.screenGuard));
     wait(1600);
-    click(225,26);expect(app.control.pause,L"pause button");
+    click(int(app.frame.w)-106,26);expect(app.control.pause,L"pause button");
     wait(550);
-    click(225,26);expect(!app.control.pause,L"resume button");
+    click(int(app.frame.w)-106,26);expect(!app.control.pause,L"resume button");
     wait(1800);
-    click(286,27);
+    click(int(app.frame.w)-64,27);
     pump([&]{return app.page==Page::Exporting;},20000);
     auto original=app.control.result;
     note(original);

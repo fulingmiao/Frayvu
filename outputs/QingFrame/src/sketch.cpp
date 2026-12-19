@@ -63,9 +63,10 @@ struct Sketch::Surface {
         if(!window)fail(L"无法打开标注层");
         auto corner=DWMWCP_DONOTROUND;
         DwmSetWindowAttribute(window,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof corner);
+        if(app.control.board==BoardSession::WhiteOnly)return;
         excluded=SetWindowDisplayAffinity(window,WDA_EXCLUDEFROMCAPTURE)!=FALSE;
-        if(app.target.mode!=Mode::Window && (!excluded || !app.screenGuard))
-            fail(L"无法隐藏标注工具，请改用窗口录制");
+        if(app.recordingTarget().mode!=Mode::Window && (!excluded || !app.screenGuard))
+            fail(app.inBoard()?L"无法隐藏标注工具，请改用仅录白板":L"无法隐藏标注工具，请改用窗口录制");
     }
     void size(RECT r) {
         int w=width(r),h=height(r);
@@ -142,13 +143,18 @@ struct Sketch::Surface {
 #endif
         if(nativeVisible==on)return;
         if(on) {
-            SetWindowPos(window,app.hwnd,0,0,0,0,SWP_SHOWWINDOW|SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+            // Placing the surface behind a non-topmost home window would
+            // demote it. Keep the controls and canvas in the same Z band.
+            constexpr UINT flags=SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE;
+            if(!SetWindowPos(app.hwnd,HWND_TOPMOST,0,0,0,0,flags) ||
+               !SetWindowPos(window,app.hwnd,0,0,0,0,flags|SWP_SHOWWINDOW))
+                fail(L"无法显示画布，请重新打开。");
         } else ShowWindow(window,SW_HIDE);
         nativeVisible=on;
     }
     void change(bool editing,bool white) {
         finishStroke();
-        auto r=panelBounds(app.target);
+        auto r=panelBounds(app.recordingTarget());
         if(IsRectEmpty(&r)) {
             if(editing)fail(L"请先还原录制窗口");
             r=area;
@@ -173,7 +179,7 @@ struct Sketch::Surface {
     }
     void sync() {
         if(app.control.finish || app.control.saving || !bits) {show(false);return;}
-        auto r=panelBounds(app.target);
+        auto r=panelBounds(app.recordingTarget());
         if(IsRectEmpty(&r)) {finishStroke();show(false);return;}
         if(width(r)!=width(area) || height(r)!=height(area)) {
             finishStroke();size(r);flush(true);
@@ -181,9 +187,9 @@ struct Sketch::Surface {
             area=r;
             SetWindowPos(window,nullptr,area.left,area.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         }
-        if(app.target.mode==Mode::Window) {
+        if(app.recordingTarget().mode==Mode::Window) {
             auto fg=GetForegroundWindow();
-            if(fg && fg!=app.hwnd && fg!=window && GetAncestor(fg,GA_ROOTOWNER)!=GetAncestor(app.target.window,GA_ROOTOWNER)) {
+            if(fg && fg!=app.hwnd && fg!=window && GetAncestor(fg,GA_ROOTOWNER)!=GetAncestor(app.recordingTarget().window,GA_ROOTOWNER)) {
                 show(false);return;
             }
         }
@@ -238,7 +244,7 @@ struct Sketch::Surface {
         return preview?preview:LoadCursorW(nullptr,IDC_CROSS);
     }
     void startStroke(int x,int y,bool shift) {
-        if(!pen.editing || !bits || app.control.finish || app.control.saving || app.control.hiddenTarget)return;
+        if(!pen.editing || !bits || !app.control.ready || app.control.finish || app.control.saving || app.control.hiddenTarget)return;
         finishStroke();
         if(pen.tool==Nib::Eraser && !sheet().hasInk())return;
         current={};current.nib=pen.tool;current.color=swatches[pen.color()];
@@ -267,15 +273,19 @@ struct Sketch::Surface {
         pressed=false;
         if(GetCapture()==window)ReleaseCapture();
         raster.commit(sheet(),std::move(current));
-        current={};flush(true);app.redraw();
+        current={};pen.modified=true;flush(true);app.redraw();
     }
     void fault() {
-        app.control.pause=true;
         pressed=false;
         if(GetCapture()==window)ReleaseCapture();
         if(timer){KillTimer(window,flushTimer);timer=false;}
         show(false);
-        app.tell(L"画布不可用，录制已暂停。请退出画笔后重试");
+        if(app.page==Page::BoardDesk)app.tell(L"画布不可用，请保存板书");
+        else if(app.inBoard())app.boardInterrupted(L"画布不可用，录制已结束。");
+        else {
+            app.control.pause=true;
+            app.tell(L"画布不可用，录制已暂停。请退出画笔后重试");
+        }
     }
     static LRESULT CALLBACK proc(HWND win,UINT msg,WPARAM wp,LPARAM lp) {
         auto p=reinterpret_cast<Surface*>(GetWindowLongPtrW(win,GWLP_USERDATA));
@@ -299,9 +309,11 @@ struct Sketch::Surface {
             case WM_MOUSEMOVE:if(p->pressed)p->moveStroke(x,y,shift);return 0;
             case WM_LBUTTONUP:p->moveStroke(x,y,shift);p->finishStroke();return 0;
             case WM_CAPTURECHANGED:case WM_CANCELMODE:p->finishStroke();return 0;
-            case WM_RBUTTONDOWN:p->pen.undo();return 0;
+            case WM_RBUTTONDOWN:
+                if(p->app.control.ready && !p->app.control.finish && !p->app.control.saving)p->pen.undo();
+                return 0;
             case WM_KEYDOWN:if(!(lp&(1LL<<30)))p->app.onKey(int(wp));return 0;
-            case WM_CLOSE:p->app.sketchMode(false);return 0;
+            case WM_CLOSE:PostMessageW(p->app.hwnd,WM_KEYDOWN,VK_ESCAPE,0);return 0;
             case WM_TIMER:if(wp==flushTimer) {KillTimer(win,flushTimer);p->timer=false;p->flush(true);}return 0;
             case WM_ERASEBKGND:return 1;
             }
@@ -332,7 +344,8 @@ void Sketch::sync() {
 }
 void Sketch::reset() {
     surface.reset();
-    editing=false;white=false;folded=false;
+    editing=false;white=false;folded=false;modified=false;
+    tool=Nib::Pen;tone=0;weight=1;markerTone=2;
 }
 bool Sketch::canUndo() const {return surface && surface->sheet().head>0;}
 bool Sketch::canRedo() const {return surface && surface->sheet().head<surface->sheet().strokes.size();}
@@ -343,24 +356,32 @@ void Sketch::undo(bool redo) {
     if(redo?!canRedo():!canUndo())return;
     auto& s=surface->sheet();
     if(redo)++s.head;else --s.head;
-    surface->raster.repaint(s);surface->flush(true);
+    modified=true;surface->raster.repaint(s);surface->flush(true);
     surface->app.redraw();
 }
 void Sketch::clear() {
     if(!editing || !surface)return;
     surface->finishStroke();
     if(!hasInk())return;
-    surface->raster.commit(surface->sheet(),{Nib::Clear});
+    modified=true;surface->raster.commit(surface->sheet(),{Nib::Clear});
     surface->flush(true);surface->app.redraw();
 }
 
+Image Sketch::snapshot() {
+    if(!surface || !white || !surface->bits)fail(L"画布尚未准备好");
+    surface->finishStroke();surface->flush(true);
+    auto [w,h]=sizeOf(surface->area);
+    const auto* bytes=reinterpret_cast<const BYTE*>(surface->bits);
+    return {w,h,vector<BYTE>(bytes,bytes+size_t(w)*h*4)};
+}
+
 void App::sizeBar() {
-    if(page!=Page::Recording || !IsWindowVisible(hwnd))return;
+    if((page!=Page::Recording && page!=Page::BoardDesk) || !IsWindowVisible(hwnd))return;
     RECT now{};GetWindowRect(hwnd,&now);
     MONITORINFO mi{sizeof(mi)};
     if(!GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&mi))return;
     RECT r=mi.rcWork;
-    frame=sketch.open()?paletteSize:barSize;
+    frame=recordingBar();
     dpi=std::min({float(GetDpiForWindow(hwnd)),std::floor((width(r)-8)*96.f/frame.w),std::floor((height(r)-8)*96.f/frame.h)});
     scale=dpi/96;
     int w=std::lround(frame.w*scale),h=std::lround(frame.h*scale);
@@ -371,6 +392,8 @@ void App::sizeBar() {
 }
 void App::sketchMode(bool edit,bool white) {
     if(page!=Page::Recording || shooting || control.finish || control.saving || !control.ready)return;
+    if(white && (!edit || !canSwitch()))return;
+    if(!white && (control.board==BoardSession::WhiteOnly || (sketch.white && !edit)))return;
     if(edit && control.hiddenTarget){tell(L"请先还原录制窗口");return;}
     if(edit && !IsWindowVisible(hwnd))showBar();
     if(edit && !IsWindowVisible(hwnd))return;
@@ -378,6 +401,7 @@ void App::sketchMode(bool edit,bool white) {
         if(edit)sketch.begin(*this,white);
         else sketch.leave();
     } catch (...) {
+        if(inBoard()){boardInterrupted(L"切换画布失败，录制已结束。");return;}
         auto reason=describe();
         if(sketch.editing)control.pause=true;
         sketch.reset();
@@ -387,14 +411,22 @@ void App::sketchMode(bool edit,bool white) {
     sizeBar();
 }
 bool App::sketchKey(int k) {
-    if(page!=Page::Recording || !sketch.editing)return false;
-    if(k==VK_ESCAPE){sketchMode(false);return true;}
+    if(page!=Page::Recording && page!=Page::BoardDesk)return false;
+    if(page==Page::Recording && (!control.ready || control.saving || control.finish))return false;
     bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
-    if(ctrl) {
-        if(k=='Z' || k=='Y')sketch.undo(k=='Y' || (GetKeyState(VK_SHIFT)&0x8000));
+    if(k=='W' && !ctrl && canSwitch()){sketchMode(true,!sketch.white);return true;}
+    if(!sketch.editing)return false;
+    if(k==VK_ESCAPE) {
+        if(page==Page::BoardDesk)leaveBoard();
+        else if(sketch.white)hideBar();
+        else sketchMode(false);
         return true;
     }
-    if(k=='W'){sketchMode(true,!sketch.white);return true;}
+    if(ctrl) {
+        if(k=='Z' || k=='Y')sketch.undo(k=='Y' || (GetKeyState(VK_SHIFT)&0x8000));
+        if(k=='S' && page==Page::BoardDesk)boardFile();
+        return true;
+    }
     if(k==VK_DELETE){sketch.clear();return true;}
     if(k=='H'){sketch.folded=!sketch.folded;sizeBar();return true;}
     constexpr char keysByTool[]="PMAROE";

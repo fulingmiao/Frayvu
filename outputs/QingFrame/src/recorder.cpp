@@ -27,6 +27,22 @@ void publish(fs::path partial, Clip& out) {
     }
 }
 void run(const Target& target, Options o, State& st, bool still) {
+    const bool board=st.board!=BoardSession::Off;
+    const bool paperOnly=st.board==BoardSession::WhiteOnly;
+    if(board) {
+        if(still)fail(L"请在白板中使用保存图片。");
+        // The drawing workspace has its own clean source. Keep the user's
+        // ordinary review settings intact and out of board captures.
+        o.studio=o.editCursor=o.ripple=o.follow=false;
+        o.cursor=!paperOnly && o.cursor;
+        o.backdrop={};
+        std::lock_guard lock(st.ink.guard);
+        if(!st.ink.visible || !st.ink.white || !st.ink.drawing || st.ink.pixels.empty())
+            fail(L"白板尚未就绪，已取消录制。");
+        // A failed encoder attempt may have already drained a prepared page.
+        // Each fresh video graph needs the complete first frame independently.
+        st.ink.publish({0,0,st.ink.size.w,st.ink.size.h});
+    }
     // Post-recording pointer graphics must not be burned into the source.
     Project studio;
     // A studio recording keeps a clean source. Its layout is composed after
@@ -55,13 +71,13 @@ void run(const Target& target, Options o, State& st, bool still) {
     CloseHandle(reservation);
     bool keep=false;
     Finally clean([&] { if (!keep) DeleteFileW(part.c_str()); });
-    CaptureGraph graph(t,o,still);
+    CaptureGraph graph(t,o,still,paperOnly);
     clip.size=graph.size();
     if (!graph.update(true,st)) {
         if (!st.finish) fail(L"录制目标已经关闭。");
         return;
     }
-    graph.render({});
+    graph.render({},0,board?&st.ink:nullptr);
     if (still) {
         savePng(part,graph.pixels());
         keep=true;
@@ -71,14 +87,14 @@ void run(const Target& target, Options o, State& st, bool still) {
     }
     Mix mixer(o);
     if (!graph.update(false,st) || st.finish) return;
-    graph.render({});
+    graph.render({},0,board?&st.ink:nullptr);
     Movie film(part,o,graph,clip);
     keep=true;
     Director movement;
     Tick sampleAt=0;
     const Tick step=sec/o.fps;
     Tick videoIndex=1, audioTime=0, base=0, at=0, nextCheck=2*sec;
-    bool suspended=false, held=false, drawing=false;
+    bool suspended=false, held=false, drawing=board;
     int frames=1;
     auto sendSound = [&](Tick end) {
         if (!clip.hasAudio) return;

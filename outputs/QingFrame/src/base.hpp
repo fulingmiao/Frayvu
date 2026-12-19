@@ -223,7 +223,9 @@ struct InkFeed {
         vector<uint32_t>{}.swap(pixels);
     }
 };
+enum class BoardSession { Off, WhiteOnly, WithScreen };
 struct State {
+    BoardSession board=BoardSession::Off;
     InkFeed ink;
 #ifdef QF_TEST
     std::function<Pointer(Tick)> pointerFixture;
@@ -235,8 +237,8 @@ struct State {
     std::atomic<bool> micMuted{}, systemMuted{};
     Clip result;
     wstring error;
-    void reset() {
-        ink.reset();
+    void reset(bool keepBoard=false) {
+        if(!keepBoard){ink.reset(); board=BoardSession::Off;}
         finish = false; pause = false; manual = false; ready = false; saving = false;
         hiddenTarget = false; elapsed = 0; level = 0; frames = 0;
         micMuted = false; systemMuted = false;
