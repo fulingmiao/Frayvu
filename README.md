@@ -4,29 +4,29 @@
 
 `main` 保存已验证的项目。源码位于 `outputs/QingFrame/`，包括 Windows 安装项目、测试和文档。安装包、录屏文件、测试素材、临时构建目录及单独的发布 ZIP 留在 Git 之外。文档里部分示例和安装包链接指向本地交付文件，在单独检出的历史目录中可能不可用。
 
-## 1.5.0 录制画笔和白板
+## 1.6.0 独立白板与精简悬浮条
 
-开始录制后在悬浮条点 **画笔** 或 **白板**。W 切换画布，H 收起或展开工具，Esc 切回屏幕操作鼠标。屏幕和白板分别保留笔迹，标注直接记录进 MP4。参见[界面和验证数据](outputs/QingFrame/docs/测试记录.md)。
+界面采用黑白灰配色。普通录制使用精简悬浮条，按需显示音量和麦克风。点红底白方块停止并保存。需要临时标注时，右键悬浮条打开 **屏幕画笔**。首页 **白板** 支持先写、保存图片和直接开录，默认只录板书。切换到课件须在开录前选择 **白板与屏幕切换**。参见[界面和验证数据](outputs/QingFrame/docs/测试记录.md)。
 
 ## 查看或回退版本
 
 在项目根目录打开 PowerShell。先用 `git status --short --branch` 查看当前分支和本地修改，`git tag --list --sort=-v:refname` 列出版本，`git log --oneline --decorate --graph` 查看记录。
 
-要对照旧版并保留手头所有修改，可以将指定版本检出到一个新的同级目录。下面的例子使用 1.4.0。
+要对照旧版并保留手头所有修改，可以将指定版本检出到一个新的同级目录。下面的例子使用 1.5.0。
 
 ```powershell
-git worktree add --detach ..\QingFrame-v1.4.0 v1.4.0
+git worktree add --detach ..\QingFrame-v1.5.0 v1.5.0
 ```
 
-要基于旧版继续开发，可在新目录中运行 `git switch -c restore/1.4.0`。若只需要一份可复制的历史源码，可在主项目运行 `git archive --format=zip --output=..\QingFrame-v1.4.0-source.zip v1.4.0`。已安装的应用不会因切换 Git 版本而改变。
+要基于旧版继续开发，可在新目录中运行 `git switch -c codex/restore-1.5.0`。若只需要一份可复制的历史源码，可在主项目运行 `git archive --format=zip --output=..\QingFrame-v1.5.0-source.zip v1.5.0`。已安装的应用不会因切换 Git 版本而改变。
 
 如果尚未配置 Git 作者，提交前请为当前仓库设置自己的 `user.name` 和 `user.email`。需要把当前分支的项目内容恢复到某个版本时，先确认工作区干净，保存自己的改动。下列命令先新建分支，再恢复项目并检查差异。在检查结果符合预期后提交，新旧历史都会保留。
 
 ```powershell
-git switch -c rollback/1.4.0
-git restore --source=v1.4.0 --staged --worktree -- outputs/QingFrame outputs/使用说明.md
+git switch -c codex/rollback-1.5.0
+git restore --source=v1.5.0 --staged --worktree -- outputs/QingFrame outputs/使用说明.md
 git diff --cached --stat
-git commit -m "将轻帧项目恢复到 v1.4.0"
+git commit -m "将轻帧项目恢复到 v1.5.0"
 ```
 
 ## 版本来源
