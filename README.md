@@ -1,0 +1,31 @@
+# 轻帧录屏
+
+[项目源码与构建方法](outputs/QingFrame/README.md) · [使用说明](outputs/使用说明.md) · [测试记录](outputs/QingFrame/docs/测试记录.md)
+
+`main` 保存已验证的项目。源码位于 `outputs/QingFrame/`，包括 Windows 安装项目、测试和文档。安装包、录屏文件、测试素材、临时构建目录及单独的发布 ZIP 留在 Git 之外。文档里部分示例和安装包链接指向本地交付文件，在单独检出的历史目录中可能不可用。
+
+## 查看或回退版本
+
+在项目根目录打开 PowerShell。先用 `git status --short --branch` 查看当前分支和本地修改，`git tag --list --sort=-v:refname` 列出版本，`git log --oneline --decorate --graph` 查看记录。
+
+要对照旧版并保留手头所有修改，可以将指定版本检出到一个新的同级目录。下面的例子使用 1.4.0。
+
+```powershell
+git worktree add --detach ..\QingFrame-v1.4.0 v1.4.0
+```
+
+要基于旧版继续开发，可在新目录中运行 `git switch -c restore/1.4.0`。若只需要一份可复制的历史源码，可在主项目运行 `git archive --format=zip --output=..\QingFrame-v1.4.0-source.zip v1.4.0`。已安装的应用不会因切换 Git 版本而改变。
+
+需要把当前分支的项目内容恢复到某个版本时，先确认工作区干净，保存自己的改动。下列命令先新建分支，再恢复项目并检查差异。在检查结果符合预期后提交，新旧历史都会保留。
+
+```powershell
+git switch -c rollback/1.4.0
+git restore --source=v1.4.0 --staged --worktree -- outputs/QingFrame outputs/使用说明.md
+git diff --cached --stat
+git commit -m "将轻帧项目恢复到 v1.4.0"
+```
+
+## 版本来源
+
+- `v1.0.0` 至 `v1.4.0` 按版本顺序从本机发布存档导入。提交时间为导入时间。1.0.0 读取归档并比对留存的项目文件，1.1.0 至 1.4.0 逐项核对发布清单中的 SHA-256。后续功能按开发步骤提交。
+- 建仓时未配置远程仓库。需要独立备份时，可运行 `git bundle create ..\QingFrame-backup.bundle --all` 和 `git bundle verify ..\QingFrame-backup.bundle`。把备份文件保存在其他磁盘可防止本盘损坏。恢复到新目录可用 `git clone ..\QingFrame-backup.bundle ..\QingFrame-recovered`。
