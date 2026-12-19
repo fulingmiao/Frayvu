@@ -52,3 +52,99 @@ void checkInkRaster() {
     expect(!board.base.empty() && board.head<=768 && pixels[75*w/2+265]==(0xff000000u|swatches[5]),L"bounded undo preserves frozen drawing");
     logLine(L"Screen, board, transparent eraser, single-stroke opacity, snapping, undo/redo, resize and history limits passed");
 }
+
+// A deterministic stress pass including a 4K overlay, resizing and
+// repeated cursor creation. No physical monitor is recorded.
+void testInkLoad(App& app) {
+    const auto before=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+    const auto users=GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS);
+    auto& s=app.sketch;
+    auto& feed=app.control.ink;
+    auto draw=[&](int x,int y){
+        auto h=s.window();
+        SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+        for(int i=1;i<31;++i)
+            SendMessageW(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x+4*i,y+int(16*std::sin(i*.24))));
+        SendMessageW(h,WM_LBUTTONUP,0,MAKELPARAM(x+124,y+15));
+    };
+    auto target=app.target;
+    RECT initial=app.target.area;
+    Finally restore([&]{
+        s.reset();feed.reset();app.target=target;app.control.finish=false;
+    });
+    app.target.area={-3200,-1600,640,560};
+    auto start=clockNow();
+    s.tool=Nib::Pen;s.weight=1;s.setColor(0);
+    s.begin(app,false);
+    auto cold=clockNow()-start;
+    draw(50,100);
+    auto first=clockNow()-start-cold;
+    expect(feed.pixels.size()==size_t(3840*2160) && feed.size.w==3840,L"4K surface");
+    auto area=[](RECT r){return int64_t(width(r))*height(r);};
+    int64_t peak=0;
+    start=clockNow();
+    for(int j=0;j<48;++j) {
+        int x=(j%8)*460+92,y=(j/8)*300+67;
+        feed.dirty={};feed.changed=false;
+        draw(x,y);
+        expect(feed.changed && feed.pixels[y*3840+x]==(swatches[0]|0xff000000u),L"4K pen position");
+        peak=std::max(peak,area(feed.dirty));
+    }
+    auto elapsed=clockNow()-start;
+    expect(peak<3840*2160/100,L"small strokes must not publish a full 4K frame");
+    feed.dirty={};feed.changed=false;
+    for(int i=0;i<100;++i)s.sync();
+    expect(!feed.changed,L"no refresh while idle");
+    s.begin(app,true);expect(feed.white && feed.pixels.back()==0xffffffff,L"4K blank board");
+    s.begin(app,false);expect(feed.pixels[100*3840+50]==(swatches[0]|0xff000000u),L"4K replay");
+    logLine(L"3840x2160 cold "+to_wstring(cold/ms)+L"ms, first pen "+to_wstring(first/ms)+
+        L"ms, 48 strokes × 32 events "+to_wstring(elapsed/ms)+L"ms, maximum dirty area "+to_wstring(peak)+L"px; idle unchanged");
+    app.target.area=initial;s.sync();
+    expect(feed.size.w==600 && feed.size.h==360,L"resize refresh");
+    s.reset();feed.reset();
+    for(int i=0;i<24;++i){
+        s.begin(app,i%2==1);
+        s.tool=Nib::Pen;s.setColor(i%7);draw(108,210);
+        for(int t=0;t<6;++t) {
+            s.tool=Nib(t);s.weight=t%3;
+            SendMessageW(s.window(),WM_SETCURSOR,WPARAM(s.window()),MAKELPARAM(HTCLIENT,WM_MOUSEMOVE));
+        }
+        s.leave();
+        s.reset();feed.reset();
+    }
+    auto after=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+    auto last=GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS);
+    logLine(L"24 create / draw / exit cycles GDI "+to_wstring(before)+L" -> "+to_wstring(after)+
+        L", USER "+to_wstring(users)+L" -> "+to_wstring(last));
+    expect(after<=before+2 && last<=users+2,L"no per-session GDI or window leaks");
+    // No capture here. A synthetic top-level window supplies physical bounds.
+    auto lesson=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,L"STATIC",L"",WS_POPUP,
+        164,123,600,360,nullptr,nullptr,app.instance,nullptr);
+    expect(lesson!=nullptr,L"fixture for following a window");
+    Finally destroyLesson([&]{DestroyWindow(lesson);});
+    ShowWindow(lesson,SW_SHOWNOACTIVATE);
+    app.target.mode=Mode::Window;app.target.window=lesson;
+    app.control.hiddenTarget=false;s.tool=Nib::Pen;s.weight=2;s.setColor(4);
+    s.begin(app,true);draw(108,210);auto win=s.window();
+    auto match=[&]{
+        RECT pane{},targetBounds{};
+        GetWindowRect(win,&pane);
+        if(FAILED(DwmGetWindowAttribute(lesson,DWMWA_EXTENDED_FRAME_BOUNDS,&targetBounds,sizeof targetBounds)))
+            GetWindowRect(lesson,&targetBounds);
+        expect(EqualRect(&pane,&targetBounds) && feed.size.w==width(pane) && feed.size.h==height(pane),L"track window geometry");
+        auto x=std::lround(108.5f*feed.size.w/600);
+        auto y=std::lround(210.5f*feed.size.h/360);
+        expect(feed.pixels.at(size_t(y)*feed.size.w+x)==(0xff000000u|swatches[4]),L"tracking retained content");
+    };
+    match();
+    SetWindowPos(lesson,nullptr,242,140,900,540,SWP_NOACTIVATE|SWP_NOZORDER);
+    DwmFlush();s.sync();match();
+    SetWindowPos(lesson,nullptr,96,70,0,0,SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOSIZE);
+    DwmFlush();s.sync();match();
+    ShowWindow(lesson,SW_SHOWMINNOACTIVE);s.sync();
+    expect(!IsWindowVisible(win) && feed.white,L"minimize keeps the board while hiding window");
+    ShowWindow(lesson,SW_SHOWNOACTIVATE);DwmFlush();s.sync();match();
+    app.control.finish=true;s.sync();
+    expect(!IsWindowVisible(win),L"stopping hides overlay");
+    logLine(L"Owned window move / resize / minimize / restore / stop passed");
+}

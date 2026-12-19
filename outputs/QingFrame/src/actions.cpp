@@ -703,8 +703,10 @@ void App::tray(bool show) {
     } else trayVisible=true;
 }
 void App::hideBar() {
+    if(sketch.editing) {
+        sketch.folded=!sketch.folded;sizeBar();return;
+    }
     if (!trayVisible && !keys[0]) return;
-    if(sketch.editing)sketchMode(false);
     minimizedByUser=true;
     ShowWindow(hwnd,SW_HIDE);
 }
@@ -712,6 +714,7 @@ void App::showBar() {
     if (page!=Page::Recording || shooting) return;
     if (!screenGuard && target.mode!=Mode::Window) {trayMenu();return;}
     minimizedByUser=false;
+    if(sketch.editing){sketch.folded=false;sizeBar();return;}
     layout(true);
 }
 void App::trayMenu() {
@@ -719,7 +722,8 @@ void App::trayMenu() {
     if (!menu) return;
     Finally remove([menu]{DestroyMenu(menu);});
     if (screenGuard || target.mode==Mode::Window)
-        AppendMenuW(menu,MF_STRING,1,IsWindowVisible(hwnd)?L"隐藏悬浮条":L"显示悬浮条");
+        AppendMenuW(menu,MF_STRING,1,sketch.editing?(sketch.folded?L"展开绘画工具":L"收起绘画工具"):
+                    IsWindowVisible(hwnd)?L"隐藏悬浮条":L"显示悬浮条");
     if(!shooting && control.ready && !control.finish && (screenGuard || target.mode==Mode::Window)) {
         AppendMenuW(menu,MF_STRING,6,sketch.editing?L"退出画笔，恢复鼠标":L"屏幕画笔");
         AppendMenuW(menu,MF_STRING,7,sketch.white?L"返回屏幕":L"切换白板");
@@ -750,7 +754,7 @@ void App::tick() {
     } else if (page==Page::Recording) {
         if(sketch.surface) {
             try {sketch.sync();}
-            catch (...) {control.pause=true;sketch.reset();control.ink.drawing=false;sizeBar();tell(L"画布不可用，录制已暂停");}
+            catch (...) {control.pause=true;sketch.reset();control.ink.dismiss();sizeBar();tell(L"画布不可用，录制已暂停");}
         }
         if (trayVisible && now-lastUpdate>sec) {tray(true);lastUpdate=now;}
         if (IsWindowVisible(hwnd)) redraw();

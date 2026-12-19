@@ -74,6 +74,8 @@ void displayChecks(HINSTANCE instance) {
         logLine(L"Overlay affinity "+to_wstring(flag)+L" / toolbar "+to_wstring(app.screenGuard)+L", area "+dimsText(sizeOf(bounds)));
         expect(IsWindowVisible(layer) && excluded && EqualRect(&bounds,&app.target.area),L"overlay covers the selection and is excluded");
         expect(SendMessageW(layer,WM_NCHITTEST,0,0)==HTCLIENT && app.frame.h==paletteSize.h,L"pen mode intercepts input");
+        POINT empty{bounds.left+494,bounds.bottom-8};
+        expect(WindowFromPoint(empty)==layer,L"empty canvas actually receives hits");
         auto drag=[&](int y){
             SendMessageW(layer,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(80,y));
             SendMessageW(layer,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(240,y));
@@ -89,6 +91,10 @@ void displayChecks(HINSTANCE instance) {
         expect(feed.drawing && feed.visible && !feed.white && sample(160) && !sample(112),L"published marker");
         auto marker=sample(160);
         click(447,25);expect(app.sketch.white && feed.white && sample(160)==0xffffffff,L"board toggle");
+        click(494,24);paint();
+        expect(app.sketch.folded && app.frame.h==barSize.h && feed.drawing && feed.white && IsWindowVisible(layer),
+            L"fold tools without uncovering desktop");
+        key('H');paint();expect(app.frame.h==paletteSize.h && !app.sketch.folded,L"expand tools");
         key('P');drag(230);
         expect(sample(230)==(0xff000000u|swatches[0]),L"red pen on white");
         click(468,78);expect(!app.sketch.hasInk(),L"clear current sheet");
@@ -101,15 +107,20 @@ void displayChecks(HINSTANCE instance) {
         expect(!feed.drawing && !feed.white && sample(160)==marker && !app.sketch.editing && app.frame.h==barSize.h,L"Esc returns to screen");
         expect((GetWindowLongPtrW(layer,GWL_EXSTYLE)&WS_EX_TRANSPARENT) &&
             SendMessageW(layer,WM_NCHITTEST,0,0)==HTTRANSPARENT,L"click-through after Esc");
+        expect(WindowFromPoint(empty)!=layer,L"mouse actually passes through after exit");
         click(361,26);key(VK_DELETE);click(361,26);
         expect(!feed.visible && !IsWindowVisible(layer) && feed.pixels.empty(),L"clear + exit frees raster");
         click(446,25);expect(app.sketch.white && app.sketch.hasInk(),L"reopen saved board from compact strip");
         click(225,26);expect(app.control.pause,L"pause during drawing");
-        key('E');drag(230);expect(sample(230)==0xffffffff,L"paused eraser");
+        key('E');
+        SendMessageW(layer,WM_SETCURSOR,WPARAM(layer),MAKELPARAM(HTCLIENT,WM_MOUSEMOVE));
+        expect(GetCursor()!=nullptr && GetCursor()!=LoadCursorW(nullptr,IDC_CROSS),L"eraser diameter cursor");
+        drag(230);expect(sample(230)==0xffffffff,L"paused eraser");
         click(225,26);expect(!app.control.pause,L"resume on board");
         key(VK_ESCAPE);paint();app.sketch.reset();
         expect(!IsWindow(layer),L"end destroys annotation window");
         logLine(L"Private desktop area, palette, shortcuts, pause, undo, pass-through and cleanup passed");
+        testInkLoad(app);
     }
 
     auto bounds=[&](){RECT box{};GetWindowRect(win,&box);return box;};

@@ -73,7 +73,7 @@ void App::layout(bool floating) {
     auto r=mi.rcWork;
     const bool editor=wide(page) && !floating;
     if(!floating) frame=editor?studioSize:Box{0,0,W,H};
-    else frame=page==Page::Countdown?Box{0,0,252,77}:(sketch.editing?paletteSize:barSize);
+    else frame=page==Page::Countdown?Box{0,0,252,77}:(sketch.open()?paletteSize:barSize);
     dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating,frame));scale=dpi/96;
     if(editor) {
         frame.w=std::clamp(float(preferredSize.w),frame.w,std::max(frame.w,(width(r)-8)/scale));
@@ -571,7 +571,7 @@ void App::snapshots(const fs::path& dir) {
     render(L"bar");canvas.dark=true;render(L"barDark");control.pause=true;render(L"barPause");control.pause=false;canvas.dark=false;
     frame=paletteSize;sketch.editing=true;render(L"barPen");render(L"barPen100",1);
     sketch.white=true;sketch.tool=Nib::Marker;canvas.dark=true;render(L"barBoard");render(L"barBoard100",1);
-    sketch.reset();canvas.dark=false;
+    sketch.folded=true;frame=barSize;render(L"barFolded");sketch.reset();canvas.dark=false;
     keys.fill(false);
     DestroyWindow(hwnd);
 }

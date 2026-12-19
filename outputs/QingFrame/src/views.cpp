@@ -371,7 +371,7 @@ void App::advanced() {
     canvas.card({22,366,410,167});
     canvas.symbol(Mark::Logo,41,385,32,ink::accent);
     canvas.text(L"轻帧录屏",{85,383,155,34},16,ink::title,650);
-    canvas.text(L"v1.4.0",{322,384,88,33},13,ink::muted,450,right);
+    canvas.text(L"v1.5.0",{322,384,88,33},13,ink::muted,450,right);
     canvas.text(L"视频和截图保存在你选择的文件夹。\n录制使用 Windows 图形捕获，视频采用 H.264 编码，声音保存为 AAC。补帧在本机完成。",
         {41,423,368,94},13.5f,ink::muted,400,Align::Left,true);
 }
@@ -943,8 +943,11 @@ void App::bar() {
     action({407,9,67,36},sketch.white?Mark::Display:Mark::Board,
         sketch.white?L"屏幕":L"白板",sketch.white?L"回到屏幕  W":L"打开空白画板  W",
         sketch.white,[this]{sketchMode(true,!sketch.white);});
-    iconButton({477,10,31,34},Mark::Minus,L"隐藏到托盘",[this]{hideBar();},17);
-    if(sketch.editing)sketchBar();
+    if(sketch.editing) {
+        iconButton({477,10,31,34},sketch.folded?Mark::Down:Mark::Up,
+            sketch.folded?L"展开工具  H":L"收起工具并保留画布  H",[this]{hideBar();},17);
+    } else iconButton({477,10,31,34},Mark::Minus,L"隐藏到托盘",[this]{hideBar();},17);
+    if(sketch.open())sketchBar();
     if(toastEnd>clockNow() && !toast.empty()) {
         c.box({8,4,198,46},7,ink::peach);
         c.text(toast,{16,4,182,46},11.5f,ink::warn,550,Align::Left,true);

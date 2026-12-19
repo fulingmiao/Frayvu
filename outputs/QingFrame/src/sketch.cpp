@@ -32,6 +32,7 @@ struct Sketch::Surface {
 
     explicit Surface(App& a):app(a),pen(a.sketch),feed(a.control.ink){}
     ~Surface() {
+        dropPreview();
         if(window) {
             SetWindowLongPtrW(window,GWLP_USERDATA,0);
             DestroyWindow(window);
@@ -152,6 +153,7 @@ struct Sketch::Surface {
             if(editing)fail(L"请先还原录制窗口");
             r=area;
         }
+        bool unchanged=bits && pen.white==white && EqualRect(&area,&r);
         pen.editing=editing;pen.white=white;
         auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
         constexpr LONG_PTR pass=WS_EX_TRANSPARENT;
@@ -160,7 +162,14 @@ struct Sketch::Surface {
             show(false);
             pending={};publish(false);freeBitmap();return;
         }
-        size(r);flush(true);sync();
+        if(unchanged) {
+            // Keep the session's raster and GPU texture when just unlocking
+            // the mouse on a marked screen. No page replay or upload needed.
+            feed.drawing=editing;
+        } else {
+            size(r);flush(true);
+        }
+        sync();
     }
     void sync() {
         if(app.control.finish || app.control.saving || !bits) {show(false);return;}
@@ -180,14 +189,60 @@ struct Sketch::Surface {
         }
         show(true);
     }
+    // Preview the actual diameter at the display DPI. Only Windows draws
+    // the cursor. It never enters the raster used by the video encoder.
+    HCURSOR preview{};
+    int oldDiameter{},oldTint=-1;
+    bool oldErase{};
+    float diameter() const {
+        static constexpr float penWidth[]{3,6,11},markerWidth[]{12,24,40},eraserWidth[]{16,34,58};
+        return (pen.tool==Nib::Marker?markerWidth:pen.tool==Nib::Eraser?eraserWidth:penWidth)[pen.weight]*GetDpiForWindow(window)/96.f;
+    }
+    void dropPreview() {
+        if(!preview)return;
+        if(GetCursor()==preview)SetCursor(LoadCursorW(nullptr,IDC_ARROW));
+        DestroyCursor(preview);preview=nullptr;
+    }
+    HCURSOR pointer() {
+        if(pen.tool!=Nib::Pen && pen.tool!=Nib::Marker && pen.tool!=Nib::Eraser)
+            return LoadCursorW(nullptr,IDC_CROSS);
+        bool erase=pen.tool==Nib::Eraser;
+        int d=int(std::clamp(std::lround(diameter()),2L,224L));
+        int tint=pen.color();
+        if(preview && d==oldDiameter && erase==oldErase && tint==oldTint)return preview;
+        dropPreview();
+        oldDiameter=d;oldTint=tint;oldErase=erase;
+        const int side=(d+15)&~7,mid=side/2;
+        BITMAPINFO bi{};
+        bi.bmiHeader={sizeof(BITMAPINFOHEADER),side,-side,1,32,BI_RGB};
+        void* ptr{};
+        auto bmp=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&ptr,nullptr,0);
+        auto mask=CreateBitmap(side,side,1,1,nullptr);
+        Finally cleanup([&]{if(mask)DeleteObject(mask);if(bmp)DeleteObject(bmp);});
+        if(!bmp || !mask)return LoadCursorW(nullptr,IDC_CROSS);
+        for(int y=0;y<side;++y)for(int x=0;x<side;++x) {
+            float dist=std::sqrt(float((x-mid)*(x-mid)+(y-mid)*(y-mid)));
+            float rim=dist-.5f*d;
+            uint32_t pixel=0;
+            if(rim<=0 && !erase) {
+                auto color=swatches[tint];
+                bool center=d<12 || dist<2.4f;
+                pixel=center?(0xff000000u|color):(0x40000000u|((color&0xfcfcfcu)>>2));
+            }
+            if(rim>=-.2f && rim<.95f)pixel=0xffffffffu;
+            if(rim>=.95f && rim<2.1f)pixel=0xff182b39u;
+            static_cast<uint32_t*>(ptr)[y*side+x]=pixel;
+        }
+        ICONINFO info{FALSE,DWORD(mid),DWORD(mid),mask,bmp};
+        preview=CreateIconIndirect(&info);
+        return preview?preview:LoadCursorW(nullptr,IDC_CROSS);
+    }
     void startStroke(int x,int y,bool shift) {
         if(!pen.editing || !bits || app.control.finish || app.control.saving || app.control.hiddenTarget)return;
         finishStroke();
-        static constexpr float penWidth[]{3,6,11},markerWidth[]{12,24,40},eraserWidth[]{16,34,58};
-        float thickness=(pen.tool==Nib::Marker?markerWidth:pen.tool==Nib::Eraser?eraserWidth:penWidth)[pen.weight];
-        float dpi=GetDpiForWindow(window)/96.f;
+        if(pen.tool==Nib::Eraser && !sheet().hasInk())return;
         current={};current.nib=pen.tool;current.color=swatches[pen.color()];
-        current.width=thickness*dpi/std::min(width(area),height(area));
+        current.width=diameter()/std::min(width(area),height(area));
         current.straight=shift && (pen.tool==Nib::Pen || pen.tool==Nib::Marker);
         pressed=true;
         raster.add(current,x,y,shift);
@@ -233,6 +288,9 @@ struct Sketch::Surface {
         bool shift=(wp&MK_SHIFT)!=0;
         try {
             switch(msg) {
+            case WM_SETCURSOR:
+                if(p->pen.editing && LOWORD(lp)==HTCLIENT){SetCursor(p->pointer());return TRUE;}
+                break;
             case WM_MOUSEACTIVATE:
                 if(p->pen.editing)SetForegroundWindow(p->app.hwnd);
                 return MA_NOACTIVATE;
@@ -267,13 +325,14 @@ void Sketch::begin(App& app,bool board) {
 }
 void Sketch::leave() {
     if(surface && editing)surface->change(false,false);
+    folded=false;
 }
 void Sketch::sync() {
     if(surface)surface->sync();
 }
 void Sketch::reset() {
     surface.reset();
-    editing=false;white=false;
+    editing=false;white=false;folded=false;
 }
 bool Sketch::canUndo() const {return surface && surface->sheet().head>0;}
 bool Sketch::canRedo() const {return surface && surface->sheet().head<surface->sheet().strokes.size();}
@@ -301,7 +360,9 @@ void App::sizeBar() {
     MONITORINFO mi{sizeof(mi)};
     if(!GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&mi))return;
     RECT r=mi.rcWork;
-    frame=sketch.editing?paletteSize:barSize;
+    frame=sketch.open()?paletteSize:barSize;
+    dpi=std::min({float(GetDpiForWindow(hwnd)),std::floor((width(r)-8)*96.f/frame.w),std::floor((height(r)-8)*96.f/frame.h)});
+    scale=dpi/96;
     int w=std::lround(frame.w*scale),h=std::lround(frame.h*scale);
     LONG x=std::clamp(now.left,r.left,std::max(r.left,r.right-w));
     LONG y=std::clamp(now.top,r.top,std::max(r.top,r.bottom-h));
@@ -320,7 +381,7 @@ void App::sketchMode(bool edit,bool white) {
         auto reason=describe();
         if(sketch.editing)control.pause=true;
         sketch.reset();
-        control.ink.drawing=false;
+        control.ink.dismiss();
         tell(reason);
     }
     sizeBar();
@@ -335,6 +396,7 @@ bool App::sketchKey(int k) {
     }
     if(k=='W'){sketchMode(true,!sketch.white);return true;}
     if(k==VK_DELETE){sketch.clear();return true;}
+    if(k=='H'){sketch.folded=!sketch.folded;sizeBar();return true;}
     constexpr char keysByTool[]="PMAROE";
     for(int i=0;i<6;++i)if(k==keysByTool[i]) {
         sketch.tool=Nib(i);redraw();return true;

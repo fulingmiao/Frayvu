@@ -209,6 +209,13 @@ struct InkFeed {
         if (!IsRectEmpty(&r)) UnionRect(&dirty,&dirty,&r);
         changed.store(true);
     }
+    void dismiss() {
+        std::lock_guard lock(guard);
+        visible=white=false;drawing=false;
+        dirty={};size={};
+        vector<uint32_t>{}.swap(pixels);
+        changed=true;
+    }
     void reset() {
         std::lock_guard lock(guard);
         drawing=false; changed=false;
