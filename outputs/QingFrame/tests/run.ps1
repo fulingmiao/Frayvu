@@ -11,7 +11,7 @@ $BuildFolder = [IO.Path]::GetFullPath($BuildFolder)
 & (Join-Path $source 'build.cmd') $BuildFolder test
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 $binary = Join-Path $BuildFolder 'QingFrameTests.exe'
-$tasks = @('basic','workflow','ui')
+$tasks = @('basic','workflow','studio','ui')
 if ($Endurance) { $tasks += 'endurance' }
 if ($Offline) { $tasks += 'offline' }
 foreach ($task in $tasks) {

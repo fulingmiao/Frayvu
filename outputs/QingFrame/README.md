@@ -1,35 +1,51 @@
-# 轻帧录屏 QingFrame 1.0.0
+# 轻帧录屏 QingFrame 1.1.0
 
-面向 Windows x64 的中文录屏工具。设计目标是用一套本地程序完成选择范围、录制、快速剪辑和离线补帧。用户可按 30 帧/秒采集，录制结束后自动或手动生成 60 帧/秒的副本。使用方法见上级目录的《使用说明.md》。
+轻帧是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，结束后生成 60 帧/秒副本。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
 
-| 录屏首页 | 开启自动补帧 |
+| 录屏首页 | 录后编辑 |
 | --- | --- |
-| ![首页](docs/home.png) | ![设置](docs/autoSettings.png) |
+| ![选择画面和声音](docs/home.png) | ![镜头和时间线](docs/showcase.png) |
 
-## 运行与构建
+## 在其他电脑上使用
 
-使用 Windows 11 x64、支持 Direct3D 11 的显卡和可用的系统媒体组件。已在 Windows 11 x64 验证。摄像头和麦克风需具备 Windows 访问权限。使用现成 EXE 无需 Visual Studio、浏览器内核、FFmpeg、网络服务或外部推理模型。
+- [当前用户安装包](../轻帧录屏-1.1.0-x64.msi)和[独立程序](../轻帧录屏.exe)使用同一个可执行文件。当前没有代码签名。MSI 附带中文安装向导、开始菜单快捷方式和可选的桌面快捷方式。便携版可以单独复制，两版共用当前用户的偏好。
+- 目标环境为 Windows 10 2004（19041）及以上或 Windows 11 x64，需要系统图形捕获、Direct3D 11 和媒体组件。已在 Windows 11 x64 上测试。摄像头和麦克风需要访问权限。使用内置引擎无需开发工具、浏览器内核、FFmpeg、网络、外部模型或 Lossless Scaling。
+- 想先试录后编辑，可把[示例工程](../示例/自动放大示例.mp4.qfz)拖入窗口。请保留同目录下的[原片](../示例/自动放大示例.mp4)。[放大成片](../轻帧-自动放大预览.mp4)和[游戏转向对比](../轻帧-游戏转向对比.mp4)可以直接播放。
 
-源码构建环境为 Visual Studio 2022 的“使用 C++ 的桌面开发”、MSVC x64 和 Windows 11 SDK 10.0.26100。需要 SDK 自带的 C++/WinRT 头文件、`fxc.exe` 和 `rc.exe`。在本目录的 PowerShell 运行下列命令。
+## 编译和打包
+
+使用 Visual Studio 2022 的“使用 C++ 的桌面开发”、MSVC x64 和 Windows 11 SDK 10.0.26100。需要 SDK 自带的 C++/WinRT 头文件、`fxc.exe` 和 `rc.exe`。以本目录为当前目录，在 PowerShell 中运行以下命令。
 
 ```powershell
 .\build.cmd
 .\build\QingFrame.exe
 ```
 
-可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，把 HLSL 编译为字节码头文件，把程序图标、版本信息和清单嵌入程序，再用 C++20、/O2 和 /MT 生成单个 EXE。交付版将 QingFrame.exe 改名为“轻帧录屏.exe”。当前版本没有代码签名。若修改图标，可用 `.\tools\icon.ps1` 从几何绘制脚本重新生成 `src\app.ico`。
+可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，编译 HLSL，嵌入图标、版本信息和清单，以 C++20、/O2、/MT 生成单个程序。交付的便携版改名为“轻帧录屏.exe”。可用 `.\tools\icon.ps1` 重新生成图标。
+
+只有制作 MSI 时才需要 [WiX 工具集 3.14.1](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)。将下面的示例目录换成包含 candle.exe、light.exe 和 WixUIExtension.dll 的目录。默认读取上面编译的 `build\QingFrame.exe`。
+
+```powershell
+.\tools\package.ps1 -CompilerFolder 'C:\Tools\wix314'
+.\tests\installer.ps1 -Package '.\build\QingFrame-1.1.0-x64.msi'
+```
+
+检查脚本只打开只读安装会话。要发布下一版本，请同步调整 `src/app.rc`、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。
 
 ## 程序结构
 
 | 所在文件 | 职责 |
 | --- | --- |
-| `src/main.cpp`、`ui.cpp`、`actions.cpp`、`views.cpp` | 单实例启动、消息循环、录制和导出状态、快捷键、托盘、拖入 MP4 及各页面交互 |
+| `src/main.cpp`、`ui.cpp`、`actions.cpp`、`views.cpp` | 单实例启动、消息循环、录制和导出状态、快捷键、托盘、拖入视频与工程 及各页面交互 |
 | `src/draw.cpp`、`picker.cpp` | Direct2D 和 DirectWrite 绘制，按显示器 DPI 缩放，选区使用物理像素坐标 |
 | `src/recorder.cpp`、`graphics.cpp`、`screen.hlsl` | 采集帧池、时间调度、画面裁切、点击效果、镜头移动、画中画和 NV12 色彩转换 |
 | `src/audio.cpp`、`camera.cpp` | WASAPI 回环与麦克风混音、重采样、限幅、异步读取摄像头 |
 | `src/movie.cpp` | Media Foundation 封装 H.264 和 AAC，优先尝试 D3D11 表面，初始化或首帧失败时重试软件编码 |
 | `src/smooth.cpp`、`audio_lead.hpp` | 按源时间戳映射 60 帧时间线、处理音频、导出暂停和取消、成片校验 |
 | `src/flow.cpp`、`flow.hlsl`、`objects.hpp`、`rigid.hpp` | 切镜检测、跨尺度块匹配、滚动和局部前景追踪、估算中间画面 |
+| `src/view_motion.hpp`、`turn.hlsl` | 相机旋转与视场角估计、屏幕固定元素、局部视差校正与透视重投影 |
+| `src/ls_local.cpp` | 查找用户已安装的可选引擎，核对资源并调度 D3D11 计算 |
+| `src/focus.cpp`、`studio.cpp`、`gif.hpp` | 轨迹和工程校验、镜头时间线、遮挡、预览、撤销重做与 GIF 生成 |
 | `src/files.cpp`、`editor.cpp` | 设备和窗口目标检查、偏好设置、视频预览、PNG、文件管理和 Windows.Media.Editing 精确裁剪 |
 | `tests/` | 录制流程、画面合成、混音和补帧验证 |
 
@@ -48,27 +64,45 @@
 4. 重新编码画面。普通 AAC 尽量直接传递压缩包，对单一完整 AAC 包的起始补偿进行校正。其他可解码音轨尝试转为立体声 AAC。仅处理第一路视频及第一路音频。音频包和视频帧的时间粒度不同，容器时长可能相差少量毫秒。
 5. 回读输出视频，检查可解码性、帧率、音轨存在性和容器时长，然后发布独立副本。取消会清理本次补帧的临时文件。暂停会保留当前进程的解码及编码状态，退出后无法断点续作。
 
-关键限制包括快速遮挡、运动模糊、透明叠层和极小文字可能出现伪影。60 帧输出只表示时间线采样率，无法恢复录制时没有采到的细节。剪辑与补帧都可能重新编码视频。画中画、涟漪和镜头运动在录制时直接合成，没有单独的后期编辑轨道。
+### 游戏转向和可选引擎
+
+- 内置引擎对分布在画面不同位置的特征进行匹配，拟合三维旋转和视场角变化。拟合可靠时结合邻近时刻的变化估计中间姿态，沿视线投影回原图。局部搜索修正近景视差，另行判断准星等固定元素。低置信度画面沿用普通运动估计。
+- 额外两张历史纹理只用于补充新显露区域。超过 2,304,000 像素的输入对这两张纹理降采样，控制额外的显存占用。这一上限不包括解码、输出、运动估计及编码缓存。
+- 默认使用内置引擎。可选 LSFG 仅在用户自行安装且资源兼容时启用。查找 Steam 安装位置或用户选择的目录，以数据资源方式打开 Lossless.dll，校验 25 段着色器的格式、长度和整体 SHA-256，匹配后在本进程创建计算着色器。轻帧自行调度多尺度计算，不运行该 DLL 的入口，不把资源写入文件。安装包和源码中均不附带第三方程序、DLL 或着色器。
+- 目前验证过的本机版本是 Lossless Scaling 3.2.2.0。识别条件是资源指纹。选中 LSFG 后，“快速转向保护”默认继续由轻帧处理可靠识别的转向。关闭保护可以单独试用本机引擎，切镜、静止和长间隔保护依然生效。资源不兼容或初始化失败时会提示并使用内置方式。离线解码、色彩、帧调度及编码与官方应用实时运行时不同。
+
+### 放大、遮挡和工程
+
+选择录后编辑时，录制以归一化坐标保存选区内的鼠标轨迹、点击和手动触发时刻，暂停不计入轨道。相近的点击合并，镜头最多提前约 320 毫秒开始移动。轨迹可以自动生成镜头，也可手动调整起止时间、倍率、缓动、固定焦点或跟随方式。在同一次导出中按输出时间应用镜头、鼠标高亮和遮挡，支持按原帧率或 60 帧/秒另存 MP4，也可输出单帧 PNG 和无声 GIF。
+
+工程和原片需放在一起。以 `demo.mp4` 为例，工程名为 `demo.mp4.qfz`。保存工程不会改动原片，裁剪可另存原片并同步调整轨道。已录入的画中画、涟漪和实时放大无法单独移除。**分享前检查已应用遮挡的导出副本。原片和轨迹都可能包含隐私信息。**
 
 ## 复现测试
 
-详见[本机验证记录](docs/测试记录.md)，包含运行环境、实测数字、未覆盖范围和交付文件校验值。
-
-在已登录的 Windows 桌面，以本目录为当前目录运行下列脚本。脚本在 `build\qa` 下编译独立测试程序和保存日志。测试会短暂创建本程序自己的动画窗口及悬浮条。所有录制目标都是测试进程自己创建的窗口，真实声音和摄像头开关均关闭。测试偏好写到单独的 `test-config`。
+在已登录的 Windows 桌面运行以下脚本。脚本在 `build\qa` 编译测试程序并保存日志。录制目标是测试进程创建的动画窗口，真实音频设备和摄像头开关均关闭。偏好写入单独的测试目录。用 `-BuildFolder` 可指定其他目录。测试目录内的固定文件名会复用。
 
 ```powershell
 .\tests\run.ps1
 .\tests\run.ps1 -Endurance
 ```
 
-- 默认执行 basic、workflow、ui。包括 GPU 与软件编码、暂停排除、PNG 和方向色块、合成双声道、重采样与单独静音、模拟裁切及摄像头镜像、移动色块中点、切镜、剪辑、自动补帧、导出暂停和取消。ui 在 `build\qa\ui` 产生离屏界面图，供人工对照。
-- `-Endurance` 额外录制一分钟 1280 × 720 的动态测试窗口，验证定时停止、30 → 60 导出、原生 60 帧和软件编码。不同显卡、驱动和并行任务会影响速度。
-- 要验证自选素材，可把自备的普通 MP4 放入 `build\qa\test-clips\inputs`，运行 `.\tests\run.ps1 -Offline`。它将逐个处理其中扩展名为小写 .mp4 的文件，副本存入 `build\qa\test-clips\converted`。该选项要求至少一段素材。
-- 按需指定 `-BuildFolder` 可把全部测试文件隔离在空目录。测试文件及日志会保留，便于复核。固定测试文件名会在该目录中复用。
+- 默认运行 basic、workflow、studio、ui，检查软硬件编码、录制暂停、合成、模拟混音、切镜、补帧、导出暂停与取消、裁剪、轨迹、镜头、工程和 GIF。ui 在 `build\qa\ui` 生成离屏界面图。
+- `-Endurance` 额外录制一分钟 1280 × 720 的动态窗口，验证定时停止、30 → 60、原生 60 帧和软件编码。
+- 将自备测试素材放入 `build\qa\test-clips\inputs` 后可运行 `.\tests\run.ps1 -Offline`。至少需要一段文件扩展名为小写 .mp4 的视频，副本存入 `build\qa\test-clips\converted`。
+
+### 可选的三维转向基准
+
+先运行默认测试以生成 `QingFrameTests.exe`。这组测试还需要 Python、OpenGL 3.3 驱动和微软雅黑字体。两个场景集分别使用空目录，建议预留 5 GB 空间。以下 Python 包只用于生成和评分。
+
+```powershell
+py -m pip install numpy pillow av moderngl
+py -B .\tests\benchmarks\game.py "$PWD\build\arena" --tests "$PWD\build\qa\QingFrameTests.exe"
+py -B .\tests\benchmarks\harbor.py "$PWD\build\harbor" --tests "$PWD\build\qa\QingFrameTests.exe"
+```
+
+脚本独立渲染 60 帧/秒的 RGB 参考帧，取偶数帧编码成 30 帧/秒 MP4，调用离线测试并对最新输出逐帧评分，写入 `scores.csv`。用 `--reuse` 跳过场景生成。用 `--reuse --grade` 只重算已有输出。详细统计方法见[测试记录](docs/测试记录.md)。包内只提供当前版本的代码。
 
 ## 参考范围与独立实现
 
-交互思路参考了 [Recordly 对缩放和演示效果的说明](https://raw.githubusercontent.com/webadderallorg/Recordly/main/README.zh-CN.md) 以及 [Cap 的快速录制和编辑流程](https://cap.so/)。补帧方向参考了本机 Lossless Scaling 的倍帧设置和 [开发者公开的 LSFG 更新说明](https://store.steampowered.com/oldnews/?appgroupname=Lossless+Scaling&appids=993090&feed=steam_community_announcements&l=schinese)。
-
-本项目的界面、图标、录制和补帧逻辑为独立编写。未使用这三款应用的源码片段、界面资源、可执行文件、模型或 DLL。轻帧采用文件到文件的处理方式，不注入游戏进程，不调用 Lossless Scaling，也不要求这些参考软件运行。
+参考 [Recordly 的演示效果说明](https://raw.githubusercontent.com/webadderallorg/Recordly/main/README.zh-CN.md) 和 [Cap Studio](https://cap.so/docs/recording/studio-mode) 的录制、缩放和编辑流程，独立编写界面、图标、录制、编辑与内置补帧代码。可选引擎的兼容思路参考了 [WinNative 的 LSFG 互操作说明](https://github.com/WinNative-Emu/WinNative/blob/main/docs/lsfg-frame-generation.md) 和 [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)。轻帧仅处理用户选择的文件，无需对游戏进程进行操作。
 

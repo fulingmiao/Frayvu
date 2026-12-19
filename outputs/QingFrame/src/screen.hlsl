@@ -63,6 +63,38 @@ float4 composite(Vertex v) : SV_TARGET {
     }
     return float4(rgb,1.);
 }
+// Studio overlays run on the final timeline, including interpolated frames.
+// The opaque covers deliberately have no translucent pixels at their edges.
+cbuffer Focus : register(b1) {
+    float2 origin; float span; uint coverCount;
+    float2 cursorPos; float cursorRadius; float unused;
+    float4 covers[32];
+};
+float3 sharpen(float2 uv) {
+    float3 s=source.SampleLevel(linearEdge,uv,0.).rgb;
+    // A small, bounded high-pass keeps small UI lettering legible at 2x–4x.
+    float2 h=1./canvas.xy;
+    float3 around=source.SampleLevel(linearEdge,uv+float2(0,h.y),0).rgb
+        +source.SampleLevel(linearEdge,uv-float2(0,h.y),0).rgb
+        +source.SampleLevel(linearEdge,uv+float2(h.x,0),0).rgb
+        +source.SampleLevel(linearEdge,uv-float2(h.x,0),0).rgb;
+    return s+clamp((s-.25*around)*.72*(1.-span),-.045,.045);
+}
+float4 studioFrame(Vertex v):SV_TARGET {
+    float2 p=origin+span*v.uv;
+    [loop]for(uint i=0;i<coverCount;i++) {
+        float4 r=covers[i];
+        float2 pad=2./canvas.xy;
+        if(all(p>=r.xy-pad)&&all(p<=r.zw+pad))return float4(.034,.075,.091,1.);
+    }
+    float3 c=sharpen(p);
+    if(cursorRadius>0.) {
+        float dist=length((p-cursorPos)*canvas.xy)/span;
+        c=lerp(c,float3(1.,.78,.11),.29*saturate(cursorRadius-dist));
+        c=lerp(c,float3(1.,.77,.14),.93*saturate(max(1.7,cursorRadius*.087)+.6-abs(cursorRadius-dist)));
+    }
+    return float4(c,1.);
+}
 // BT.709 limited range, chroma centered over each 2x2 group of pixels.
 float y709(float3 rgb) {
     return (16. + 219.*dot(rgb,float3(.2126,.7152,.0722)))/255.;

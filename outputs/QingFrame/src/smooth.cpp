@@ -1,4 +1,5 @@
 #include "media.hpp"
+#include "gif.hpp"
 #include "audio_lead.hpp"
 namespace qf {
 namespace {
@@ -109,6 +110,90 @@ struct Sound : Reader {
         }
     }
 };
+void animated(const Clip& original,const Options& o,Export& job) {
+    Video source(original.file);
+    auto& settings=*job.gif;
+    const Tick begin=std::max<Tick>(0,job.begin),end=std::min(source.total,job.end);
+    if(end-begin<150*ms || !source.next())fail(L"请选择一段至少为 0.2 秒的视频。");
+    fs::create_directories(o.folder);
+    ensureSpace(o.folder,64ull*1024*1024);
+    Clip result;
+    result.gif=true;
+    result.fps=settings.fps;
+    result.duration=end-begin;
+    result.size=fit(source.size,settings.maxSide,false);
+    auto stem=newName(o.folder,false).stem().wstring();
+    fs::path temp;
+    for(int i=0;;++i){
+        auto base=stem+(i?L"_"+to_wstring(i):L"");
+        result.file=o.folder/(base+L".gif");
+        temp=o.folder/(L"."+base+L".partial.gif");
+        if(!fs::exists(result.file)&&!fs::exists(temp))break;
+    }
+    HANDLE reservation=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(reservation==INVALID_HANDLE_VALUE)fail(L"GIF 无法写入，请选择其他文件夹。");
+    CloseHandle(reservation);
+    Finally clean([&]{DeleteFileW(temp.c_str());});
+    GifWriter writer(temp,result.size,settings.loop);
+    auto epoch=source.pts;
+    if(begin>sec) {
+        PROPVARIANT pos{};pos.vt=VT_I8;pos.hVal.QuadPart=begin;
+        if(SUCCEEDED(source.reader->SetCurrentPosition(GUID_NULL,pos))) {
+            source.ended=false;
+            if(!source.next())fail(L"无法定位所选片段。");
+        }
+    }
+    std::unique_ptr<CaptureGraph> graph;
+    Image image;
+    com_ptr<IMFSample> candidate;
+    FrameFormat format=source.layout;
+    const int n=int(std::max<Tick>(1,(result.duration*settings.fps+sec/2)/sec));
+    const Tick ticks=(result.duration+5*ms)/(10*ms);
+    auto centiseconds=[&](int i){return (ticks*i+n/2)/n;};
+    auto active=[&]{
+        while(job.paused && !job.cancel)Sleep(50);
+        return !job.cancel;
+    };
+    for(int i=0;i<n && active();++i) {
+        Tick t=begin+(result.duration/n)*i+(result.duration%n)*i/n;
+        // Hold only the most recent sample at or before this output time.
+        // Do not decode beyond a trim boundary into the animation.
+        while(source.current && source.pts-epoch<end && (source.pts-epoch<=t+ms/10 || !image) && active()) {
+            candidate=source.current;
+            if(source.changed) {
+                com_ptr<IMFMediaType> fmt;
+                check_hresult(source.reader->GetCurrentMediaType(source.index,fmt.put()));
+                source.layout=displayLayout(fmt.get(),source.size);
+                if(source.layout.visible().w!=source.size.w || source.layout.visible().h!=source.size.h)
+                    fail(L"视频分辨率发生变化，无法继续导出 GIF。");
+                source.changed=false;
+            }
+            format=source.layout;
+            if(!source.next() || source.pts-epoch>t+ms/10)break;
+        }
+        if(!active())return;
+        if(candidate) {image=format.image(candidate.get());candidate=nullptr;}
+        if(!image)fail(L"没有可用来导出 GIF 的画面。");
+        auto view=job.project?viewAt(*job.project,t):FocusFrame{};
+        int delay=int(centiseconds(i+1)-centiseconds(i));
+        if(view.active()){
+            if(!graph)graph=std::make_unique<CaptureGraph>(source.size);
+            graph->upload(image);graph->apply(view);
+            auto edited=graph->pixels();
+            writer.add(edited,delay);
+        } else writer.add(image,delay);
+        if(i%80==0)ensureSpace(o.folder,32ull*1024*1024);
+        job.rendered=t-begin;job.progress=std::min(99,int((i+1)*100ll/n));
+    }
+    if(job.cancel)return;
+    writer.finish();result.frames=n;
+    Dims size;
+    if(!readPng(temp,240,&size) || size.w!=result.size.w || size.h!=result.size.h)
+        fail(L"GIF 文件校验失败。");
+    if(job.cancel)return;
+    if(!MoveFileExW(temp.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH))fail(L"GIF 保存失败。");
+    job.result=result;job.progress=100;
+}
 Tick timeline(int frame) { return Tick(frame)*sec/60; }
 void process(const Clip& original, Options o, Export& job) {
     Video src(original.file);
@@ -118,17 +203,18 @@ void process(const Clip& original, Options o, Export& job) {
         audio=std::make_unique<Sound>(original.file);
     if (original.hasAudio && !audio) fail(L"原片的音轨无法读取，已取消补帧。");
     if (!src.next()) fail(L"此视频里没有可用画面。");
-    o.fps=60; o.maxSide=0; o.quality=std::max(1,o.quality);
+    o.fps=job.interpolate?60:std::clamp(src.rate>0?int(std::lround(src.rate)):30,1,240);
+    o.maxSide=0; o.quality=std::max(1,o.quality);
     o.mic=false; o.loopback=bool(audio);
     fs::create_directories(o.folder);
     ensureSpace(o.folder,128ull*1024*1024);
     Clip result;
     result.original=original.file;
-    result.size=src.size; result.fps=60.;
+    result.edited=bool(job.project);result.size=src.size; result.fps=o.fps;
     auto name=newName(o.folder,false);
     fs::path part;
     for (int i=0;;i++) {
-        wstring base=name.stem().wstring()+L"_60帧"+(i?L"_"+to_wstring(i):L"");
+        wstring base=name.stem().wstring()+(result.edited?L"_镜头":L"")+(job.interpolate?L"_60帧":L"")+(i?L"_"+to_wstring(i):L"");
         result.file=o.folder/(base+L".mp4");
         part=o.folder/(L"."+base+L".partial.mp4");
         if (!fs::exists(result.file) && !fs::exists(part)) break;
@@ -152,9 +238,18 @@ void process(const Clip& original, Options o, Export& job) {
     };
     if (!running()) return;
     CaptureGraph graph(src.size);
-    Flow motion(graph);
-    motion.push(src.image());
-    motion.render(1);
+    std::unique_ptr<Flow> motion;
+    if(job.interpolate) {
+        motion=std::make_unique<Flow>(graph,&o,&job);
+        result.interpolation=job.activeEngine;
+        if (result.interpolation==3) result.warning=L"已改用内置补帧。"+job.fallback;
+        motion->push(src.image());
+        motion->render(1);
+    } else graph.upload(src.image());
+    auto composite=[&](Tick time) {
+        if(job.project)graph.apply(viewAt(*job.project,time));
+    };
+    composite(0);
     Movie film(part,o,graph,result,audio?audio->pass.get():nullptr);
     int count=1;
     // Some H.264 decoders expose a composition offset (e.g. two B-frames)
@@ -163,7 +258,8 @@ void process(const Clip& original, Options o, Export& job) {
     Tick previous=0, lastDuration=src.len;
     auto send=[&](float ratio) {
         const Tick ts=timeline(count);
-        if (motion.render(ratio)) job.inserted++;
+        if (motion->render(ratio)) job.inserted++;
+        composite(ts);
         film.video(graph,ts,timeline(count+1)-ts);
         if (audio) audio->through(timeline(count+1),film);
         if (count%120==0) ensureSpace(o.folder,64ull*1024*1024);
@@ -171,48 +267,109 @@ void process(const Clip& original, Options o, Export& job) {
         job.progress=std::min(99,int(ts*100/src.total));
         count++;
     };
-    while (running() && src.next()) {
+    Image future;
+    Tick prevGap=0;
+    while (running() && (future || src.next())) {
         const Tick now=src.pts-epoch;
-        if (now<=previous) continue;
+        if (now<=previous) {future={};continue;}
         if (now>src.total+sec) fail(L"视频时间戳无效，已停止导出。");
-        motion.push(src.image());
-        if (motion.cut()) job.cuts++;
+        if(!job.interpolate) {
+            // Editing alone keeps variable presentation times and never needs
+            // a motion engine. Reuse the decoder and audio passthrough.
+            if(now>=src.total)break;
+            graph.upload(src.image());composite(now);
+            Tick length=std::max<Tick>(1,std::min(src.len>0?src.len:sec/o.fps,src.total-now));
+            film.video(graph,now,length);
+            if(audio)audio->through(now+length,film);
+            if(++count%120==0)ensureSpace(o.folder,64ull*1024*1024);
+            job.rendered=now;job.progress=std::min(99,int(now*100/src.total));
+            previous=now;lastDuration=length;
+            continue;
+        }
+        if(future){motion->push(std::move(future));future={};}
+        else motion->push(src.image());
+        if (motion->cut()) job.cuts++;
         const Tick gap=now-previous;
+        const Tick duration=src.len;
+        if(motion->turning() && running() && src.next()) {
+            future=src.image();
+            motion->anticipate(future,prevGap,gap,(src.pts-epoch)-now);
+        }
         while (running() && timeline(count)<now-500 && timeline(count)<src.total-500) {
             Tick delta=timeline(count)-previous;
             float phase=gap>250*ms || delta<=ms/2?0.f:std::clamp(float(delta)/gap,0.f,1.f);
             send(phase);
         }
-        previous=now; lastDuration=src.len;
+        previous=now;lastDuration=duration;prevGap=gap;
     }
     // Hold the very last real image, never stretch or accelerate the recording.
     if (lastDuration<=0) lastDuration=src.rate>0?Tick(sec/src.rate):sec/30;
     Tick end=std::min(src.total,previous+lastDuration);
     if (abs(src.total-end)>80*ms) end=src.total;
-    while (running() && timeline(count)<end-sec/120) send(1.f);
+    while (job.interpolate && running() && timeline(count)<end-sec/120) send(1.f);
     if (!running()) return;
     if (audio) audio->through(src.total,film);
     film.close();
     if (job.cancel) return;
-    result.frames=count; result.duration=timeline(count);
+    result.frames=count; result.duration=job.interpolate?timeline(count):end;
+    result.turnPairs=job.turns;result.localFrames=job.localFrames;
     Clip verified{};
     auto thumb=readVideo(part,0,256,&verified);
-    if (!thumb || abs(verified.fps-60.)>.1 || verified.hasAudio!=bool(audio) ||
+    if (!thumb || (job.interpolate && abs(verified.fps-60.)>.1) || verified.hasAudio!=bool(audio) ||
         abs(verified.duration-src.total)>std::max<Tick>(150*ms,src.total/1000))
         fail(L"成片校验未通过，已保留原视频。");
     if (job.cancel) return;
     require(MoveFileExW(part.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH)?S_OK:HRESULT_FROM_WIN32(GetLastError()),
             L"保存失败，请检查磁盘空间。");
-    result.duration=verified.duration;
+    result.duration=verified.duration;result.fps=verified.fps;
     job.result=result;
     job.progress=100;
 }
 } // namespace
+void playPreview(const fs::path& file,Tick start,std::atomic<bool>& stop,std::function<void(Image&&,Tick)> display) {
+    Video src(file);
+    if(stop || !src.next())return;
+    const Tick epoch=src.pts;
+    if(start>sec) {
+        PROPVARIANT seek{};seek.vt=VT_I8;seek.hVal.QuadPart=start;
+        if(SUCCEEDED(src.reader->SetCurrentPosition(GUID_NULL,seek))) {
+            src.ended=false;
+            if(!src.next())return;
+        }
+    }
+    Tick begun=0,last=-sec;
+    do {
+        if(stop)return;
+        Tick t=std::max<Tick>(0,src.pts-epoch);
+        if(t+10*ms<start || t-last<31*ms || t>src.total)continue;
+        if(!begun)begun=clockNow()-t;
+        Tick delay=begun+t-clockNow();
+        if(delay< -105*ms) continue;
+        if(src.changed) {
+            com_ptr<IMFMediaType> fmt;
+            check_hresult(src.reader->GetCurrentMediaType(src.index,fmt.put()));
+            src.layout=displayLayout(fmt.get(),src.size);
+            src.changed=false;
+        }
+        auto frame=src.layout.image(src.current.get(),1120);
+        while(!stop && (delay=begun+t-clockNow())>ms)Sleep(DWORD(std::min<Tick>(delay/ms,10)));
+        if(!stop)display(std::move(frame),t);
+        last=t;
+    } while(!stop && src.next());
+}
+void renderStill(const Clip& clip,const Project& project,Tick at,const fs::path& out) {
+    auto image=readVideo(clip.file,at,4096);
+    CaptureGraph graph(Dims{image.w,image.h});
+    graph.upload(image);
+    auto style=viewAt(project,at);
+    graph.apply(style);
+    savePng(out,graph.pixels());
+}
 void smoothVideo(const Clip& in,const Options& o,Export& job) {
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         Finally clean([]{winrt::uninit_apartment();});
-        process(in,o,job);
+        if(job.gif)animated(in,o,job);else process(in,o,job);
     } catch (...) { if(!job.cancel) job.error=describe(); }
 }
 } // namespace qf

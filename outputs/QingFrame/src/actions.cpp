@@ -98,45 +98,67 @@ void App::file(const fs::path& p,bool fromLibrary) {
     if (p.empty()) return;
     if (!fs::is_regular_file(p)) fail(L"未找到这个文件，可能已被移动或删除。");
     returnTo=fromLibrary?Page::Library:Page::Home;
-    Clip c; c.file=p; c.png=p.extension()==L".png";
+    Clip c; c.file=p;
+    auto extension=p.extension();
+    bool project=!_wcsicmp(extension.c_str(),L".qfz");
+    if(project) {
+        c.file.replace_extension();
+        if(_wcsicmp(c.file.extension().c_str(),L".mp4") || !fs::is_regular_file(c.file))
+            fail(L"未找到配套原片 "+c.file.filename().wstring()+L"。请将 MP4 和同名 .mp4.qfz 文件放在一起。");
+    }
+    c.png=!_wcsicmp(extension.c_str(),L".png");c.gif=!_wcsicmp(extension.c_str(),L".gif");
     present(c,false);
+    if(project)setupStudio();
 }
 void App::present(Clip c,bool saved) {
-    onResult=saved;
-    if (saved) returnTo=Page::Home;
-    token++;
-    preview={}; previewTime=0;
-    if (c.png) {
-        preview=readPng(c.file,900,&c.size);
+    Image frameImage;
+    if (c.still()) {
+        frameImage=readPng(c.file,900,&c.size);
     } else {
-        try {preview=readVideo(c.file,0,900,&c);}
+        std::error_code error;
+        if(fs::exists(focusPath(c.file),error))c.hasProject=true;
+        try {frameImage=readVideo(c.file,0,900,&c);}
         catch (...) {
             if (!saved) throw;
             c.warning=L"已写入视频，预览不可用。"+describe();
         }
     }
+    onResult=saved;
+    if (saved) returnTo=Page::Home;
+    token++;previewTime=0;
+    preview=std::move(frameImage);
     clip=std::move(c);
     enter(Page::Result);
 }
 void App::loadFrame(Tick pos) {
+    stopPlay();
     previewTime=pos;
     token++;pendingPreview=true;tryPreview();
 }
 void App::tryPreview() {
-    if (page!=Page::Trim || !pendingPreview || decoding) return;
+    if ((page!=Page::Trim && page!=Page::Studio && page!=Page::Gif) || !pendingPreview || decoding) return;
     if (decode.joinable()) decode.join();
     auto file=clip.file;
     auto id=token;
     Tick when=previewTime;
-    pendingPreview=false;decoding=true;
-    decode=std::thread([this,id,file,when,window=hwnd]{
-        Image im;
+    pendingPreview=false;decoding=true;stopPreview=false;
+    const bool running=desk.playing && page==Page::Studio;
+    decode=std::thread([this,id,file,when,running,window=hwnd]{
+        auto show=[&](Image&& frame,Tick t) {
+            {std::lock_guard lock(previewGuard);decoded=std::move(frame);gotToken=id;decodedTime=t;previewIssue.clear();}
+            if(running)PostMessageW(window,wmFrame,0,0);
+        };
         try {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             Finally release([]{winrt::uninit_apartment();});
-            im=readVideo(file,when,900);
-        } catch (...) {}
-        {std::lock_guard lock(previewGuard);decoded=std::move(im);gotToken=id;}
+            if(running)playPreview(file,when,stopPreview,show);
+            else show(readVideo(file,when,1120),when);
+        } catch (...) {
+            std::lock_guard lock(previewGuard);gotToken=id;decoded={};previewIssue=L"此处预览不可用";
+        }
+        {std::lock_guard lock(previewGuard);
+            if(running && gotToken!=id) {gotToken=id;decoded={};}
+        }
         decoding=false;
         PostMessageW(window,wmFrame,0,0);
     });
@@ -147,9 +169,35 @@ void App::edit() {
     enter(Page::Trim);
     loadFrame(0);
 }
+void App::openEngine() {
+    engineBack=page;
+    enter(Page::Engine);
+    if(opt.engine)checkEngine();
+}
+void App::checkEngine(bool choose) {
+    detected=findLocalEngine(opt.lsFolder);lookedUp=true;
+    if(choose && detected.compatible) {
+        opt.engine=1;store();
+    }
+    if(choose && !detected.compatible)tell(detected.reason+L"，可手动选择安装目录");
+    redraw();
+}
+void App::chooseEngineFolder() {
+    blocked=true;
+    Finally reset([this]{blocked=false;});
+    auto initial=detected.file.empty()?fs::path(opt.lsFolder):detected.file.parent_path();
+    auto p=pickFolder(hwnd,initial,L"选择包含 LosslessScaling.exe 和 Lossless.dll 的安装目录");
+    if(p.empty())return;
+    auto info=findLocalEngine(p.wstring());
+    if(!info.compatible) {tell(info.reason+L"，请确认安装文件夹");return;}
+    detected=info;lookedUp=true;opt.lsFolder=p.wstring();opt.engine=1;store();
+}
 void App::smooth() {
-    if (clip.png) return;
+    if (clip.still()) return;
     if (clip.fps>=59.9) {tell(L"视频已经达到 60 帧/秒");return;}
+    // Projects may contain a privacy mask. Route direct conversions through
+    // the editor so the user can see every effect before exporting.
+    if(clip.hasProject) {setupStudio();return;}
     enter(Page::Convert);
 }
 void App::pauseExport() {
@@ -165,16 +213,23 @@ void App::pauseExport() {
     }
     redraw();
 }
-void App::process(bool interpolate) {
+void App::process(bool interpolate) {newExport(interpolate,false);}
+void App::newExport(bool interpolate,bool studioJob) {
     if (worker.joinable()) return;
-    exportSmooth=interpolate;
+    exportGif=page==Page::Gif;
+    exportStudio=studioJob;
+    output60=interpolate;
+    exportSmooth=interpolate||studioJob||exportGif;
     job=std::make_unique<Export>();
     job->begin=begin;job->end=end;job->mute=muting;
+    job->interpolate=interpolate;
+    if(exportGif)job->gif=gifSettings;
+    if(studioJob) job->project=std::make_unique<Project>(desk.data);
     startExport=clockNow();pauseStarted=0;
     enter(Page::Exporting);
     SetTimer(hwnd,1,140,nullptr);
-    worker=std::thread([window=hwnd,input=clip,o=opt,exportJob=job.get(),interpolate]{
-        if(interpolate) smoothVideo(input,o,*exportJob); else trimVideo(input,*exportJob);
+    worker=std::thread([window=hwnd,input=clip,o=opt,exportJob=job.get(),useVideo=exportSmooth]{
+        if(useVideo) smoothVideo(input,o,*exportJob); else trimVideo(input,*exportJob,o.folder);
         PostMessageW(window,wmFinished,0,0);
     });
 }
@@ -184,10 +239,10 @@ void App::onFinish() {
     if (page==Page::Exporting) {
         auto done=std::move(job);
         if (exiting) {DestroyWindow(hwnd);return;}
-        if (!done->error.empty()) {enter(Page::Result);showError(done->error);return;}
-        if (done->result.file.empty()) {enter(exportSmooth?Page::Convert:Page::Trim);tell(L"已取消，原片未改动");return;}
+        if (!done->error.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:Page::Result);showError(done->error);return;}
+        if (done->result.file.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:exportSmooth?Page::Convert:Page::Trim);tell(L"已取消，原片未改动");return;}
         present(done->result,true);
-        tell(exportSmooth?L"60 帧副本已保存":L"剪辑副本已保存");
+        tell(exportGif?L"GIF 动图已保存":output60?L"60 帧副本已保存":exportStudio?L"镜头副本已保存":L"剪辑副本已保存");
         if (IsIconic(hwnd)) FlashWindow(hwnd,TRUE);
         return;
     }
@@ -195,11 +250,16 @@ void App::onFinish() {
     if (!control.error.empty()) {showError(control.error);return;}
     if (control.result.file.empty()) return;
     present(control.result,true);
-    if (!clip.png && opt.autoSmooth && opt.fps<60 && clip.warning.empty() && clip.duration>=200*ms)
-        process(true);
+    if(!clip.png && clip.warning.empty() && clip.duration>=minShot) {
+        if(opt.studio) setupStudio(true);
+        else if(opt.autoSmooth && opt.fps<60)process(true);
+    }
 }
 void App::enter(Page next) {
-    if (page==Page::Trim && next!=Page::Trim) {token++;pendingPreview=false;}
+    bool layoutChanged=(page==Page::Studio)!=(next==Page::Studio);
+    if ((page==Page::Trim || page==Page::Studio || page==Page::Gif) && next!=page) {
+        stopPlay();token++;pendingPreview=false;desk.drag=Drag::None;
+    }
     if (next==Page::Home) {
         preview={};clip={};choices.clear();history.clear();inputs.clear();outputs.clear();cams.clear();
     }
@@ -208,6 +268,8 @@ void App::enter(Page next) {
     scroll=maximum=0;focus=hover=pressed=requestKey=-1;
     keyboardNav=bubble=dragStart=dragEnd=false;
     toast.clear();
+    if(layoutChanged)expandStudio(next==Page::Studio);
+    if(next==Page::Home)desk={};
     redraw();
 }
 void App::back() {
@@ -216,7 +278,13 @@ void App::back() {
     switch(page) {
     case Page::Countdown:stop();return;
     case Page::Recording:case Page::Exporting:return;
+    case Page::Studio:
+        if(desk.mark){desk.mark=false;redraw();return;}
+        if(confirmLeave())enter(Page::Result);
+        return;
+    case Page::Gif:enter(gifBack);return;
     case Page::Trim:case Page::Convert:enter(Page::Result);return;
+    case Page::Engine:enter(engineBack);return;
     case Page::Keys:enter(Page::More);return;
     case Page::More:enter(Page::Settings);return;
     case Page::Error:enter(goBack);return;
@@ -250,6 +318,7 @@ int App::hit(Pt p) const {
     return -1;
 }
 void App::move(Pt pt) {
+    if (desk.drag!=Drag::None) {studioDrag(pt);return;}
     if (dragStart||dragEnd) {drag(pt);return;}
     if (!tracking) {
         TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};
@@ -270,7 +339,9 @@ void App::press(Pt pt) {
     KillTimer(hwnd,3);
     pressed=hit(pt);
     if (pressed<0 && !pop.items.empty()) {hideMenu();return;}
-    if (pop.items.empty() && page==Page::Trim && Box{22,289,410,51}.contains(pt)) {
+    if(pop.items.empty() && page==Page::Studio && studioPress(pt))return;
+    if (pop.items.empty() && ((page==Page::Trim && Box{22,289,410,51}.contains(pt))
+         || (page==Page::Gif && Box{22,212,410,50}.contains(pt)))) {
         auto t=Tick((pt.x-34)*clip.duration/386);
         dragStart=abs(t-begin)<=abs(t-end);dragEnd=!dragStart;
         SetCapture(hwnd);drag(pt);return;
@@ -289,7 +360,8 @@ void App::drag(Pt pt) {
 }
 void App::release(Pt pt) {
     int index=pressed;
-    bool dragging=dragStart||dragEnd;
+    bool dragging=dragStart||dragEnd||desk.drag!=Drag::None;
+    if(desk.drag!=Drag::None)studioDrag(pt,true);
     pressed=-1; dragStart=dragEnd=false;
     if (GetCapture()==hwnd) ReleaseCapture();
     if (!dragging && index>=0 && index==hit(pt)) {
@@ -300,6 +372,7 @@ void App::release(Pt pt) {
 }
 void App::wheel(int d) {
     if (!pop.items.empty()) pop.first=std::clamp(pop.first-d,0,std::max(0,int(pop.items.size())-9));
+    else if(page==Page::Studio){adjustRange(d);return;}
     else if (page==Page::Library || page==Page::Windows) scroll=std::clamp(scroll-d,0,maximum);
     else return;
     pressed=hover=focus=-1;bubble=false;redraw();
@@ -333,6 +406,7 @@ void App::onKey(int k) {
     else if ((k==VK_UP || k==VK_DOWN) && (page==Page::Windows || page==Page::Library)) wheel(k==VK_UP?1:-1);
     else if (k==VK_SPACE && page==Page::Recording) hotkey(1);
     else if (k==VK_SPACE && page==Page::Exporting) pauseExport();
+    else if(page==Page::Studio) studioKey(k);
 }
 void App::shortcut(int i) {
     requestKey=i;redraw();

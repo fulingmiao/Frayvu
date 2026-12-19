@@ -62,6 +62,7 @@ void colors(const Image& image) {
     expect(pixel(24,image.h-24,0)>190 && pixel(24,image.h-24,2)<90,L"blue tile or upside-down");
 }
 #include "workflow.hpp"
+#include "studio.hpp"
 #include "endurance.hpp"
 void encodeTone(const Target& target, Options o, bool gpu) {
     // Only synthesize the stereo waveform. No WASAPI endpoint is opened by this test.
@@ -223,6 +224,37 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     dir=fs::current_path()/L"test-clips";
     fs::create_directories(dir);
     logFile.open(dir/L"result.txt",std::ios::trunc);
+    if (wstring(args)==L"project") {
+        int status=0;
+        try {
+            auto folder=dir/L"example";
+            Clip example;
+            auto thumbnail=readVideo(folder/L"source.mp4",0,500,&example);
+            Project project;
+            std::ifstream trace(folder/L"cursor.tsv");
+            int t=0,click=0;float x=0,y=0;
+            while(trace>>t>>x>>y>>click)sampleCursor(project,{x,y,true,click==1},ms*t,click==2);
+            expect(!project.cues.empty(),L"read cursor.tsv");
+            generateShots(project,example.duration,175);
+            project.edits.halo=true;
+            saveProject(example,project,fs::exists(focusPath(example.file)));
+            Project saved;expect(loadProject(example,saved),L"sample project");
+            Options o;o.folder=folder;o.quality=2;
+            Export job;job.project=std::make_unique<Project>(saved);
+            std::thread task([&]{smoothVideo(example,o,job);});task.join();
+            if(!job.error.empty())fail(job.error);
+            note(job.result);
+            logLine(L"Sample shots "+to_wstring(saved.edits.shots.size())+L"   cues "+to_wstring(saved.cues.size()));
+            logLine(L"PASS");
+        } catch (...) {logLine(L"ERROR  "+describe());status=1;}
+        MFShutdown();winrt::uninit_apartment();return status;
+    }
+    if (wstring(args)==L"studio") {
+        int code=0;
+        try {testStudio(instance);logLine(L"PASS");}
+        catch(...) {logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"ui") {
         int code=0;
         try {
@@ -232,7 +264,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         } catch (...) {logLine(L"ERROR  "+describe()); code=1;}
         MFShutdown(); winrt::uninit_apartment();return code;
     }
-    if (wstring(args)==L"flow" || wstring(args)==L"offline") {
+    if (wstring(args)==L"flow" || wstring(args)==L"offline" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"software") {
         int code=0;
         std::thread test([&]{
             try {
@@ -250,11 +282,22 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                         auto thumb=readVideo(f.path(),0,200,&c);
                         logLine(L"Input "+c.file.filename().wstring());
                         Options o;o.folder=dir/L"converted"/c.file.stem();
+                        const bool fallback=wstring(args)==L"software";
+                        o.engine=fallback || wstring(args)==L"local" || wstring(args)==L"scaled";
+                        if(GetEnvironmentVariableW(L"QF_TEST_FORCE_WARP",nullptr,0))o.gpu=false;
+                        if(wstring(args)==L"scaled")o.flowScale=75;
+                        if(wstring(args)==L"local")o.turnGuard=false;
                         Export job;
                         Tick start=clockNow();
                         smoothVideo(c,o,job);
                         if (!job.error.empty()) fail(job.error);
                         note(job.result);
+                        logLine(L"  Engine "+to_wstring(job.activeEngine.load())+L", camera pairs "+to_wstring(job.turns.load())+
+                            L", local frames "+to_wstring(job.localFrames.load()));
+                        if(wstring(args)==L"local")expect(job.localFrames==job.inserted.load(),L"all intermediate frames use selected engine");
+                        if(fallback)expect(job.activeEngine==3 && !job.localFrames && !job.fallback.empty() && !job.result.hardware,
+                            L"software-only render with fallback");
+                        else if(o.engine && job.activeEngine!=2)fail(L"Installed LSFG unavailable. "+job.fallback);
                         expect(job.result.file!=c.file && fs::exists(c.file) && job.result.original==c.file,L"original path");
                         expect(job.result.hasAudio==c.hasAudio && abs(job.result.fps-60.)<.1,L"output metadata");
                         logLine(L"  convert "+to_wstring((clockNow()-start)/ms)+L" ms / "+to_wstring(job.inserted.load())+L" estimated frames / "+to_wstring(job.cuts.load())+L" cuts");

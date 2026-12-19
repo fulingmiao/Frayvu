@@ -25,7 +25,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         fs::path open;
         if (args && count==2) {
             fs::path path=args[1];
-            if (_wcsicmp(path.extension().c_str(),L".mp4")==0 && fs::is_regular_file(path))
+            if ((!_wcsicmp(path.extension().c_str(),L".mp4") || !_wcsicmp(path.extension().c_str(),L".qfz")) &&
+                fs::is_regular_file(path))
                 open=fs::absolute(path);
         }
         if (args) LocalFree(args);

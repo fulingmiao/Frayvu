@@ -11,6 +11,7 @@
 #include "planeY.h"
 #include "planeUV.h"
 #include "packed.h"
+#include "studioFrame.h"
 
 namespace qf {
 namespace wc = winrt::Windows::Graphics::Capture;
@@ -43,8 +44,11 @@ struct CaptureGraph::Impl {
     com_ptr<ID3D11VertexShader> vertex;
     com_ptr<ID3D11SamplerState> sampler;
     com_ptr<ID3D11Buffer> constant;
-    Shader mix, luma, chroma, nv;
-    Tex screen, cam, composed, planes, readable;
+    Shader mix, luma, chroma, nv, studio;
+    com_ptr<ID3D11Buffer> overlay;
+    Tex intermediate;
+    View back;
+    Tex screen, cam, composed, planes, readable, stillPixels;
     View source, pip, finished;
     RT colorTarget, packedTarget;
     std::unique_ptr<Camera> camera;
@@ -59,7 +63,13 @@ struct CaptureGraph::Impl {
         D3D_FEATURE_LEVEL level;
         UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
         auto init = [&](D3D_DRIVER_TYPE type, UINT f) {
-            return D3D11CreateDevice(nullptr,type,nullptr,f,nullptr,0,D3D11_SDK_VERSION,dev.put(),&level,dc.put());
+#ifdef QF_TEST
+            if(type!=D3D_DRIVER_TYPE_WARP && GetEnvironmentVariableW(L"QF_TEST_FORCE_WARP",nullptr,0))return E_FAIL;
+#endif
+            // Devices below shader model 5 should use the software path too.
+            constexpr D3D_FEATURE_LEVEL supported[]{D3D_FEATURE_LEVEL_11_1,D3D_FEATURE_LEVEL_11_0};
+            return D3D11CreateDevice(nullptr,type,nullptr,f,supported,UINT(std::size(supported)),
+                                      D3D11_SDK_VERSION,dev.put(),&level,dc.put());
         };
         if (FAILED(init(D3D_DRIVER_TYPE_HARDWARE,flags)) &&
             FAILED(init(D3D_DRIVER_TYPE_HARDWARE,D3D11_CREATE_DEVICE_BGRA_SUPPORT)))
@@ -269,6 +279,42 @@ void CaptureGraph::refreshFirstFrame() {
     g->updateCamera();
     render({});
 }
+Pointer CaptureGraph::mapPointer(Pointer p) const {
+    if (!p.inside)return p;
+    auto fit=g->layout({}).canvas;
+    p.x=(p.x-.5f)*fit.z+.5f;p.y=(p.y-.5f)*fit.w+.5f;
+    return p;
+}
+void CaptureGraph::upload(const Image& frame) {
+    if(frame.w!=g->out.w || frame.h!=g->out.h || frame.bgra.size()!=size_t(frame.w)*frame.h*4)
+        fail(L"视频的画面尺寸已改变。");
+    g->dc->UpdateSubresource(g->composed.get(),0,nullptr,frame.bgra.data(),frame.w*4,0);
+}
+void CaptureGraph::apply(const FocusFrame& look) {
+    if(!look.active())return;
+    struct Overlay {
+        float x,y,span; UINT count;
+        Float4 pointer;
+        std::array<std::array<float,4>,maxCovers> covers;
+    };
+    static_assert(sizeof(Overlay)==544);
+    if(!g->studio) {
+        g->intermediate=g->texture(g->out,bgra,D3D11_BIND_SHADER_RESOURCE);
+        check_hresult(g->dev->CreateShaderResourceView(g->intermediate.get(),nullptr,g->back.put()));
+        D3D11_BUFFER_DESC bd{};bd.ByteWidth=sizeof(Overlay);bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        check_hresult(g->dev->CreateBuffer(&bd,nullptr,g->overlay.put()));
+        check_hresult(g->dev->CreatePixelShader(qf_studioFrame,sizeof qf_studioFrame,nullptr,g->studio.put()));
+    }
+    g->dc->CopyResource(g->intermediate.get(),g->composed.get());
+    float radius=look.halo.inside?.033f*std::min(g->out.w,g->out.h):0.f;
+    Overlay cb{look.view.originX,look.view.originY,look.view.span,look.count,{look.halo.x,look.halo.y,radius,0},look.areas};
+    ID3D11Buffer* settings=g->overlay.get();
+    g->dc->UpdateSubresource(settings,0,nullptr,&cb,0,0);
+    g->dc->PSSetConstantBuffers(1,1,&settings);
+    g->draw(g->colorTarget,g->studio,g->back,g->out);
+    settings=nullptr;
+    g->dc->PSSetConstantBuffers(1,1,&settings);
+}
 void CaptureGraph::render(Effects fx) {
     auto cb = g->layout(fx);
     g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&cb,0,0);
@@ -276,7 +322,9 @@ void CaptureGraph::render(Effects fx) {
 }
 Image CaptureGraph::pixels() {
     auto [w,h] = size();
-    g->readable = g->texture({w,h},bgra,0);
+    if(!g->stillPixels)g->stillPixels=g->texture({w,h},bgra,0);
+    std::swap(g->readable,g->stillPixels);
+    Finally swap([&]{std::swap(g->readable,g->stillPixels);});
     Image im{w,h,vector<BYTE>(size_t(w)*h*4)};
     g->readback(g->composed.get(),im.bgra.data(),w*4,h);
     return im;

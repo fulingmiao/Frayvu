@@ -118,6 +118,26 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     expect(fs::exists(original.file),L"cancel left original intact");
     for(auto& p:fs::directory_iterator(app.opt.folder))
         expect(p.path().wstring().find(L".partial.")==wstring::npos,L"cancel removed its temporary file");
+    app.enter(Page::Home);
+    app.opt.folder=dir/L"capture-project";
+    app.opt.autoSmooth=false;app.opt.studio=true;app.opt.zoomPercent=175;app.opt.frameStyle=2;
+    app.opt.toolbar=true;
+    int emitted=0;
+    app.control.pointerFixture=[&emitted](Tick t){
+        bool clicked=(t>=350*ms && emitted==0)||(t>=1060*ms && emitted==1);
+        if(clicked)++emitted;
+        return Pointer{t<800*ms?.20f:.72f,.38f,true,clicked};
+    };
+    app.request(false);
+    pump([&]{return app.control.ready.load();},20000);
+    wait(760);app.hotkey(1);wait(250);app.hotkey(1);wait(820);app.stop();
+    pump([&]{return app.page==Page::Studio;},30000);
+    expect(app.clip.hasProject && app.desk.data.edits.shots.size()==1 && emitted==2,L"real studio capture and project");
+    auto& s=app.desk.data.edits.shots.front();
+    expect(s.percent==175 && abs(s.x-.23f)<.002 && abs(s.y-.392f)<.002,L"padded frame focus");
+    note(app.clip);
+    logLine(L"Real window, synthetic in-bounds clicks, saved cursor samples "+to_wstring(app.desk.data.cues.size()));
+    app.control.pointerFixture={};
     DestroyWindow(app.hwnd);
 }
 

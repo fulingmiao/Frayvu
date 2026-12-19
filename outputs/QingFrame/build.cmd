@@ -13,8 +13,11 @@ call "%vsroot%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 goto :failed
 set "CFLAGS=/nologo /std:c++20 /utf-8 /permissive- /Zc:__cplusplus /EHsc /W4 /wd4324 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /O2 /Oi /Gy /Gw /MT /DNDEBUG /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00"
 set "libs=user32.lib gdi32.lib shell32.lib shlwapi.lib advapi32.lib comctl32.lib ole32.lib oleaut32.lib propsys.lib uuid.lib windowsapp.lib runtimeobject.lib dwmapi.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib windowscodecs.lib mfplat.lib mf.lib mfreadwrite.lib mfuuid.lib evr.lib wmcodecdspuuid.lib winmm.lib avrt.lib wtsapi32.lib"
-for %%S in (composite planeY planeUV packed) do (
+for %%S in (composite studioFrame planeY planeUV packed) do (
  fxc /nologo /O3 /Ges /T ps_5_0 /E %%S /Fh "%obj%\%%S.h" /Vn qf_%%S src\screen.hlsl >nul || goto :failed
+)
+for %%S in (stationary expandUI residual reproject) do (
+ fxc /nologo /O3 /Ges /T ps_5_0 /E %%S /Fh "%obj%\%%S.h" /Vn qf_%%S src\turn.hlsl >nul || goto :failed
 )
 for %%S in (original estimate interpolate) do (
  fxc /nologo /O3 /Ges /T ps_5_0 /E %%S /Fh "%obj%\%%S.h" /Vn qf_%%S src\flow.hlsl >nul || goto :failed
@@ -28,7 +31,7 @@ if /I "%~2"=="test" (
  set "bin=QingFrameTests"
  set "CFLAGS=%CFLAGS% /DQF_TEST"
 )
-cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\files.cpp src\draw.cpp src\ui.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp src\smooth.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
+cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\files.cpp src\draw.cpp src\ui.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
 if errorlevel 1 goto :failed
 echo Built "%obj%\%bin%.exe"
 popd

@@ -52,7 +52,7 @@ public:
     float measure(const wstring&,float,int weight=400);
     void symbol(Mark,float x,float y,float size,Color);
     void landscape(Box);
-    void image(const Image&,Box,float radius=0,bool cover=false);
+    void image(const Image&,Box,float radius=0,bool cover=false,Effects crop={});
     void toggle(Box,bool on,bool hover=false);
     void card(Box,float rad=14,Color bg=ink::paper);
     void clip(Box);

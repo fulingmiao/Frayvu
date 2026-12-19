@@ -61,6 +61,8 @@ void run(const Target& target, const Options& o, State& st, bool still) {
     Movie film(part,o,graph,clip);
     keep=true;
     Director movement;
+    Project studio;
+    Tick sampleAt=0;
     const Tick step=sec/o.fps;
     Tick videoIndex=1, audioTime=0, base=0, at=0, nextCheck=2*sec;
     bool suspended=false, held=false;
@@ -105,6 +107,7 @@ void run(const Target& target, const Options& o, State& st, bool still) {
                 base=clockNow()-at;
                 suspended=false;
                 held=false;
+                if(o.studio)sampleCursor(studio,{},at,false);
             }
             at=clockNow()-base;
             st.elapsed=at;
@@ -115,11 +118,21 @@ void run(const Target& target, const Options& o, State& st, bool still) {
             }
             // Leave 80 ms to align differently buffered WASAPI endpoints to one clock.
             sendSound(at-80*ms);
-            bool wantsPointer=o.follow||o.ripple;
+            bool wantsPointer=o.follow||o.ripple||o.studio;
             const bool down=wantsPointer && ((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000);
             bool action=st.manual.exchange(false);
-            if (action || (down&&!held))
-                movement.evaluate(o,mousePosition(t,down&&!held),at,action);
+            if (action || (down&&!held) || (o.studio && at>=sampleAt)) {
+#ifdef QF_TEST
+                Pointer pos=st.pointerFixture?st.pointerFixture(at):mousePosition(t,down&&!held);
+#else
+                Pointer pos=mousePosition(t,down&&!held);
+#endif
+                if(o.studio) {
+                    sampleCursor(studio,graph.mapPointer(pos),at,action);
+                    sampleAt=at+33*ms;
+                }
+                if(action || pos.clicked)movement.evaluate(o,pos,at,action);
+            }
             held=down;
             if (at>=videoIndex*sec/o.fps) {
                 if (!graph.update(false,st)) { clip.warning=L"录制目标已关闭。"; break; }
@@ -148,12 +161,20 @@ void run(const Target& target, const Options& o, State& st, bool still) {
     auto bytes=fs::file_size(part,ec);
     if (ec || bytes<256) fail(L"未能生成有效 MP4，请检查磁盘或关闭硬件加速。");
     publish(part,clip);
+    if(o.studio && !studio.cues.empty()) {
+        try {
+            generateShots(studio,clip.duration,o.zoomPercent);
+            saveProject(clip,studio);
+            clip.hasProject=true;
+            if(studio.cues.size()==maxCues) clip.warning+=L"录制过长，后段鼠标轨迹未保存。";
+        } catch (...) {clip.warning+=L"原片已保存。"+describe();}
+    }
     st.result=clip;
 }
 } // namespace
 Effects Director::evaluate(const Options& o, Pointer p, Tick t, bool manual) {
     if (p.inside && p.clicked && o.ripple) { lastClick=t; px=p.x; py=p.y; }
-    bool focus=p.inside && (manual || (o.follow && p.clicked));
+    bool focus=!o.studio && p.inside && (manual || (o.follow && p.clicked));
     if (focus) { if (scale<1.01f) {cx=p.x; cy=p.y;} lastZoom=t; }
     const float dt=std::clamp(float(t-previous)/sec,0.f,.20f);
     previous=t;

@@ -1,5 +1,6 @@
 #pragma once
 #include "base.hpp"
+#include "focus.hpp"
 #include <mfapi.h>
 #include <mfobjects.h>
 #include <mfidl.h>
@@ -56,6 +57,9 @@ public:
     bool update(bool start, State& control);
     void refreshFirstFrame();
     void render(Effects);
+    Pointer mapPointer(Pointer) const;
+    void upload(const Image&);
+    void apply(const FocusFrame&);
     Image pixels();
     void gpuSample(IMFSample*);
     com_ptr<IMFSample> cpuSample();
@@ -104,9 +108,11 @@ class Flow {
     struct Impl;
     std::unique_ptr<Impl> impl;
 public:
-    explicit Flow(CaptureGraph&);
+    explicit Flow(CaptureGraph&,const Options* options=nullptr,Export* report=nullptr);
     ~Flow();
     void push(Image);
+    bool turning() const;
+    void anticipate(const Image&,Tick previous,Tick gap,Tick future);
     bool render(float phase);
     bool cut() const;
 };

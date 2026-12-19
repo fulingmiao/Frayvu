@@ -7,7 +7,9 @@ namespace qf {
 namespace {
 fs::path known(REFKNOWNFOLDERID id) {
     wchar_t* path{};
-    check_hresult(SHGetKnownFolderPath(id,KF_FLAG_DEFAULT,nullptr,&path));
+    // A fresh Windows profile may not have created its Videos directory yet.
+    // Resolve the path here, then create it only when the user saves a file.
+    check_hresult(SHGetKnownFolderPath(id,KF_FLAG_DONT_VERIFY,nullptr,&path));
     fs::path p=path;
     CoTaskMemFree(path);
     return p;
@@ -123,7 +125,13 @@ Options loadOptions() {
     o.mirror=flag(L"mirror",true);
     o.corner=num(L"corner",3,0,3); o.cameraSize=num(L"cameraSize",1,0,2);
     o.cursor=flag(L"cursor",true); o.ripple=flag(L"ripple",true);
-    o.follow=flag(L"follow",false); o.zoomPercent=num(L"zoom",150,110,250);
+    o.studio=flag(L"studio",false);
+    o.follow=!o.studio && flag(L"follow",false); o.zoomPercent=num(L"zoom",150,110,450);
+    o.engine=choice(L"engine",0,{0,1});
+    o.flowScale=choice(L"flowScale",100,{50,75,100});
+    o.turnGuard=flag(L"turnGuard",true);
+    o.lsFolder=read(L"lsFolder");
+    if(!fs::path(o.lsFolder).is_absolute())o.lsFolder.clear();
     o.frameStyle=num(L"frame",0,0,2);
     o.systemLevel=num(L"sysGain",85,0,150); o.micLevel=num(L"micGain",100,0,200);
     o.toolbar=flag(L"toolbar",true); o.shortcuts=flag(L"shortcuts",true);
@@ -147,6 +155,8 @@ void saveOptions(const Options& o) {
     n(L"limit",o.limitMinutes); n(L"system",o.loopback); n(L"mic",o.mic); n(L"camera",o.camera);
     n(L"corner",o.corner); n(L"cameraSize",o.cameraSize); n(L"mirror",o.mirror);
     n(L"cursor",o.cursor); n(L"ripple",o.ripple); n(L"follow",o.follow); n(L"zoom",o.zoomPercent);
+    n(L"studio",o.studio); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
+    n(L"flowScale",o.flowScale); add(L"lsFolder",o.lsFolder);
     n(L"frame",o.frameStyle); n(L"sysGain",o.systemLevel); n(L"micGain",o.micLevel);
     n(L"toolbar",o.toolbar); n(L"shortcuts",o.shortcuts); n(L"lock",o.stopOnLock); n(L"gpu",o.gpu); n(L"autoSmooth",o.autoSmooth);
     for (size_t i=0;i<o.keys.size();i++) n(L"key"+to_wstring(i),o.keys[i]);
@@ -183,7 +193,7 @@ vector<fs::path> recent(const fs::path& dir) {
     for (auto& d:fs::directory_iterator(dir,fs::directory_options::skip_permission_denied,ec)) {
         auto& p=d.path();
         if (!p.filename().wstring().starts_with(L"轻帧_")) continue;
-        if ((p.extension()==L".mp4" || p.extension()==L".png") && d.is_regular_file(ec))
+        if ((p.extension()==L".mp4" || p.extension()==L".png" || p.extension()==L".gif") && d.is_regular_file(ec))
             paths.push_back(p);
     }
     std::sort(paths.begin(),paths.end(),std::greater<>{});
@@ -231,13 +241,13 @@ bool copyFile(HWND hwnd,const fs::path& p,bool asPath) {
     if (!EmptyClipboard() || !SetClipboardData(asPath?CF_UNICODETEXT:CF_HDROP,h)) { GlobalFree(h); return false; }
     return true;
 }
-fs::path pickFolder(HWND hwnd,const fs::path& folder) {
+fs::path pickFolder(HWND hwnd,const fs::path& folder,const wchar_t* title) {
     com_ptr<IFileOpenDialog> dialog;
     check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_ALL,IID_PPV_ARGS(dialog.put())));
     DWORD flags{};
     dialog->GetOptions(&flags);
     dialog->SetOptions(flags|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
-    dialog->SetTitle(L"选择视频和截图的保存文件夹");
+    dialog->SetTitle(title);
     com_ptr<IShellItem> initial;
     if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(),nullptr,IID_PPV_ARGS(initial.put()))))
         dialog->SetFolder(initial.get());
@@ -254,10 +264,10 @@ fs::path pickFolder(HWND hwnd,const fs::path& folder) {
 fs::path pickVideo(HWND hwnd) {
     com_ptr<IFileOpenDialog> dialog;
     check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_ALL,IID_PPV_ARGS(dialog.put())));
-    COMDLG_FILTERSPEC filters[]={{L"MP4 视频",L"*.mp4"}};
-    dialog->SetFileTypes(1,filters);
+    COMDLG_FILTERSPEC filters[]={{L"视频和轻帧工程",L"*.mp4;*.mp4.qfz"},{L"MP4 视频",L"*.mp4"},{L"轻帧工程",L"*.mp4.qfz"}};
+    dialog->SetFileTypes(UINT(std::size(filters)),filters);
     dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
-    dialog->SetTitle(L"选择本地视频");
+    dialog->SetTitle(L"选择本地视频或镜头工程");
     if (FAILED(dialog->Show(hwnd))) return {};
     com_ptr<IShellItem> dest;
     check_hresult(dialog->GetResult(dest.put()));
@@ -398,9 +408,15 @@ Image readVideo(const fs::path& p,Tick when,int cap,Clip* info) {
         com_ptr<IMFMediaType> audio;
         info->hasAudio=SUCCEEDED(r->GetNativeMediaType(DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM),0,audio.put()));
     }
+    Tick offset=0;
     if (when>0) {
-        if (total>0) when=std::min(when,std::max<Tick>(0,total-100*ms));
-        PROPVARIANT seek{}; seek.vt=VT_I8; seek.hVal.QuadPart=when;
+        if (total>0) when=std::min(when,std::max<Tick>(0,total-1));
+        com_ptr<IMFSample> first;
+        DWORD flags{};
+        check_hresult(r->ReadSample(stream,0,nullptr,&flags,&offset,first.put()));
+        if(!first)offset=0;
+        first=nullptr;
+        PROPVARIANT seek{}; seek.vt=VT_I8; seek.hVal.QuadPart=std::max<Tick>(0,when-125*ms);
         if (FAILED(r->SetCurrentPosition(GUID_NULL,seek))) when=0;
     }
     com_ptr<IMFSample> last;
@@ -409,12 +425,14 @@ Image readVideo(const fs::path& p,Tick when,int cap,Clip* info) {
         DWORD flags{}; LONGLONG ts{};
         check_hresult(r->ReadSample(stream,0,nullptr,&flags,&ts,smp.put()));
         if (smp) {
+            if(last && ts-offset>when+ms/10)break;
             last=std::move(smp);
-            if (ts+10*ms>=when) break;
+            if(ts-offset+ms/10>=when)break;
         }
         if (flags&(MF_SOURCE_READERF_ENDOFSTREAM|MF_SOURCE_READERF_ERROR)) break;
     }
     if (last) {
+        current=nullptr;
         check_hresult(r->GetCurrentMediaType(stream,current.put()));
         auto actual=displayLayout(current.get(),initial.visible());
         if (info) info->size=actual.visible();

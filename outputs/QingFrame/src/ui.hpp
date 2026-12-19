@@ -1,5 +1,6 @@
 #pragma once
 #include "draw.hpp"
+#include "ls_local.hpp"
 namespace qf {
 constexpr UINT wmTray=WM_APP+11, wmFinished=WM_APP+12, wmFrame=WM_APP+13, wmRestore=WM_APP+14;
 #ifdef QF_TEST
@@ -8,8 +9,9 @@ constexpr wchar_t className[]=L"QingFrame.Native.Tests.1";
 constexpr wchar_t className[]=L"QingFrame.Native.Main.1";
 #endif
 constexpr float W=454,H=516;
+constexpr Box studioSize{0,0,920,654};
 enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
-                  Convert, Exporting, Countdown, Recording, Error };
+                  Convert, Engine, Studio, Gif, Exporting, Countdown, Recording, Error };
 using Action=std::function<void()>;
 struct Hit {Box bounds; wstring hint; Action call;};
 struct Choice {wstring label; bool selected{};};
@@ -18,6 +20,18 @@ struct Menu {
     int first{},active{};
     Box anchor{};
     std::function<void(int)> pick;
+};
+enum class Drag { None,Seek,Shift,Start,End,Focus,Region };
+struct StudioState {
+    Project data;
+    fs::path source;
+    std::deque<Edits> undo,redo;
+    bool dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{};
+    int selected{-1};
+    Tick start{},range{},grab{},oldBegin{},oldEnd{};
+    Pt anchor{},corner{};
+    Drag drag{};
+    RECT previous{};
 };
 struct App {
     HWND hwnd{};
@@ -34,6 +48,16 @@ struct App {
     Menu pop;
     Page page=Page::Home,goBack=Page::Home,returnTo=Page::Home;
     Options opt;
+    Page engineBack=Page::Settings;
+    EngineInfo detected;
+    bool lookedUp{};
+    StudioState desk;
+    bool exportStudio{},output60{},canRegenerate{},exportGif{};
+    Page gifBack=Page::Trim;
+    GifOptions gifSettings;
+    std::atomic<bool> stopPreview{};
+    Tick decodedTime{};
+    wstring previewIssue;
     Target target;
     vector<Target> choices;
     vector<fs::path> history;
@@ -90,7 +114,37 @@ struct App {
     void loadFrame(Tick);
     void tryPreview();
     void edit();
+    void studio();
+    void gifPage();
+    void gifStart();
+    bool prepareProject();
+    void setupStudio(bool automatic=false);
+    void renderStudio(bool interpolate);
+    void stopPlay();
+    void play();
+    void seek(Tick,bool sync=true);
+    void regenerate();
+    void addShot();
+    void maskMode();
+    void cutSelection();
+    void changed();
+    void undoEdit(bool redo=false);
+    void saveEdits();
+    void stillFrame();
+    bool confirmLeave();
+    void adjustRange(int change);
+    void adjustBoundary(bool finish,Tick delta);
+    void selectShot(bool area,int which,bool jump=true);
+    bool studioPress(Pt);
+    void studioDrag(Pt,bool finish=false);
+    void studioKey(int);
+    void newExport(bool interpolate,bool studio);
+    void expandStudio(bool large);
     void smooth();
+    void openEngine();
+    void checkEngine(bool choose=false);
+    void chooseEngineFolder();
+    void engine();
     void pauseExport();
     void process(bool);
     void onFinish();

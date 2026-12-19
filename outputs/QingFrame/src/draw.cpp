@@ -116,7 +116,7 @@ void Canvas::card(Box b,float r,Color c) {
     box(b,r,c);
     stroke(b.inset(.5f),r,ink::border,.85f);
 }
-void Canvas::image(const Image& im,Box r,float radius,bool cover) {
+void Canvas::image(const Image& im,Box r,float radius,bool cover,Effects crop) {
     if (!im) return;
     com_ptr<ID2D1Bitmap> bmp;
     auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE));
@@ -128,7 +128,8 @@ void Canvas::image(const Image& im,Box r,float radius,bool cover) {
         check_hresult(factory->CreateRoundedRectangleGeometry({r.rect(),radius,radius},frame.put()));
         dc->PushLayer(D2D1::LayerParameters(r.rect(),frame.get()),nullptr);
     } else clip(r);
-    dc->DrawBitmap(bmp.get(),dst.rect(),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    D2D1_RECT_F source{im.w*crop.originX,im.h*crop.originY,im.w*(crop.originX+crop.span),im.h*(crop.originY+crop.span)};
+    dc->DrawBitmap(bmp.get(),dst.rect(),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,source);
     if (radius>0) dc->PopLayer(); else unclip();
 }
 

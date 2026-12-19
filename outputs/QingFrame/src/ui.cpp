@@ -3,11 +3,11 @@
 #include <shlobj.h>
 namespace qf {
 namespace {
-UINT useDpi(UINT dpi,HMONITOR monitor,bool normal) {
+UINT useDpi(UINT dpi,HMONITOR monitor,bool normal,Box size={0,0,W,H}) {
     if (!normal || !monitor) return dpi;
     MONITORINFO mi{};mi.cbSize=sizeof mi;
     if (!GetMonitorInfoW(monitor,&mi)) return dpi;
-    return std::min({dpi,UINT((width(mi.rcWork)-8)*96/W),UINT((height(mi.rcWork)-8)*96/H)});
+    return std::min({dpi,UINT((width(mi.rcWork)-8)*96/size.w),UINT((height(mi.rcWork)-8)*96/size.h)});
 }
 }
 App::App(HINSTANCE module) :instance(module),opt(loadOptions()) {
@@ -15,6 +15,7 @@ App::App(HINSTANCE module) :instance(module),opt(loadOptions()) {
     if (!ds.empty()) target=ds[0];
 }
 App::~App() {
+    stopPreview=true;
     control.finish=true;
     if(job) job->cancel=true;
     if (worker.joinable()) worker.join();
@@ -38,9 +39,9 @@ void App::layout(bool floating) {
     MONITORINFO mi{};mi.cbSize=sizeof mi;
     GetMonitorInfoW(mon,&mi);
     auto r=mi.rcWork;
-    if(!floating) frame={0,0,W,H};
+    if(!floating) frame=page==Page::Studio?studioSize:Box{0,0,W,H};
     else frame=page==Page::Countdown?Box{0,0,252,77}:Box{0,0,372,54};
-    dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating));scale=dpi/96;
+    dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating,frame));scale=dpi/96;
     int w=int(std::lround(frame.w*scale)),h=int(std::lround(frame.h*scale));
     LONG x=placement.left,y=placement.top;
     if(floating) {
@@ -51,6 +52,20 @@ void App::layout(bool floating) {
     if (IsIconic(hwnd)) ShowWindow(hwnd,SW_RESTORE);
     SetWindowPos(hwnd,floating?HWND_TOPMOST:HWND_NOTOPMOST,x,y,w,h,SWP_SHOWWINDOW|SWP_NOACTIVATE|SWP_FRAMECHANGED);
     UpdateWindow(hwnd);
+}
+void App::expandStudio(bool large) {
+    if(!hwnd || !IsWindow(hwnd))return;
+    if(large) {
+        GetWindowRect(hwnd,&desk.previous);
+        placement=desk.previous;
+        auto mon=MonitorFromRect(&placement,MONITOR_DEFAULTTONEAREST);
+        float factor=useDpi(GetDpiForWindow(hwnd),mon,true,studioSize)/96.f;
+        LONG dx=LONG((studioSize.w*factor-width(placement))*.5f);
+        LONG dy=LONG((studioSize.h*factor-height(placement))*.5f);
+        OffsetRect(&placement,-dx,-dy);
+    } else placement=desk.previous;
+    if(IsWindowVisible(hwnd))layout(false);
+    else frame=large?studioSize:Box{0,0,W,H};
 }
 void App::createWindow() {
     WNDCLASSEXW wc{};
@@ -126,7 +141,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_DPICHANGED: {
         auto r=*reinterpret_cast<RECT*>(lp);
         auto mon=MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST);
-        dpi=float(useDpi(HIWORD(wp),mon,!active));scale=dpi/96;
+        dpi=float(useDpi(HIWORD(wp),mon,!active,frame));scale=dpi/96;
         SetWindowPos(hwnd,nullptr,r.left,r.top,int(std::lround(frame.w*scale)),int(std::lround(frame.h*scale)),SWP_NOZORDER|SWP_NOACTIVATE);
         redraw();return 0;
     }
@@ -154,12 +169,12 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_LBUTTONUP:release(p);return 0;
     case WM_RBUTTONDOWN:if(!pop.items.empty()) hideMenu();else if(page==Page::Recording)trayMenu();return 0;
     case WM_MOUSEWHEEL:wheel(GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);return 0;
-    case WM_CAPTURECHANGED:pressed=-1;dragStart=dragEnd=false;return 0;
+    case WM_CAPTURECHANGED:pressed=-1;dragStart=dragEnd=false;desk.drag=Drag::None;return 0;
     case WM_ACTIVATE:
         if(LOWORD(wp)==WA_INACTIVE) {bubble=false;if(!pop.items.empty())hideMenu();}
         break;
     case WM_KEYDOWN:
-        if(!(lp&(1LL<<30)) || wp==VK_TAB || wp==VK_UP || wp==VK_DOWN) onKey(int(wp));
+        if(!(lp&(1LL<<30)) || wp==VK_TAB || wp==VK_UP || wp==VK_DOWN || wp==VK_LEFT || wp==VK_RIGHT) onKey(int(wp));
         return 0;
     case WM_HOTKEY:hotkey(int(wp)-100);return 0;
     case WM_TIMER:
@@ -175,15 +190,26 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         auto h=reinterpret_cast<HDROP>(wp);
         wchar_t path[32768]{};
         DragQueryFileW(h,0,path,UINT(std::size(path)));DragFinish(h);
-        if (active || page==Page::Exporting || chooseActive) return 0;
-        if (!_wcsicmp(fs::path(path).extension().c_str(),L".mp4")) file(path);
-        else tell(L"请拖入 MP4 文件");
+        if (active || page==Page::Exporting || chooseActive || blocked) return 0;
+        auto extension=fs::path(path).extension();
+        if(_wcsicmp(extension.c_str(),L".mp4") && _wcsicmp(extension.c_str(),L".qfz")) {
+            tell(L"请拖入 MP4 视频或 .mp4.qfz 工程");return 0;
+        }
+        if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
+           (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
+        file(path);
         return 0;
     }
     case wmFinished:onFinish();return 0;
     case wmFrame:{
         {std::lock_guard lock(previewGuard);
-            if(token==gotToken && decoded && page==Page::Trim) preview=std::move(decoded);
+            if(token==gotToken && (page==Page::Trim || page==Page::Studio || page==Page::Gif)) {
+                if(decoded) {preview=std::move(decoded);if(desk.playing)previewTime=decodedTime;}
+                if(!previewIssue.empty()) {tell(previewIssue);previewIssue.clear();}
+                if(desk.playing && !decoding)desk.playing=false;
+                if(desk.playing && previewTime>=desk.start+desk.range)
+                    desk.start=std::clamp<Tick>(previewTime,0,clip.duration-desk.range);
+            }
         }
         tryPreview();redraw();return 0;
     }
@@ -215,7 +241,9 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if((wp&0xfff0)==SC_MINIMIZE && page==Page::Recording) {hideBar();return 0;}
         break;
     case WM_CLOSE:
-        if(chooseActive) return 0;
+        if(chooseActive || blocked) return 0;
+        if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
+           (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
         if(active) {stop();return 0;}
         if(page==Page::Exporting && job) {
             if (MessageBoxW(hwnd,L"要取消导出并退出轻帧吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
@@ -227,6 +255,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         }
         DestroyWindow(hwnd);return 0;
     case WM_DESTROY:
+        stopPreview=true;
         control.finish=true;
         if (job) job->cancel=true;
         WTSUnRegisterSessionNotification(hwnd);
@@ -275,7 +304,11 @@ void App::snapshots(const fs::path& dir) {
     press({301,90});release({301,90});render(L"choices");hideMenu();
     enter(Page::More);render(L"more");
     enter(Page::Keys);render(L"keys");
-    enter(Page::Effects);render(L"effects");
+    opt.studio=true;enter(Page::Effects);render(L"effects");
+    enter(Page::Engine);render(L"engine");
+    detected={{},false,L"未找到安装目录"};lookedUp=true;
+    render(L"missing");
+    opt.studio=false;
     enter(Page::Webcam);render(L"webcam");
     enter(Page::Sound);render(L"audio");
     opt.folder=dir.parent_path()/L"test-clips";
@@ -299,13 +332,36 @@ void App::snapshots(const fs::path& dir) {
         }
         clip=sample;
         enter(Page::Trim);begin=350*ms;end=2200*ms;render(L"trim");
+        gifBack=Page::Trim;enter(Page::Gif);render(L"gif");
         enter(Page::Convert);render(L"convert");
+        desk={};desk.range=clip.duration;desk.source=clip.file;
+        desk.data.cues={{0,.2f,.5f,0},{500*ms,.25f,.4f,1},{1600*ms,.62f,.3f,0}};
+        generateShots(desk.data,clip.duration,175);canRegenerate=true;
+        desk.data.edits.covers.push_back({1450*ms,2410*ms,.07f,.4f,.38f,.8f});
+        desk.data.edits.halo=true;
+        enter(Page::Studio);desk.selected=0;previewTime=900*ms;
+        render(L"studio",1.25f);render(L"studio100",1);render(L"studio200",2);
+        desk.mark=true;render(L"mark",1);desk.mark=false;
+        desk.selected=0;desk.area=true;previewTime=1620*ms;
+        render(L"cover",1);
         enter(Page::Exporting);
         job=std::make_unique<Export>();
         job->progress=43;job->inserted=38;job->rendered=clip.duration*43/100;
-        exportSmooth=true;startExport=clockNow()-4*sec;
+        exportSmooth=true;output60=true;job->activeEngine=1;job->turns=18;startExport=clockNow()-4*sec;
         render(L"progress");
         pauseExport();render(L"paused");
+    }
+    auto demo=dir.parent_path()/L"test-clips"/L"example"/L"source.mp4";
+    if(fs::exists(demo) && fs::exists(focusPath(demo))) {
+        enter(Page::Home);file(demo);
+        desk={};desk.range=clip.duration;desk.source=clip.file;
+        loadProject(clip,desk.data);
+        opt.folder=L"C:\\Videos\\轻帧录屏";
+        previewTime=1250*ms;
+        preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
+        desk.selected=0;canRegenerate=true;enter(Page::Studio);cursor={-100,-100};
+        render(L"showcase",1.5f);
+        enter(Page::Result);render(L"demoResult");
     }
     enter(Page::Countdown);counter=3;frame={0,0,252,77};render(L"countdown");
     enter(Page::Recording);

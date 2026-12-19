@@ -98,11 +98,14 @@ struct Options {
     wstring outputId, micId, cameraId;
     int corner{3}, cameraSize{1};
     bool mirror{true};
-    bool cursor{true}, ripple{true}, follow{false};
+    bool cursor{true}, ripple{true}, follow{false}, studio{false};
     int zoomPercent{150};
     int frameStyle{0};
     int systemLevel{85}, micLevel{100};
     bool toolbar{true}, shortcuts{true}, stopOnLock{true}, gpu{true}, autoSmooth{false};
+    int engine{},flowScale{100};
+    bool turnGuard{true};
+    wstring lsFolder;
     std::array<UINT, 4> keys{'R', 'P', 'Z', 'S'};
 };
 struct Image {
@@ -119,9 +122,20 @@ struct Clip {
     bool hardware{}, hasAudio{}, png{};
     wstring encoder;
     wstring warning;
+    int interpolation{}; // 1 built-in, 2 installed LSFG, 3 built-in fallback
+    int turnPairs{}, localFrames{};
+    bool edited{},hasProject{},gif{};
+    bool still() const { return png||gif; }
     double fps{};
 };
+struct Pointer {
+    float x{.5f}, y{.5f};
+    bool inside{}, clicked{};
+};
 struct State {
+#ifdef QF_TEST
+    std::function<Pointer(Tick)> pointerFixture;
+#endif
     std::atomic<bool> finish{}, pause{}, manual{}, ready{}, saving{}, hiddenTarget{};
     std::atomic<Tick> elapsed{};
     std::atomic<float> level{};
@@ -135,10 +149,6 @@ struct State {
         micMuted = false; systemMuted = false;
         result = {}; error.clear();
     }
-};
-struct Pointer {
-    float x{.5f}, y{.5f};
-    bool inside{}, clicked{};
 };
 struct Effects {
     float originX{}, originY{}, span{1};
@@ -174,8 +184,35 @@ vector<fs::path> recent(const fs::path&);
 wstring fileSizeText(const fs::path&);
 void reveal(const fs::path&, bool select);
 bool copyFile(HWND, const fs::path&, bool asPath = false);
-fs::path pickFolder(HWND, const fs::path&);
+fs::path pickFolder(HWND, const fs::path&, const wchar_t* title=L"选择视频和截图的保存文件夹");
 fs::path pickVideo(HWND);
+// A studio recording stores only normalized positions in the captured area.
+struct Cue {
+    Tick time{};
+    float x{},y{};
+    unsigned action{}; // 0 movement, 1 click, 2 shortcut, 3 left the captured area
+};
+struct Shot {
+    Tick begin{},end{};
+    float x{.5f},y{.5f};
+    int percent{175};
+    bool follow{};
+};
+struct Cover {
+    Tick begin{},end{};
+    float left{},top{},right{},bottom{};
+};
+struct Edits {
+    vector<Shot> shots;
+    vector<Cover> covers;
+    bool halo{};
+    int easing{360};
+};
+struct Project {
+    vector<Cue> cues;
+    Edits edits;
+};
+struct GifOptions {int fps{15},maxSide{720};bool loop{true};};
 struct Export {
     Tick begin{}, end{};
     bool mute{};
@@ -184,10 +221,17 @@ struct Export {
     std::atomic<Tick> rendered{};
     std::atomic<int> inserted{};
     std::atomic<int> cuts{};
+    std::atomic<int> activeEngine{},turns{},localFrames{};
+    std::unique_ptr<Project> project;
+    bool interpolate{true};
+    std::optional<GifOptions> gif;
+    wstring fallback;
     Clip result;
     wstring error;
 };
-void trimVideo(const Clip& original, Export& job);
+void trimVideo(const Clip& original, Export& job, const fs::path& destination={});
 void smoothVideo(const Clip&, const Options&, Export&);
+void playPreview(const fs::path&,Tick start,std::atomic<bool>& stop,std::function<void(Image&&,Tick)> display);
+void renderStill(const Clip&,const Project&,Tick,const fs::path& out);
 } // namespace qf
 

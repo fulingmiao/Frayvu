@@ -1,4 +1,4 @@
-#include "base.hpp"
+#include "focus.hpp"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
@@ -12,8 +12,9 @@ using namespace winrt::Windows;
 namespace edit = winrt::Windows::Media::Editing;
 namespace props = winrt::Windows::Media::MediaProperties;
 namespace {
-void render(const Clip& in, Export& job) {
-    const fs::path folder=in.file.parent_path();
+void render(const Clip& in, Export& job,const fs::path& destination) {
+    const fs::path folder=destination.empty()?in.file.parent_path():destination;
+    fs::create_directories(folder);
     ensureSpace(folder,64ull*1024*1024);
     auto file=Storage::StorageFile::GetFileFromPathAsync(in.file.native()).get();
     auto clip=edit::MediaClip::CreateFromFileAsync(file).get();
@@ -63,14 +64,15 @@ void render(const Clip& in, Export& job) {
     job.result.file=out; job.result.duration=end-begin;
     job.result.size={int(profile.Video().Width()),int(profile.Video().Height())};
     job.result.hasAudio=bool(profile.Audio());
+    trimProject(in,begin,job.result);
     job.progress=100;
 }
 }
-void trimVideo(const Clip& original, Export& job) {
+void trimVideo(const Clip& original, Export& job,const fs::path& destination) {
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         Finally release([]{winrt::uninit_apartment();});
-        render(original,job);
+        render(original,job,destination);
     } catch (...) { if (!job.cancel) job.error=describe(); }
 }
 } // namespace qf

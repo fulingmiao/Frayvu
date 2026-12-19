@@ -1,0 +1,212 @@
+// Uses only video created by encodeTone() and injected normalized clicks.
+void testStudio(HINSTANCE instance) {
+    Project p;
+    sampleCursor(p,{},0,false);
+    expect(p.cues.empty(),L"outside clicks not recorded");
+    for(int i=0;i<60;i++){
+        Pointer pos{.18f+i*.009f,.36f,true,i==10||i==14};
+        sampleCursor(p,pos,i*50*ms,i==38);
+    }
+    sampleCursor(p,{.5f,.5f,true,true},5100*ms,false);
+    generateShots(p,8*sec,200);
+    expect(p.edits.shots.size()==2,L"group nearby clicks and manual triggers");
+    expect(p.edits.shots[0].begin==180*ms && p.edits.shots[0].end==4400*ms,L"lead and hold");
+    expect(viewAt(p,0).view.span==1.f && viewAt(p,370*ms).view.span<1.f,L"ease in before click");
+    expect(viewAt(p,1200*ms).view.span==.5f,L"2x zoom");
+    expect(viewAt(p,2400*ms).view.originX>viewAt(p,1100*ms).view.originX,L"follow motion");
+    expect(viewAt(p,4500*ms).view.span==1.f,L"unzoom after hold");
+    for(int i=0;i<=800;++i){
+        auto f=viewAt(p,10*ms*i).view;
+        expect(f.originX>=0 && f.originY>=0 && f.span>=.49f && f.originX+f.span<1.0001f && f.originY+f.span<1.0001f,
+            L"all focus bounds");
+    }
+    Options o;o.studio=true;o.follow=true;o.ripple=false;o.engine=1;o.flowScale=50;o.turnGuard=false;
+    o.lsFolder=(dir/L"未安装 LS").wstring();o.folder=dir/L"studio";
+    fs::create_directories(o.folder);
+    Director d;
+    expect(d.evaluate(o,{.8f,.6f,true,true},sec,true).span==1.f,L"no baked zoom in studio mode");
+    saveOptions(o);
+    auto saved=loadOptions();
+    expect(saved.studio&&!saved.follow && !saved.turnGuard && saved.engine==1 && saved.flowScale==50 && saved.lsFolder==o.lsFolder,
+        L"studio and engine preferences");
+    Clip raw;
+    auto path=newName(o.folder,false);
+    fs::copy_file(dir/L"tone-device.mp4",path);
+    auto rgb=readVideo(path,0,400,&raw);
+    expect(raw.hasAudio && abs(raw.fps-30)<.1 && rgb,L"input metadata");
+    auto length=fs::file_size(raw.file);
+    p.cues.pop_back();
+    generateShots(p,raw.duration,200);
+    p.edits.covers.push_back({300*ms,1600*ms,.1f,.1f,.64f,.70f});
+    p.edits.halo=true;
+    saveProject(raw,p);
+    Project reload;
+    expect(loadProject(raw,reload) && reload.edits.shots.size()==1 && reload.edits.covers.size()==1 &&
+        reload.edits.halo && reload.cues.size()==p.cues.size(),L"sidecar round trip");
+    bool rejected=false;
+    try {saveProject(raw,p);} catch(...){rejected=true;}
+    expect(rejected,L"no silent file overwrite");
+    auto other=raw;other.file=newName(o.folder,false);
+    {std::ofstream stream(other.file,std::ios::binary);stream<<"bad input";}
+    fs::copy_file(focusPath(raw.file),focusPath(other.file));
+    rejected=false;
+    try {loadProject(other,reload);}catch(...){rejected=true;}
+    expect(rejected,L"reject sidecar for another source");
+    fs::remove(focusPath(other.file));fs::remove(other.file);
+    // Renaming both files keeps the project usable on an unrelated path.
+    auto moved=o.folder/L"带空格的副本"/L"演示 素材.mp4";
+    fs::create_directories(moved.parent_path());
+    if(fs::exists(moved)||fs::exists(focusPath(moved)))moved=newName(moved.parent_path(),false);
+    fs::copy_file(focusPath(raw.file),focusPath(moved));
+    auto bad=o.folder/L"invalid-provider";
+    fs::create_directories(bad);
+    for(auto file:{L"Lossless.dll",L"LosslessScaling.exe"}) {
+        if(!fs::exists(bad/file)){std::ofstream dummy(bad/file);dummy<<"test-data-only";}
+    }
+    auto wrong=findLocalEngine(bad.wstring());
+    expect(!wrong.compatible,L"invalid data never accepted as installed shaders");
+    o.follow=false;
+    auto pass=[&](bool flow){
+        Export job;job.project=std::make_unique<Project>(reload);job.interpolate=flow;
+        std::thread task([&]{smoothVideo(raw,o,job);});task.join();
+        if(!job.error.empty())fail(job.error);
+        auto& result=job.result;
+        note(result);
+        expect(result.edited && result.hasAudio && abs(result.duration-raw.duration)<80*ms,L"preserve sound and duration");
+        expect(result.frames==(flow?180:90),L"studio frame count");
+        if(flow)expect(job.activeEngine==3 && !result.warning.empty() && !job.fallback.empty(),L"missing engine auto fallback");
+        else expect(job.activeEngine==0 && !job.inserted,L"editor without motion engine");
+        auto im=readVideo(result.file,sec,900);
+        auto* c=im.bgra.data()+(size_t(im.h/2)*im.w+im.w/3)*4;
+        expect(c[0]<32 && c[1]<27 && c[2]<20,L"opaque region after timeline projection");
+        expect(fs::file_size(raw.file)==length && result.file!=raw.file,L"preserve unzoomed source");
+        logLine(L"  zoom and mask, engine "+to_wstring(job.activeEngine.load())+L", frames "+to_wstring(result.frames));
+    };
+    pass(false);pass(true);
+    Export section;section.begin=400*ms;section.end=1900*ms;
+    const auto destination=o.folder/L"剪辑输出";
+    std::thread cut([&]{trimVideo(raw,section,destination);});cut.join();
+    expect(section.result.file.parent_path()==destination,L"trim respects selected output folder");
+    if(!section.error.empty())fail(section.error);
+    Project cutData;
+    expect(section.result.hasProject && loadProject(section.result,cutData),L"preserve project on trim");
+    expect(cutData.edits.covers.size()==1 && cutData.edits.covers[0].begin==0 &&
+        abs(cutData.edits.covers[0].end-1200*ms)<ms && cutData.edits.shots[0].begin==0,L"trimmed mask and shot times");
+    logLine(L"Project trimmed with the source");
+    App app(instance);app.createWindow();
+    app.opt=o;app.opt.engine=0;app.opt.turnGuard=true;app.opt.autoSmooth=false;
+    app.opt.shortcuts=false;
+    auto pump=[&](auto ok,int timeout=20000){
+        Tick until=clockNow()+timeout*ms;
+        while(clockNow()<until){
+            MSG msg{};
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                TranslateMessage(&msg);DispatchMessageW(&msg);
+            }
+            if(app.page==Page::Error)fail(app.failure);
+            if(ok())return;
+            MsgWaitForMultipleObjects(0,nullptr,FALSE,5,QS_ALLINPUT);
+        }
+        fail(L"Studio operation timed out");
+    };
+    // Draw to a memory DC even when the test window is hidden.
+    auto draw=[&]{
+        HDC dc=CreateCompatibleDC(nullptr);
+        BITMAPINFO info{};auto& h=info.bmiHeader;
+        h.biSize=sizeof h;h.biWidth=LONG(app.frame.w);h.biHeight=-LONG(app.frame.h);
+        h.biPlanes=1;h.biBitCount=32;
+        void* ptr{};
+        auto bmp=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&ptr,nullptr,0);
+        auto old=SelectObject(dc,bmp);
+        app.paint(dc,int(app.frame.w),int(app.frame.h),96);
+        SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
+    };
+    auto click=[&](float x,float y){
+        draw();app.press({x,y});app.release({x,y});
+        if(app.page==Page::Error)fail(app.failure);
+    };
+    bool missing=false;
+    try {app.file(focusPath(moved));} catch(const Error& e) {missing=e.reason.find(moved.filename().wstring())!=wstring::npos;}
+    expect(missing,L"missing project video reports the required name");
+    fs::copy_file(raw.file,moved);
+    app.file(focusPath(moved));
+    expect(app.page==Page::Studio && app.clip.file==moved && app.desk.backed &&
+        app.desk.data.edits.covers.size()==1,L"open renamed companion and MP4 in another folder");
+    app.back();app.back();
+    app.file(raw.file);
+    expect(app.clip.hasProject,L"recognize companion when reopening an MP4");
+    app.smooth();
+    expect(app.page==Page::Studio && app.desk.data.edits.covers.size()==1,L"smooth keeps masks");
+    app.back();
+    click(116,466);
+    expect(app.page==Page::Studio && app.frame.w==studioSize.w && app.desk.selected==0,L"editor from result");
+    pump([&]{return !app.decoding;});
+    click(240,168);
+    expect(!app.desk.data.edits.shots.front().follow && app.desk.dirty,L"pick preview focus");
+    click(508,30);expect(app.desk.data.edits.shots.front().follow,L"undo");
+    click(580,30);expect(!app.desk.data.edits.shots.front().follow,L"redo");
+    click(820,95);expect(app.desk.data.edits.shots.front().follow,L"regenerate from clicks");
+    click(544,408);
+    draw();app.press({58,120});app.move({182,195});app.release({182,195});
+    expect(app.desk.data.edits.covers.size()==2 && app.desk.area,L"drag new cover");
+    click(856,166);expect(app.desk.data.edits.covers.size()==1,L"delete cover");
+    click(370,491);
+    draw();app.press({149,487});app.move({191,487});app.release({191,487});
+    expect(app.desk.data.edits.shots.front().begin>260*ms,L"drag trim edge");
+    click(812,578);expect(app.page==Page::Engine,L"optional engine controls");
+    click(380,308);expect(!app.opt.turnGuard,L"turn guard toggle");
+    click(154,470);expect(app.page==Page::Studio,L"engine back to timeline");
+    click(657,33);expect(!app.desk.dirty,L"save project");
+    app.seek(0);app.play();
+    pump([&]{return app.previewTime>120*ms;});
+    app.stopPlay();
+    click(749,31);
+    expect(fs::file_size(raw.file)==length,L"export still preserves video");
+    click(581,612);
+    pump([&]{return app.page==Page::Result;},90000);
+    expect(app.clip.edited && abs(app.clip.fps-30)<.1 && app.clip.hasAudio && app.clip.original==raw.file,L"edit UI export");
+    note(app.clip);
+    app.back();
+    app.file(raw.file);app.setupStudio(true);
+    expect(app.page==Page::Studio && app.desk.data.edits.shots.front().begin>260*ms,L"reload saved timeline");
+    app.back();app.back();app.file(raw.file);app.opt.autoSmooth=true;app.setupStudio(true);
+    expect(app.page==Page::Exporting && app.job->project && app.job->interpolate,L"one-pass automatic edit");
+    pump([&]{return app.page==Page::Result;},90000);
+    expect(app.clip.edited && abs(app.clip.fps-60)<.1 && app.clip.interpolation==1 && app.clip.hasAudio,L"studio and auto interpolation");
+    note(app.clip);
+    app.back();app.file(raw.file);app.setupStudio();
+    click(440,31);expect(app.page==Page::Gif,L"studio GIF page");
+    app.begin=500*ms;app.end=1500*ms;app.gifSettings.maxSide=480;
+    click(194,474);
+    pump([&]{return app.page==Page::Result;},90000);
+    auto gif=app.clip;note(gif);
+    expect(gif.gif && gif.size.w==480 && gif.size.h==270 && gif.frames==15 && !gif.hasAudio,L"GIF from studio");
+    app.file(raw.file);app.edit();app.begin=0;app.end=sec;
+    click(335,470);expect(app.page==Page::Gif,L"trim GIF page");
+    click(398,390);
+    expect(!app.gifSettings.loop,L"GIF one shot");
+    app.gifSettings.maxSide=720;app.gifSettings.fps=10;
+    click(199,466);
+    expect(app.job && app.job->project && !app.job->project->edits.covers.empty(),L"trim GIF includes saved masks");
+    pump([&]{return app.page==Page::Result;},90000);
+    note(app.clip);
+    expect(app.clip.gif && app.clip.frames==10 && app.clip.size.w==720,L"GIF from trim");
+    app.back();app.file(dir/L"tone-device.mp4");app.setupStudio();
+    expect(app.desk.data.edits.shots.empty(),L"an imported clip starts without invented click data");
+    click(202,190);
+    expect(app.desk.data.edits.shots.size()==1 && app.desk.data.edits.shots.front().x<.45f,L"direct manual focus");
+    app.undoEdit();
+    expect(app.desk.data.edits.shots.empty(),L"one undo removes focus and the new shot");
+    app.undoEdit(true);
+    expect(app.desk.data.edits.shots.size()==1,L"redo restores focus and shot");
+    app.desk.dirty=false;
+    app.back();app.back();
+    app.file(dir/L"tone-device.mp4");app.edit();app.begin=0;app.end=sec;
+    click(335,470);
+    click(199,466);
+    expect(app.job && !app.job->project,L"plain GIF needs no editor");
+    pump([&]{return app.page==Page::Result;},90000);
+    expect(app.clip.gif && app.clip.frames==10 && app.clip.size.w==720,L"plain GIF output");
+    logLine(L"Cursor generation, timeline, preview, PNG, GIF, fallback and both exports passed");
+    DestroyWindow(app.hwnd);
+}

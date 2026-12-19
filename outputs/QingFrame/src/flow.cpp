@@ -1,5 +1,11 @@
 #include "media.hpp"
 #include "objects.hpp"
+#include "ls_local.hpp"
+#include "view_motion.hpp"
+#include "stationary.h"
+#include "expandUI.h"
+#include "reproject.h"
+#include "residual.h"
 #include "quad.h"
 #include "original.h"
 #include "estimate.h"
@@ -39,6 +45,15 @@ struct Sketch {
         return (variation>count*.68 && total>count*98 && changed>count*.26) ||
                (changed>count*.83 && total>count*315);
     }
+    bool widespread(const Sketch& prev) const {
+        int active=0;
+        for (int i=0;i<count;i++){
+            int sum=0;
+            for(int j=0;j<3;j++)sum+=abs(int(rgb[i][j])-prev.rgb[i][j]);
+            if(sum>48)active++;
+        }
+        return active>count/9;
+    }
 };
 struct Surface {
     Tex tex;
@@ -50,6 +65,21 @@ struct Parameters {
     float width,height,mip,phase,columns,rows,prior,step;
     motion::Hints hints{};
 };
+using motion::camera::V;
+using motion::camera::Matrix;
+struct Rays {
+    float rows[12]{};
+    Rays()=default;
+    Rays(const Matrix& a,float f,float dst) :rows{a.x.x,a.x.y,a.x.z,f, a.y.x,a.y.y,a.y.z,dst, a.z.x,a.z.y,a.z.z,0}{}
+};
+struct TurnData {
+    Rays toA,toB,ab,ba;
+    float width{},height{},phase{},history{};
+    float columns{},rows{},refine{},size{};
+    Rays older,newer;
+    float hasOlder{},hasNewer{},unused[2]{};
+};
+static_assert(sizeof(TurnData)==336);
 }
 struct Flow::Impl {
     ID3D11Device* device{};
@@ -59,11 +89,24 @@ struct Flow::Impl {
     com_ptr<ID3D11SamplerState> filter;
     com_ptr<ID3D11Buffer> uniform;
     Program direct,solve,blend;
+    Program lockUI,expand,rotate,parallax;
+    Surface seeds;
+    com_ptr<ID3D11Buffer> turnData;
+    Surface masks[2];
+    std::array<Surface,3> nearField;
+    bool turnGuard{true},steadyMask=false;
+    motion::camera::Tracker camera;
+    motion::camera::Estimate estimate,lastPose,futurePose;
+    bool futureKnown{},futureTiming{},pastTiming{true};
     Surface a,b;
+    Surface older,newer;
+    bool canExtend{true},haveOlder{},haveNewer{};
     vector<Surface> levels;
     Sketch current,previous;
     Image lastImage;
     motion::Tracker tracker;
+    std::unique_ptr<LocalFlow> external;
+    Export* report{};
     motion::Hints hints{};
     int count=0;
     bool scene{},prepared{},identical{};
@@ -81,6 +124,51 @@ struct Flow::Impl {
         if (!rgb) check_hresult(device->CreateRenderTargetView(surface.tex.get(),nullptr,surface.write.put()));
         surface.size=s;
     }
+    // Keep only two extra single-level views. At 4K they use a lower mip
+    // so their combined cost stays below 18 MiB. A memory-constrained GPU
+    // can still finish using the normal pair.
+    int historyMip() const {return int64_t(res.w)*res.h>2304000 ? 1 : 0;}
+    bool historyView(Surface& surface) {
+        if(surface.tex)return true;
+        if(!canExtend)return false;
+        int shift=historyMip();
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=res.w>>shift;desc.Height=res.h>>shift;
+        desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.ArraySize=desc.SampleDesc.Count=desc.MipLevels=1;
+        desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        if(FAILED(device->CreateTexture2D(&desc,nullptr,surface.tex.put())) ||
+           FAILED(device->CreateShaderResourceView(surface.tex.get(),nullptr,surface.read.put()))) {
+            surface={};canExtend=false;
+            return false;
+        }
+        surface.size={int(desc.Width),int(desc.Height)};
+        return true;
+    }
+    static bool usable(const motion::camera::Estimate& pose) {
+        return pose.valid && pose.improvement>.62f && pose.coverage>.71f;
+    }
+    void cacheNext(const Image& frame) {
+        if(!usable(futurePose)||!historyView(newer))return;
+        const BYTE* pixels=frame.bgra.data();
+        vector<BYTE> scaled;
+        if(historyMip()) {
+            try {scaled.resize(size_t(newer.size.w)*newer.size.h*4);}
+            catch(const std::bad_alloc&){canExtend=false;return;}
+            for(int y=0;y<newer.size.h;y++) {
+                auto* dst=scaled.data()+size_t(y)*newer.size.w*4;
+                auto* row=pixels+size_t(y)*frame.w*8;
+                for(int x=0;x<newer.size.w;++x) {
+                    auto* block=row+x*8;
+                    for(int j=0;j<4;j++)
+                        dst[4*x+j]=BYTE((int(block[j])+block[j+4]+block[frame.w*4+j]+block[frame.w*4+j+4]+2)>>2);
+                }
+            }
+            pixels=scaled.data();
+        }
+        dc->UpdateSubresource(newer.tex.get(),0,nullptr,pixels,newer.size.w*4,0);
+        haveNewer=true;
+    }
     void init(CaptureGraph& graph) {
         device=graph.device(); destination=graph.destination();
         device->GetImmediateContext(dc.put());
@@ -96,9 +184,13 @@ struct Flow::Impl {
             check_hresult(device->CreatePixelShader(bytes,sizeof(bytes),nullptr,shader.put()));
         };
         create(direct,qf_original); create(solve,qf_estimate); create(blend,qf_interpolate);
+        create(lockUI,qf_stationary);create(rotate,qf_reproject);
+        create(expand,qf_expandUI);create(parallax,qf_residual);
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth=sizeof(Parameters); desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         check_hresult(device->CreateBuffer(&desc,nullptr,uniform.put()));
+        desc.ByteWidth=sizeof(TurnData);
+        check_hresult(device->CreateBuffer(&desc,nullptr,turnData.put()));
         D3D11_SAMPLER_DESC sd{};
         sd.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -118,14 +210,143 @@ struct Flow::Impl {
         dc->PSSetShader(program.get(),nullptr,0);
         auto* buf=uniform.get(); auto* sam=filter.get();
         dc->PSSetConstantBuffers(0,1,&buf); dc->PSSetSamplers(0,1,&sam);
-        ID3D11ShaderResourceView* input[]={a.read.get(),src.read.get(),prior?prior->read.get():nullptr};
-        dc->PSSetShaderResources(0,3,input); dc->OMSetRenderTargets(1,&output,nullptr);
+        bool world=program.get()==rotate.get(),panel=program.get()==expand.get();
+        bool history=world || panel;
+        ID3D11ShaderResourceView* input[]={a.read.get(),src.read.get(),prior?prior->read.get():nullptr,
+                world?masks[0].read.get():panel && steadyMask?masks[1].read.get():nullptr,
+                world||panel?nearField.front().read.get():nullptr,world?seeds.read.get():nullptr,
+                history && haveOlder?older.read.get():nullptr,history && haveNewer?newer.read.get():nullptr};
+        dc->PSSetShaderResources(0,8,input); dc->OMSetRenderTargets(1,&output,nullptr);
         dc->Draw(3,0);
-        input[0]=input[1]=input[2]=nullptr;
-        dc->PSSetShaderResources(0,3,input); dc->OMSetRenderTargets(0,nullptr,nullptr);
+        input[0]=input[1]=input[2]=input[3]=input[4]=input[5]=input[6]=input[7]=nullptr;
+        dc->PSSetShaderResources(0,8,input); dc->OMSetRenderTargets(0,nullptr,nullptr);
+    }
+    bool reliableTurn() const {
+        if(!estimate.valid || scene || identical)return false;
+        // For short displacements ordinary block motion is a good alternative.
+        // Require broader agreement before assuming a rotation. Large viewpoint
+        // changes benefit even when some of the near scene has strong parallax.
+        const float speed=estimate.model.r.log().length()*estimate.model.focal+.34f*abs(estimate.model.zoom-1.f);
+        float confidence=.54f;
+        if(speed<.018f)confidence=.69f;
+        else if(speed>.060f)confidence=.43f;
+        return estimate.improvement>confidence && estimate.coverage>confidence+.09f;
+    }
+    void rotateView(float phase) {
+        auto m=estimate.model;
+        V total=m.r.log(),shift=total*phase;
+        auto interval=[&](auto& pose){
+            auto v=pose.model.r.log();
+            float correction=std::clamp(pose.model.focal/m.focal,.8f,1.2f);
+            v.x*=correction;v.y*=correction;
+            return v;
+        };
+        // With a look-ahead, the velocities on both sides of a flick
+        // distinguish a smooth reversal from a sudden stop. Back off on cuts,
+        // irregular intervals and abrupt changes in acceleration.
+        bool before=lastPose.valid && pastTiming,after=futurePose.valid && futureTiming;
+        V prev=before?total-interval(lastPose):V{};
+        V later=after?interval(futurePose)-total:V{};
+        if(before || after) {
+            V change=before&&after?(prev+later)*.5f:before?prev:later;
+            float discontinuity=before&&after?(prev-later).length():0.f;
+            float limit=before&&after?.067f:.025f;
+            if(change.length()<.105f && change.length()<.72f*total.length()+limit && discontinuity<.07f) {
+                float certainty=std::clamp((.07f-discontinuity)/.04f,0.f,1.f);
+                shift=shift-change*(certainty*.5f*phase*(1-phase));
+            }
+        }
+        Matrix inv=Matrix::turn(shift*(-1.f));
+        float f=m.focal,endF=f*m.zoom;
+        float z=std::log(m.zoom);
+        float drift=0;
+        if(before && after && abs(std::log(lastPose.model.zoom)-2*z+std::log(futurePose.model.zoom))<.07f)
+            drift=.5f*(std::log(futurePose.model.zoom)-std::log(lastPose.model.zoom));
+        float focal=f*std::exp(z*phase-.5f*drift*phase*(1-phase));
+        TurnData params{{inv,focal,f},{m.r*inv,focal,endF},{m.r,f,endF},{m.r.transpose(),endF,f},
+                        float(res.w),float(res.h),phase,steadyMask?1.f:0.f};
+        if(before && haveOlder) {
+            const auto& back=lastPose.model;
+            params.older=Rays(back.r.transpose(),back.focal*back.zoom,back.focal);
+            params.hasOlder=1;
+        }
+        if(after && haveNewer) {
+            const auto& next=futurePose.model;
+            params.newer=Rays(next.r,next.focal,next.focal*next.zoom);
+            params.hasNewer=1;
+        }
+        bool refine=estimate.improvement<.875f || estimate.coverage<.91f;
+        params.refine=refine?1.f:0.f;
+        auto* buf=turnData.get();
+        dc->UpdateSubresource(buf,0,nullptr,&params,0,0);
+        dc->PSSetConstantBuffers(1,1,&buf);
+        if (!prepared) {
+            for(auto& mask:masks)if(!mask.tex) {
+                D3D11_TEXTURE2D_DESC description{};
+                description.Width=res.w;description.Height=res.h;
+                description.ArraySize=description.MipLevels=description.SampleDesc.Count=1;
+                description.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+                description.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
+                check_hresult(device->CreateTexture2D(&description,nullptr,mask.tex.put()));
+                check_hresult(device->CreateShaderResourceView(mask.tex.get(),nullptr,mask.read.put()));
+                check_hresult(device->CreateRenderTargetView(mask.tex.get(),nullptr,mask.write.put()));
+                mask.size=res;
+            }
+            if(!seeds.tex){
+                make(seeds,res,true);
+                check_hresult(device->CreateRenderTargetView(seeds.tex.get(),nullptr,seeds.write.put()));
+            }
+            std::swap(masks[0],masks[1]);
+            draw(seeds.write.get(),res,lockUI,b,steadyMask?&masks[1]:nullptr,0,.5f);
+            dc->GenerateMips(seeds.read.get());
+            // This much smaller search stays near the display plane to find
+            // foreground animation that moves independently of the camera.
+            Surface* coarse=nullptr;
+            for(int i=int(nearField.size())-1;i>=0;--i) {
+                auto& dst=nearField[i];
+                if(!dst.tex)make(dst,levels[i].size,false);
+                draw(dst.write.get(),dst.size,solve,b,coarse,i,.5f);
+                coarse=&dst;
+            }
+            draw(masks[0].write.get(),res,expand,b,&seeds,0,.5f);
+            if(refine) {
+                if(abs(phase-.5f)>.001f) {
+                    auto mid=Matrix::turn(total*(-.5f));
+                    TurnData half=params;
+                    float halfF=std::sqrt(f*endF);
+                    half.toA=Rays(mid,halfF,f);half.toB=Rays(m.r*mid,halfF,endF);
+                    dc->UpdateSubresource(buf,0,nullptr,&half,0,0);
+                }
+                Surface* last=nullptr;
+                for(int i=std::min(2,int(levels.size())-1);i>=0;i--) {
+                    auto& dst=levels[i];
+                    draw(dst.write.get(),dst.size,parallax,b,last,i,.5f);
+                    last=&dst;
+                }
+                if(abs(phase-.5f)>.001f)dc->UpdateSubresource(buf,0,nullptr,&params,0,0);
+            }
+            prepared=steadyMask=true;
+            if(report)report->turns++;
+        }
+        draw(destination,res,rotate,b,refine?&levels[0]:nullptr,0,phase);
     }
 };
-Flow::Flow(CaptureGraph& graph) : impl(std::make_unique<Impl>()) {impl->init(graph);}
+Flow::Flow(CaptureGraph& graph,const Options* options,Export* report) : impl(std::make_unique<Impl>()) {
+    impl->init(graph);
+    impl->report=report;
+    if(options)impl->turnGuard=options->turnGuard;
+    if (report)report->activeEngine=1;
+    if(options && options->engine==1){
+        try {
+            auto info=findLocalEngine(options->lsFolder);
+            if(!info.compatible)fail(info.reason);
+            impl->external=std::make_unique<LocalFlow>(graph,info.file,options->flowScale);
+            if(report)report->activeEngine=2;
+        }catch(...) {
+            if(report){report->fallback=describe();report->activeEngine=3;}
+        }
+    }
+}
 Flow::~Flow()=default;
 void Flow::push(Image im) {
     auto& f=*impl;
@@ -136,22 +357,55 @@ void Flow::push(Image im) {
     f.identical=f.count>0 && im.bgra==f.lastImage.bgra;
     if (f.identical) {
         f.scene=f.prepared=false;
+        f.futureKnown=false;f.futurePose={};
         f.tracker.reset();
+        f.estimate={};f.camera.reset();f.steadyMask=false;
+        if(f.external)f.external->feed(f.b.read.get(),false);
         return;
     }
     std::swap(f.a,f.b);
     f.previous=f.current;
     f.current.read(im);
     f.scene=f.count>0 && f.current.transition(f.previous);
+    f.lastPose=f.estimate;
+    f.estimate={};
+    if(f.turnGuard && f.count>0 && f.res.w>=300 && f.res.h>=180 && f.current.widespread(f.previous)) {
+        f.estimate=f.futureKnown?f.futurePose:f.camera.find(f.lastImage,im);
+        if(f.estimate.model.focal>1.45f)f.estimate.valid=false;
+        if(f.estimate.valid && f.estimate.improvement>.54f)f.scene=false;
+    } else f.camera.reset();
+    f.futureKnown=f.futureTiming=false;f.futurePose={};f.pastTiming=true;
+    f.haveOlder=f.haveNewer=false;
+    if (!f.reliableTurn())f.steadyMask=false;
+    else if(f.count>1 && f.usable(f.lastPose) && f.historyView(f.older)) {
+        f.dc->CopySubresourceRegion(f.older.tex.get(),0,0,0,0,f.b.tex.get(),f.historyMip(),nullptr);
+        f.haveOlder=true;
+    }
     if (f.scene) f.tracker.reset();
     f.dc->UpdateSubresource(f.b.tex.get(),0,nullptr,im.bgra.data(),im.w*4,0);
     f.dc->GenerateMips(f.b.read.get());
-    f.hints=(f.count>0 && !f.scene)?f.tracker.find(f.lastImage,im):motion::Hints{};
+    if(f.external)f.external->feed(f.b.read.get(),f.count==0||f.scene);
+    else if(f.reliableTurn())f.tracker.reset();
+    else f.hints=(f.count>0 && !f.scene)?f.tracker.find(f.lastImage,im):motion::Hints{};
     f.lastImage=std::move(im);
     f.prepared=false;
     ++f.count;
 }
 bool Flow::cut() const {return impl->scene;}
+bool Flow::turning() const {return impl->reliableTurn();}
+void Flow::anticipate(const Image& image,Tick previous,Tick gap,Tick future) {
+    auto& f=*impl;
+    f.pastTiming=abs(previous-gap)<gap/8;
+    if(!turning() || f.futureKnown || abs(gap-future)>gap/8 || image.w!=f.res.w || image.h!=f.res.h ||
+       image.bgra.size()<size_t(image.w)*image.h*4)return;
+    Sketch next;next.read(image);
+    if(!next.widespread(f.current)||next.transition(f.current))return;
+    f.futurePose=f.camera.find(f.lastImage,image);
+    f.futureKnown=true;
+    if(f.futurePose.model.focal>1.45f)f.futurePose.valid=false;
+    f.futureTiming=true;
+    f.cacheNext(image);
+}
 bool Flow::render(float phase) {
     auto& f=*impl;
     if (f.count<1) fail(L"无法读取补帧所需的画面。");
@@ -159,6 +413,17 @@ bool Flow::render(float phase) {
     if (f.count==1 || phase<=.002f || phase>=.998f || f.scene || f.identical) {
         f.draw(f.destination,f.res,f.direct,f.identical || f.count==1 || phase>=.998f?f.b:f.a,nullptr,0,1);
         return false;
+    }
+    if (f.reliableTurn()) {
+        f.rotateView(phase);
+        return true;
+    }
+    if (f.external) {
+        Surface generated;
+        generated.read.copy_from(f.external->make(f.a.read.get(),f.b.read.get(),phase));
+        f.draw(f.destination,f.res,f.direct,generated,nullptr,0,1);
+        if(f.report) f.report->localFrames++;
+        return true;
     }
     if (!f.prepared) {
         Surface* prev=nullptr;
