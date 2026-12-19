@@ -67,7 +67,10 @@ float4 composite(Vertex v) : SV_TARGET {
 // The opaque covers deliberately have no translucent pixels at their edges.
 cbuffer Focus : register(b1) {
     float2 origin; float span; uint coverCount;
-    float2 cursorPos; float cursorRadius; float unused;
+    float2 cursorPos; float cursorRadius; float cursorShape;
+    float2 tipPos; float tipSize; float pulseAge;
+    float2 pulsePos; float2 cursorPad;
+    float4 tint;
     float4 covers[32];
 };
 float3 sharpen(float2 uv) {
@@ -80,6 +83,33 @@ float3 sharpen(float2 uv) {
         +source.SampleLevel(linearEdge,uv-float2(h.x,0),0).rgb;
     return s+clamp((s-.25*around)*.72*(1.-span),-.045,.045);
 }
+// Signed distance to a seven-edge cursor with its hotspot at the origin.
+float arrowDistance(float2 q) {
+    const float2 points[7]={float2(0.,0.),float2(.045,.875),float2(.275,.66),
+        float2(.46,1.),float2(.625,.905),float2(.44,.565),float2(.765,.555)};
+    bool within=false;
+    float nearest=4.;
+    [unroll]for(int i=0;i<7;++i) {
+        float2 a=points[i],b=points[i==6?0:i+1];
+        float2 d=b-a,rel=q-a;
+        float2 offset=rel-d*saturate(dot(d,rel)/dot(d,d));
+        nearest=min(nearest,dot(offset,offset));
+        if((q.y<a.y)!=(q.y<b.y) && q.x<a.x+rel.y*d.x/d.y)within=!within;
+    }
+    return sqrt(nearest)*(within?-1.:1.);
+}
+float3 cursorSymbol(float3 pixel,float2 q,float size) {
+    if(any(abs(q) > size*1.4+3.))return pixel;
+    bool dotShape=cursorShape>3.5;
+    float dist=dotShape?length(q)-.26*size:arrowDistance(q/size)*size;
+    float outline=max(1.,.061*size);
+    float3 dark=float3(.055,.14,.158);
+    float3 light=float3(.995,1.,1.);
+    float3 fill=cursorShape<1.5?dark:(cursorShape<2.5?light:tint.rgb);
+    float3 border=cursorShape<1.5?light:dark;
+    pixel=lerp(pixel,border,saturate(outline+.5-dist));
+    return lerp(pixel,fill,saturate(.5-dist));
+}
 float4 studioFrame(Vertex v):SV_TARGET {
     float2 p=origin+span*v.uv;
     [loop]for(uint i=0;i<coverCount;i++) {
@@ -90,9 +120,17 @@ float4 studioFrame(Vertex v):SV_TARGET {
     float3 c=sharpen(p);
     if(cursorRadius>0.) {
         float dist=length((p-cursorPos)*canvas.xy)/span;
-        c=lerp(c,float3(1.,.78,.11),.29*saturate(cursorRadius-dist));
-        c=lerp(c,float3(1.,.77,.14),.93*saturate(max(1.7,cursorRadius*.087)+.6-abs(cursorRadius-dist)));
+        c=lerp(c,tint.rgb,.29*saturate(cursorRadius-dist));
+        c=lerp(c,tint.rgb,.93*saturate(max(1.7,cursorRadius*.087)+.6-abs(cursorRadius-dist)));
     }
+    if(pulseAge>=0.) {
+        float side=min(canvas.x,canvas.y);
+        float dist=length((p-pulsePos)*canvas.xy)/span;
+        float radius=side*(.014+.058*pulseAge*(2.-pulseAge));
+        float ring=saturate(max(1.,side*.0024)+.5-abs(dist-radius));
+        c=lerp(c,tint.rgb,(1.-pulseAge)*ring);
+    }
+    if(tipSize>0.)c=cursorSymbol(c,(p-tipPos)*canvas.xy/span,tipSize);
     return float4(c,1.);
 }
 // BT.709 limited range, chroma centered over each 2x2 group of pixels.

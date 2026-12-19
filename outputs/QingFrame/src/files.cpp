@@ -125,7 +125,7 @@ Options loadOptions() {
     o.mirror=flag(L"mirror",true);
     o.corner=num(L"corner",3,0,3); o.cameraSize=num(L"cameraSize",1,0,2);
     o.cursor=flag(L"cursor",true); o.ripple=flag(L"ripple",true);
-    o.studio=flag(L"studio",false);
+    o.studio=flag(L"studio",false);o.editCursor=flag(L"editCursor",false);
     o.follow=!o.studio && flag(L"follow",false); o.zoomPercent=num(L"zoom",150,110,450);
     o.engine=choice(L"engine",0,{0,1});
     o.flowScale=choice(L"flowScale",100,{50,75,100});
@@ -155,7 +155,7 @@ void saveOptions(const Options& o) {
     n(L"limit",o.limitMinutes); n(L"system",o.loopback); n(L"mic",o.mic); n(L"camera",o.camera);
     n(L"corner",o.corner); n(L"cameraSize",o.cameraSize); n(L"mirror",o.mirror);
     n(L"cursor",o.cursor); n(L"ripple",o.ripple); n(L"follow",o.follow); n(L"zoom",o.zoomPercent);
-    n(L"studio",o.studio); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
+    n(L"studio",o.studio);n(L"editCursor",o.editCursor); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
     n(L"flowScale",o.flowScale); add(L"lsFolder",o.lsFolder);
     n(L"frame",o.frameStyle); n(L"sysGain",o.systemLevel); n(L"micGain",o.micLevel);
     n(L"toolbar",o.toolbar); n(L"shortcuts",o.shortcuts); n(L"lock",o.stopOnLock); n(L"gpu",o.gpu); n(L"autoSmooth",o.autoSmooth);

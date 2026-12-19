@@ -121,6 +121,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     app.enter(Page::Home);
     app.opt.folder=dir/L"capture-project";
     app.opt.autoSmooth=false;app.opt.studio=true;app.opt.zoomPercent=175;app.opt.frameStyle=2;
+    app.opt.editCursor=true;app.opt.cursor=true;app.opt.ripple=true;
     app.opt.toolbar=true;
     int emitted=0;
     app.control.pointerFixture=[&emitted](Tick t){
@@ -133,6 +134,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     wait(760);app.hotkey(1);wait(250);app.hotkey(1);wait(820);app.stop();
     pump([&]{return app.page==Page::Studio;},30000);
     expect(app.clip.hasProject && app.desk.data.edits.shots.size()==1 && emitted==2,L"real studio capture and project");
+    expect(app.desk.data.edits.cursor.separate && app.desk.data.edits.cursor.pulse,L"recorded independent cursor");
     auto& s=app.desk.data.edits.shots.front();
     expect(s.percent==175 && abs(s.x-.23f)<.002 && abs(s.y-.392f)<.002,L"padded frame focus");
     note(app.clip);

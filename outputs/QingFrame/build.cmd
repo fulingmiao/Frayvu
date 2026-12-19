@@ -16,7 +16,7 @@ set "libs=user32.lib gdi32.lib shell32.lib shlwapi.lib advapi32.lib comctl32.lib
 for %%S in (composite studioFrame planeY planeUV packed) do (
  fxc /nologo /O3 /Ges /T ps_5_0 /E %%S /Fh "%obj%\%%S.h" /Vn qf_%%S src\screen.hlsl >nul || goto :failed
 )
-for %%S in (stationary expandUI residual reproject) do (
+for %%S in (stationary expandUI residual endpoint reproject) do (
  fxc /nologo /O3 /Ges /T ps_5_0 /E %%S /Fh "%obj%\%%S.h" /Vn qf_%%S src\turn.hlsl >nul || goto :failed
 )
 for %%S in (original estimate interpolate) do (

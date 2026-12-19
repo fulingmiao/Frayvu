@@ -26,7 +26,7 @@ struct StudioState {
     Project data;
     fs::path source;
     std::deque<Edits> undo,redo;
-    bool dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{};
+    bool dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{},cursorPanel{};
     int selected{-1};
     Tick start{},range{},grab{},oldBegin{},oldEnd{};
     Pt anchor{},corner{};

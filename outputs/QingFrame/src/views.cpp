@@ -323,7 +323,7 @@ void App::advanced() {
     canvas.card({22,315,410,172});
     canvas.symbol(Mark::Logo,41,334,32,ink::accent);
     canvas.text(L"轻帧录屏",{85,332,155,34},16,ink::title,650);
-    canvas.text(L"v1.1.0",{322,333,88,33},12.5f,ink::muted,450,right);
+    canvas.text(L"v1.2.0",{322,333,88,33},12.5f,ink::muted,450,right);
     canvas.text(L"视频和截图只保存在你选择的文件夹。\n录制采用 Windows 图形捕获，视频使用 H.264 编码，声音保存为 AAC。补帧在本机完成。",
         {41,374,368,94},13,ink::muted,400,Align::Left,true);
 }
@@ -346,8 +346,14 @@ void App::shortcuts() {
 void App::effects() {
     header(L"自动放大与演示效果");
     group(65,4);
-    row(65,L"显示鼠标指针",L"",[this]{opt.cursor=!opt.cursor;store();},&opt.cursor);
-    row(113,L"点击涟漪",L"",[this]{opt.ripple=!opt.ripple;store();},&opt.ripple);
+    if(opt.studio) {
+        row(65,L"鼠标指针",opt.editCursor?L"录后绘制":opt.cursor?L"直接录入":L"隐藏",[this]{
+            beginMenu({151,65,260,44},{{L"直接录入原片",!opt.editCursor && opt.cursor},
+                {L"录后绘制  ·  可调大小和样式",opt.editCursor},{L"隐藏指针",!opt.editCursor && !opt.cursor}},
+                [this](int i){opt.editCursor=i==1;opt.cursor=i!=2;store();});
+        });
+    } else row(65,L"显示鼠标指针",L"",[this]{opt.cursor=!opt.cursor;store();},&opt.cursor);
+    row(113,opt.separateCursor()?L"点击涟漪 · 可编辑":L"点击涟漪",L"",[this]{opt.ripple=!opt.ripple;store();},&opt.ripple);
     row(161,L"点击自动放大",opt.studio?L"录后编辑":opt.follow?L"实时放大":L"关闭",[this]{
         beginMenu({151,161,260,44},{{L"关闭",!opt.studio&&!opt.follow},{L"录后编辑  ·  保留原片",opt.studio},
             {L"实时放大  ·  直接录入视频",opt.follow}},[this](int i){opt.studio=i==1;opt.follow=i==2;store();});
@@ -366,7 +372,8 @@ void App::effects() {
         canvas.landscape(mini);
         canvas.text(borders[i],{card.x,388,130,33},13,i==opt.frameStyle?ink::accent:ink::muted,500,center);
     }
-    canvas.text(opt.studio?L"录制区内的鼠标轨迹和点击会存入同名 .qfz 文件。停止后可编辑放大镜头，原片保留。":
+    canvas.text(opt.separateCursor()?L"原片不含系统指针和涟漪。轨迹存入 .qfz 工程，可录后调整样式、大小与平滑度。":
+        opt.studio?L"轨迹和点击保存在 .qfz 工程。将鼠标指针改为“录后绘制”，可在编辑器中调整指针。":
         L"点击可自动放大，背景与涟漪直接录入视频。"+(keys[2]?keytext(2)+L" 可手动放大。":L""),
         {26,440,402,48},12.5f,ink::muted,400,Align::Left,true);
 }
@@ -605,11 +612,7 @@ void App::gifPage() {
         Box img{surface.cx()-.5f*preview.w*scaleDown,surface.cy()-.5f*preview.h*scaleDown,
             preview.w*scaleDown,preview.h*scaleDown};
         c.clip(img);
-        if(fx.halo.inside) {
-            float x=img.x+img.w*(fx.halo.x-fx.view.originX)/fx.view.span;
-            float y=img.y+img.h*(fx.halo.y-fx.view.originY)/fx.view.span;
-            c.ring(x,y,.033f*std::min(img.w,img.h),0xffc62d,1.f);
-        }
+        c.cursorArt(img,fx);
         for(unsigned i=0;i<fx.count;i++){
             auto [l,t,r,b]=fx.areas[i];float w=img.w/fx.view.span,h=img.h/fx.view.span;
             c.box({img.x+w*(l-fx.view.originX),img.y+h*(t-fx.view.originY),(r-l)*w,(b-t)*h},0,0x091318);

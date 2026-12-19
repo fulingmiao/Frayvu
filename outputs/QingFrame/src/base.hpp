@@ -98,7 +98,8 @@ struct Options {
     wstring outputId, micId, cameraId;
     int corner{3}, cameraSize{1};
     bool mirror{true};
-    bool cursor{true}, ripple{true}, follow{false}, studio{false};
+    bool cursor{true}, ripple{true}, follow{false}, studio{false}, editCursor{false};
+    bool separateCursor() const { return studio && editCursor; }
     int zoomPercent{150};
     int frameStyle{0};
     int systemLevel{85}, micLevel{100};
@@ -202,11 +203,16 @@ struct Cover {
     Tick begin{},end{};
     float left{},top{},right{},bottom{};
 };
+struct CursorStyle {
+    bool separate{}, pulse{};
+    int shape{1}, scale{125}, smooth{1}, color{};
+};
 struct Edits {
     vector<Shot> shots;
     vector<Cover> covers;
     bool halo{};
     int easing{360};
+    CursorStyle cursor;
 };
 struct Project {
     vector<Cue> cues;

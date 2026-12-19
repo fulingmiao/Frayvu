@@ -237,6 +237,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
             expect(!project.cues.empty(),L"read cursor.tsv");
             generateShots(project,example.duration,175);
             project.edits.halo=true;
+            if(fs::exists(folder/L"clean.txt")) {
+                auto& s=project.edits.cursor;
+                s.separate=true;s.pulse=true;s.smooth=1;s.scale=125;
+            }
             saveProject(example,project,fs::exists(focusPath(example.file)));
             Project saved;expect(loadProject(example,saved),L"sample project");
             Options o;o.folder=folder;o.quality=2;
@@ -264,7 +268,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         } catch (...) {logLine(L"ERROR  "+describe()); code=1;}
         MFShutdown(); winrt::uninit_apartment();return code;
     }
-    if (wstring(args)==L"flow" || wstring(args)==L"offline" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"software") {
+    if (wstring(args)==L"flow" || wstring(args)==L"offline" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half" || wstring(args)==L"software") {
         int code=0;
         std::thread test([&]{
             try {
@@ -283,9 +287,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                         logLine(L"Input "+c.file.filename().wstring());
                         Options o;o.folder=dir/L"converted"/c.file.stem();
                         const bool fallback=wstring(args)==L"software";
-                        o.engine=fallback || wstring(args)==L"local" || wstring(args)==L"scaled";
+                        o.engine=fallback || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half";
                         if(GetEnvironmentVariableW(L"QF_TEST_FORCE_WARP",nullptr,0))o.gpu=false;
                         if(wstring(args)==L"scaled")o.flowScale=75;
+                        if(wstring(args)==L"half"){o.flowScale=50;o.turnGuard=false;}
                         if(wstring(args)==L"local")o.turnGuard=false;
                         Export job;
                         Tick start=clockNow();
@@ -294,7 +299,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                         note(job.result);
                         logLine(L"  Engine "+to_wstring(job.activeEngine.load())+L", camera pairs "+to_wstring(job.turns.load())+
                             L", local frames "+to_wstring(job.localFrames.load()));
-                        if(wstring(args)==L"local")expect(job.localFrames==job.inserted.load(),L"all intermediate frames use selected engine");
+                        if(wstring(args)==L"local" || wstring(args)==L"half")expect(job.localFrames==job.inserted.load(),L"all intermediate frames use selected engine");
                         if(fallback)expect(job.activeEngine==3 && !job.localFrames && !job.fallback.empty() && !job.result.hardware,
                             L"software-only render with fallback");
                         else if(o.engine && job.activeEngine!=2)fail(L"Installed LSFG unavailable. "+job.fallback);

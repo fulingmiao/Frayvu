@@ -59,7 +59,7 @@ void App::setupStudio(bool automatic) {
     canRegenerate=hasClicks(desk.data);
     if(automatic && issue.empty() && opt.autoSmooth && clip.fps<59.9) {
         auto& edits=desk.data.edits;
-        if(loadedPlan && (!edits.shots.empty() || !edits.covers.empty() || edits.halo))renderStudio(true);
+        if(loadedPlan && (!edits.shots.empty() || !edits.covers.empty() || edits.halo || edits.cursor.separate))renderStudio(true);
         else process(true);
         return;
     }
@@ -126,7 +126,7 @@ void App::undoEdit(bool redo) {
     desk.area=false;desk.selected=shotAt(desk.data,previewTime);redraw();
 }
 void App::selectShot(bool area,int which,bool jump) {
-    stopPlay();desk.area=area;desk.selected=which;desk.mark=false;
+    stopPlay();desk.area=area;desk.selected=which;desk.mark=false;desk.cursorPanel=false;
     if(!selected(desk)){desk.selected=-1;redraw();return;}
     auto [a,b]=segment(desk,which);
     if(jump)seek(*a+std::min<Tick>(520*ms,(*b-*a)/2),false);
@@ -331,7 +331,44 @@ void App::studioKey(int key) {
         Tick delta=ctrl?sec:std::max<Tick>(1,Tick(sec/std::clamp(clip.fps,1.,240.)));
         seek(previewTime+(key==VK_LEFT?-delta:delta));
     } else if(key=='Z')addShot();
+    else if(!ctrl && key=='C' && desk.data.edits.cursor.separate){
+        desk.raw=false;desk.mark=false;desk.cursorPanel=!desk.cursorPanel;redraw();
+    }
     else if(key=='M')maskMode();
+}
+void Canvas::cursorArt(Box img,const FocusFrame& fx) {
+    auto at=[&](const Pointer& p) {
+        return Pt{img.x+img.w*(p.x-fx.view.originX)/fx.view.span,
+                  img.y+img.h*(p.y-fx.view.originY)/fx.view.span};
+    };
+    float side=std::min(img.w,img.h);
+    auto color=FocusFrame::colors[fx.tint];
+    if(fx.halo.inside) {
+        auto p=at(fx.halo);
+        dot(p.x,p.y,side*.033f,color,.29f);
+        ring(p.x,p.y,side*.033f,color,std::max(.75f,.0057f*side),.93f);
+    }
+    if(fx.click.inside) {
+        auto p=at(fx.click);
+        float r=side*(.014f+.058f*fx.pulse*(2.f-fx.pulse));
+        ring(p.x,p.y,r,color,std::max(.85f,side*.0048f),1.f-fx.pulse);
+    }
+    if(!fx.tip.inside)return;
+    auto p=at(fx.tip);
+    float z=fx.tipSize(side);
+    auto point=[&](float x,float y){return Pt{p.x+x*z,p.y+y*z};};
+    auto lineColor=fx.shape==1?0xffffffu:0x0e2428u;
+    auto fill=fx.shape==1?0x0e2428u:fx.shape==2?0xffffffu:color;
+    float border=std::max(.48f,.061f*z);
+    if(fx.shape==4) {
+        dot(p.x,p.y,.26f*z+border,lineColor);
+        dot(p.x,p.y,.26f*z,fill);
+    } else {
+        std::initializer_list<Pt> arrow{p,point(.045f,.875f),point(.275f,.66f),
+            point(.46f,1.f),point(.625f,.905f),point(.44f,.565f),point(.765f,.555f),p};
+        poly(arrow,lineColor,false,2*border);
+        poly(arrow,fill,true);
+    }
 }
 void App::studio() {
     auto& c=canvas;auto& s=desk;auto& edit=s.data.edits;
@@ -370,12 +407,7 @@ void App::studio() {
         return Pt{img.x+(x-view.originX)*img.w/view.span,img.y+(y-view.originY)*img.h/view.span};
     };
     c.clip(img);
-    if(effects.halo.inside && !raw) {
-        auto p=at(effects.halo.x,effects.halo.y);
-        float r=std::min(img.w,img.h)*.033f;
-        c.dot(p.x,p.y,r,0xffc62d,.3f);
-        c.ring(p.x,p.y,r,0xffc62d,1.5f);
-    }
+    if(!raw)c.cursorArt(img,effects);
     for(size_t j=0;j<edit.covers.size();++j) {
         auto& a=edit.covers[j];if(previewTime<a.begin || previewTime>=a.end)continue;
         Pt p=at(a.left,a.top),q=at(a.right,a.bottom);
@@ -413,75 +445,132 @@ void App::studio() {
     tiny({503,392,87,30},s.mark?L"取消框选":L"＋ 遮挡",L"在原画面框选区域  M",[this]{maskMode();},s.mark);
 
     c.card({604,64,294,359},14);
-    bool canGenerate=canRegenerate;
-    c.symbol(Mark::Focus,621,80,21,ink::accent);
-    c.text(L"自动放大",{649,74,115,33},15,ink::title,650);
-    tiny({779,76,102,32},L"按点击生成",L"按点击重新生成镜头，可撤销",[this]{regenerate();},canGenerate,!canGenerate);
-    c.text(canGenerate?L"相邻点击会自动合并为一个镜头。":L"没有点击轨迹，点击预览可手动定焦。",
-        {621,110,263,28},12,ink::muted);
-    c.line({621,144},{880,144},ink::border);
-    wstring selectedLabel=!chosen?L"镜头设置":wstring(s.area?L"遮挡  ":L"镜头  ")+to_wstring(s.selected+1)+L" / "+to_wstring(total(s));
-    c.text(selectedLabel,{621,151,141,35},14.5f,chosen&&s.area?warm:ink::title,600);
-    if(chosen) {
-        if(total(s)>1) {
-            icon(756,152,Mark::Back,L"上一段",[this]{selectShot(desk.area,(desk.selected+total(desk)-1)%total(desk));},15);
-            icon(788,152,Mark::Next,L"下一段",[this]{selectShot(desk.area,(desk.selected+1)%total(desk));},15);
-        }
-        tiny({827,153,54,29},L"删除",L"移除选中段  Delete",[this]{cutSelection();});
-    }
-    if(zoom) {
-        auto& a=edit.shots[s.selected];
-        Box magnify{621,191,122,34};
-        tiny(magnify,to_wstring(a.percent)+L"%   ▾",L"选择镜头倍率",[this,magnify]{
-            vector<Choice> list;auto z=desk.data.edits.shots[desk.selected].percent;
-            for(int n:{115,125,150,175,200,250,300,400,450}) list.push_back({to_wstring(n)+L"%",z==n});
-            beginMenu(magnify,std::move(list),[this](int i){
-                constexpr int choicesZ[]{115,125,150,175,200,250,300,400,450};
-                changed();desk.data.edits.shots.at(desk.selected).percent=choicesZ[i];desk.raw=false;
+    if(s.cursorPanel && edit.cursor.separate) {
+        auto& style=edit.cursor;
+        c.symbol(Mark::Cursor,621,81,20,ink::accent);
+        c.text(L"指针效果",{649,73,115,35},15,ink::title,650);
+        tiny({779,76,102,32},L"返回镜头",L"返回放大和遮挡设置  C",[this]{desk.cursorPanel=false;});
+        c.text(L"记录的点击位置会保持准确。",{621,108,262,26},12,ink::muted);
+        c.line({621,139},{881,139},ink::border);
+        auto picker=[&](float y,const wchar_t* label,vector<wstring> names,vector<int> numbers,int CursorStyle::*field) {
+            int value=style.*field;
+            vector<Choice> choices;wstring current;
+            for(size_t i=0;i<numbers.size();++i) {
+                choices.push_back({names[i],value==numbers[i]});
+                if(value==numbers[i])current=names[i];
+            }
+            c.text(label,{621,y,105,33},13,ink::text,500);
+            Box anchor{732,y,149,33};
+            tiny(anchor,current+L"   ▾",label,[this,anchor,choices,numbers,field]{
+                beginMenu(anchor,choices,[this,numbers,field](int i){
+                    auto& setting=desk.data.edits.cursor.*field;
+                    if(setting==numbers.at(i))return;
+                    changed();desk.raw=false;setting=numbers.at(i);
+                });
             });
-        },true);
-        tiny({752,191,129,34},a.follow?L"跟随鼠标":L"固定焦点",L"切换固定焦点与跟随鼠标",[this]{
-            if(desk.data.cues.empty()){tell(L"原片没有鼠标轨迹");return;}
-            changed();auto& q=desk.data.edits.shots.at(desk.selected);q.follow=!q.follow;
-        },a.follow,s.data.cues.empty());
-    } else if(chosen) {
-        c.text(L"橙色区间内，所选区域将完全遮住。",{621,187,260,39},12.5f,warm,500);
+        };
+        picker(150,L"指针样式",{L"隐藏",L"深色箭头",L"白色箭头",L"彩色箭头",L"圆点"},
+            {0,1,2,3,4},&CursorStyle::shape);
+        picker(192,L"指针大小",{L"75%",L"100%",L"125%",L"150%",L"175%",L"200%",L"250%"},
+            {75,100,125,150,175,200,250},&CursorStyle::scale);
+        picker(234,L"移动平滑",{L"原始轨迹",L"自然",L"舒缓"},{0,1,2},&CursorStyle::smooth);
+        c.text(L"强调色",{621,276,100,29},13,ink::text,500);
+        const wchar_t* names[]{L"金黄",L"青绿",L"天蓝",L"玫红"};
+        for(int i=0;i<4;++i) {
+            float x=749.f+i*38.f;
+            bool hoverColor=link({x-17,274,34,34},names[i],[this,i]{
+                if(desk.data.edits.cursor.color==i)return;
+                changed();desk.raw=false;desk.data.edits.cursor.color=i;
+            });
+            c.dot(x,291,9.5f,FocusFrame::colors[i]);
+            if(style.color==i || hoverColor)c.ring(x,291,12.5f,style.color==i?ink::accent:ink::border,1.5f);
+        }
+        c.line({621,316},{881,316},ink::border);
+        auto toggle=[&](float y,const wchar_t* text,bool value,bool pulse){
+            c.text(text,{621,y,202,37},13,ink::text,500);
+            bool hot=link({619,y,263,37},text,[this,pulse]{
+                changed();desk.raw=false;auto& e=desk.data.edits;
+                bool& flag=pulse?e.cursor.pulse:e.halo;flag=!flag;
+            });
+            c.toggle({841,y+7,39,22},value,hot);
+        };
+        toggle(325,L"鼠标高亮",edit.halo,false);
+        toggle(366,L"点击涟漪与回弹",style.pulse,true);
     } else {
-        c.text(L"选择时间线上的区段，可在这里更改倍率、焦点或持续时间。拖动区段两端可调整开始和结束时间。",
-            {621,185,258,95},13,ink::muted,400,Align::Left,true);
-    }
-    if(chosen) {
-        auto [a,b]=segment(s,s.selected);
-        for(int k=0;k<2;k++) {
-            float x=621+133.f*k;
-            c.text(k?L"结束":L"开始",{x,228,119,24},11.5f,ink::muted,450);
-            Box bar{x,254,126,32};
-            c.box(bar,8,0xf2f6f6);
-            iconButton({x,254,26,32},Mark::Minus,L"减少 0.1 秒",[this,k]{adjustBoundary(k!=0,-100*ms);},13);
-            c.text(timeText(k?*b:*a,true),{x+21,254,84,32},11.5f,ink::text,550,center);
-            iconButton({x+100,254,26,32},Mark::Plus,L"增加 0.1 秒",[this,k]{adjustBoundary(k!=0,100*ms);},13);
+        bool canGenerate=canRegenerate;
+        c.symbol(Mark::Focus,621,80,21,ink::accent);
+        c.text(L"自动放大",{649,74,115,33},15,ink::title,650);
+        tiny({779,76,102,32},L"按点击生成",L"按点击重新生成镜头，可撤销",[this]{regenerate();},canGenerate,!canGenerate);
+        c.text(canGenerate?L"相邻点击会自动合并为一个镜头。":L"没有点击轨迹，点击预览可手动定焦。",
+            {621,110,263,28},12,ink::muted);
+        c.line({621,144},{880,144},ink::border);
+        wstring selectedLabel=!chosen?L"镜头设置":wstring(s.area?L"遮挡  ":L"镜头  ")+to_wstring(s.selected+1)+L" / "+to_wstring(total(s));
+        c.text(selectedLabel,{621,151,141,35},14.5f,chosen&&s.area?warm:ink::title,600);
+        if(chosen) {
+            if(total(s)>1) {
+                icon(756,152,Mark::Back,L"上一段",[this]{selectShot(desk.area,(desk.selected+total(desk)-1)%total(desk));},15);
+                icon(788,152,Mark::Next,L"下一段",[this]{selectShot(desk.area,(desk.selected+1)%total(desk));},15);
+            }
+            tiny({827,153,54,29},L"删除",L"移除选中段  Delete",[this]{cutSelection();});
         }
-    }
-    c.line({621,301},{881,301},ink::border);
-    c.text(L"镜头缓动",{621,307,132,40},13,ink::text,500);
-    Box menuSpeed{764,312,117,31};
-    tiny(menuSpeed,edit.easing==0?L"直接切换   ▾":edit.easing<=220?L"快速   ▾":edit.easing<=400?L"自然   ▾":L"舒缓   ▾",
-        L"所有镜头的进入和退出速度",[this,menuSpeed]{
-            vector<Choice> list;
-            int e=desk.data.edits.easing;
-            list={{L"直接切换",!e},{L"快速 · 0.2 秒",e==200},{L"自然 · 0.36 秒",e==360},{L"舒缓 · 0.6 秒",e==600}};
-            beginMenu(menuSpeed,std::move(list),[this](int i){
-                constexpr int values[]{0,200,360,600};changed();desk.data.edits.easing=values[i];
+        if(zoom) {
+            auto& a=edit.shots[s.selected];
+            Box magnify{621,191,122,34};
+            tiny(magnify,to_wstring(a.percent)+L"%   ▾",L"选择镜头倍率",[this,magnify]{
+                vector<Choice> list;auto z=desk.data.edits.shots[desk.selected].percent;
+                for(int n:{115,125,150,175,200,250,300,400,450}) list.push_back({to_wstring(n)+L"%",z==n});
+                beginMenu(magnify,std::move(list),[this](int i){
+                    constexpr int choicesZ[]{115,125,150,175,200,250,300,400,450};
+                    changed();desk.data.edits.shots.at(desk.selected).percent=choicesZ[i];desk.raw=false;
+                });
+            },true);
+            tiny({752,191,129,34},a.follow?L"跟随鼠标":L"固定焦点",L"切换固定焦点与跟随鼠标",[this]{
+                if(desk.data.cues.empty()){tell(L"原片没有鼠标轨迹");return;}
+                changed();auto& q=desk.data.edits.shots.at(desk.selected);q.follow=!q.follow;
+            },a.follow,s.data.cues.empty());
+        } else if(chosen) {
+            c.text(L"橙色区间内，所选区域将完全遮住。",{621,187,260,39},12.5f,warm,500);
+        } else {
+            c.text(L"选择时间线上的区段，可在这里更改倍率、焦点或持续时间。拖动区段两端可调整开始和结束时间。",
+                {621,185,258,95},13,ink::muted,400,Align::Left,true);
+        }
+        if(chosen) {
+            auto [a,b]=segment(s,s.selected);
+            for(int k=0;k<2;k++) {
+                float x=621+133.f*k;
+                c.text(k?L"结束":L"开始",{x,228,119,24},11.5f,ink::muted,450);
+                Box bar{x,254,126,32};
+                c.box(bar,8,0xf2f6f6);
+                iconButton({x,254,26,32},Mark::Minus,L"减少 0.1 秒",[this,k]{adjustBoundary(k!=0,-100*ms);},13);
+                c.text(timeText(k?*b:*a,true),{x+21,254,84,32},11.5f,ink::text,550,center);
+                iconButton({x+100,254,26,32},Mark::Plus,L"增加 0.1 秒",[this,k]{adjustBoundary(k!=0,100*ms);},13);
+            }
+        }
+        c.line({621,301},{881,301},ink::border);
+        c.text(L"镜头缓动",{621,307,132,40},13,ink::text,500);
+        Box menuSpeed{764,312,117,31};
+        tiny(menuSpeed,edit.easing==0?L"直接切换   ▾":edit.easing<=220?L"快速   ▾":edit.easing<=400?L"自然   ▾":L"舒缓   ▾",
+            L"所有镜头的进入和退出速度",[this,menuSpeed]{
+                vector<Choice> list;
+                int e=desk.data.edits.easing;
+                list={{L"直接切换",!e},{L"快速 · 0.2 秒",e==200},{L"自然 · 0.36 秒",e==360},{L"舒缓 · 0.6 秒",e==600}};
+                beginMenu(menuSpeed,std::move(list),[this](int i){
+                    constexpr int values[]{0,200,360,600};changed();desk.data.edits.easing=values[i];
+                });
             });
+        c.text(L"鼠标高亮",{621,352,117,28},13,ink::text,500);
+        bool hot=link({619,348,263,37},L"为鼠标位置添加黄色光圈",[this]{
+            if(desk.data.cues.empty()){tell(L"这段视频没有鼠标轨迹");return;}
+            changed();desk.data.edits.halo=!desk.data.edits.halo;
         });
-    c.text(L"鼠标高亮",{621,352,117,28},13,ink::text,500);
-    bool hot=link({619,348,263,37},L"为鼠标位置添加黄色光圈",[this]{
-        if(desk.data.cues.empty()){tell(L"这段视频没有鼠标轨迹");return;}
-        changed();desk.data.edits.halo=!desk.data.edits.halo;
-    });
-    if(!s.data.cues.empty())c.toggle({841,355,39,22},edit.halo,hot);
-    else c.text(L"无轨迹",{790,347,91,37},12,ink::faint,450,right);
-    c.text(L"导出会另存副本，原片保持不变。",{621,384,261,27},12,ink::muted);
+        if(!s.data.cues.empty())c.toggle({841,355,39,22},edit.halo,hot);
+        else c.text(L"无轨迹",{790,347,91,37},12,ink::faint,450,right);
+        if(edit.cursor.separate) {
+            tiny({621,384,260,29},L"指针样式与动效    ›",L"指针效果  C",[this]{
+                desk.cursorPanel=true;desk.raw=false;desk.mark=false;
+            },true);
+        } else c.text(L"导出会另存副本，原片保持不变。",{621,384,261,27},12,ink::muted);
+    }
     c.card({22,435,876,126},13);
     c.text(L"放大",{39,474,60,32},13,ink::accent,600);
     c.text(L"遮挡",{39,510,60,32},13,warm,600);

@@ -304,7 +304,7 @@ void App::snapshots(const fs::path& dir) {
     press({301,90});release({301,90});render(L"choices");hideMenu();
     enter(Page::More);render(L"more");
     enter(Page::Keys);render(L"keys");
-    opt.studio=true;enter(Page::Effects);render(L"effects");
+    opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");opt.editCursor=false;
     enter(Page::Engine);render(L"engine");
     detected={{},false,L"未找到安装目录"};lookedUp=true;
     render(L"missing");
@@ -361,6 +361,7 @@ void App::snapshots(const fs::path& dir) {
         preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
         desk.selected=0;canRegenerate=true;enter(Page::Studio);cursor={-100,-100};
         render(L"showcase",1.5f);
+        desk.cursorPanel=true;render(L"pointer",1.5f);render(L"pointer100",1.f);desk.cursorPanel=false;
         enter(Page::Result);render(L"demoResult");
     }
     enter(Page::Countdown);counter=3;frame={0,0,252,77};render(L"countdown");

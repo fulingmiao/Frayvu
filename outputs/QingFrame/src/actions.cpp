@@ -280,6 +280,7 @@ void App::back() {
     case Page::Recording:case Page::Exporting:return;
     case Page::Studio:
         if(desk.mark){desk.mark=false;redraw();return;}
+        if(desk.cursorPanel){desk.cursorPanel=false;redraw();return;}
         if(confirmLeave())enter(Page::Result);
         return;
     case Page::Gif:enter(gifBack);return;

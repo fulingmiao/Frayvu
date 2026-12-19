@@ -26,7 +26,14 @@ void publish(fs::path partial, Clip& out) {
         out.warning = L"录制已保存，文件未能改名。"+hrText(HRESULT_FROM_WIN32(err));
     }
 }
-void run(const Target& target, const Options& o, State& st, bool still) {
+void run(const Target& target, Options o, State& st, bool still) {
+    // Post-recording pointer graphics must not be burned into the source.
+    Project studio;
+    if(!still && o.separateCursor()) {
+        auto& cursor=studio.edits.cursor;
+        cursor.separate=true;cursor.pulse=o.ripple;
+        o.cursor=false;o.ripple=false;
+    }
     Target t=target;
     if (!validate(t)) fail(L"录制目标已改变，请重新选择。");
     fs::create_directories(o.folder);
@@ -61,7 +68,6 @@ void run(const Target& target, const Options& o, State& st, bool still) {
     Movie film(part,o,graph,clip);
     keep=true;
     Director movement;
-    Project studio;
     Tick sampleAt=0;
     const Tick step=sec/o.fps;
     Tick videoIndex=1, audioTime=0, base=0, at=0, nextCheck=2*sec;
@@ -107,7 +113,7 @@ void run(const Target& target, const Options& o, State& st, bool still) {
                 base=clockNow()-at;
                 suspended=false;
                 held=false;
-                if(o.studio)sampleCursor(studio,{},at,false);
+                if(o.studio) {sampleCursor(studio,{},at,false);sampleAt=at;}
             }
             at=clockNow()-base;
             st.elapsed=at;
@@ -128,7 +134,17 @@ void run(const Target& target, const Options& o, State& st, bool still) {
                 Pointer pos=mousePosition(t,down&&!held);
 #endif
                 if(o.studio) {
-                    sampleCursor(studio,graph.mapPointer(pos),at,action);
+                    if(o.separateCursor() && pos.inside && !action && !pos.clicked) {
+#ifdef QF_TEST
+                        if(!st.pointerFixture)
+#endif
+                        {
+                            CURSORINFO info{sizeof(CURSORINFO)};
+                            if(GetCursorInfo(&info) && !(info.flags&CURSOR_SHOWING))pos={};
+                        }
+                    }
+                    Tick cueTime=studio.cues.empty() && at<16*ms && !action && !pos.clicked?0:at;
+                    sampleCursor(studio,graph.mapPointer(pos),cueTime,action);
                     sampleAt=at+33*ms;
                 }
                 if(action || pos.clicked)movement.evaluate(o,pos,at,action);

@@ -4,6 +4,7 @@
 #include <dwrite.h>
 #include <map>
 namespace qf {
+struct FocusFrame;
 using Color = uint32_t;
 using Pt = D2D1_POINT_2F;
 struct Box {
@@ -52,6 +53,7 @@ public:
     float measure(const wstring&,float,int weight=400);
     void symbol(Mark,float x,float y,float size,Color);
     void landscape(Box);
+    void cursorArt(Box,const FocusFrame&);
     void image(const Image&,Box,float radius=0,bool cover=false,Effects crop={});
     void toggle(Box,bool on,bool hover=false);
     void card(Box,float rad=14,Color bg=ink::paper);

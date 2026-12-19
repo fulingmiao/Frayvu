@@ -6,6 +6,7 @@
 #include "expandUI.h"
 #include "reproject.h"
 #include "residual.h"
+#include "endpoint.h"
 #include "quad.h"
 #include "original.h"
 #include "estimate.h"
@@ -75,9 +76,9 @@ struct Rays {
 struct TurnData {
     Rays toA,toB,ab,ba;
     float width{},height{},phase{},history{};
-    float columns{},rows{},refine{},size{};
+    float direction{},padding{},refine{},parallax{};
     Rays older,newer;
-    float hasOlder{},hasNewer{},unused[2]{};
+    float hasOlder{},hasNewer{},priorScreen{},laterScreen{};
 };
 static_assert(sizeof(TurnData)==336);
 }
@@ -89,7 +90,9 @@ struct Flow::Impl {
     com_ptr<ID3D11SamplerState> filter;
     com_ptr<ID3D11Buffer> uniform;
     Program direct,solve,blend;
-    Program lockUI,expand,rotate,parallax;
+    Program lockUI,expand,rotate,parallax,trace;
+    std::array<std::array<Surface,5>,2> endpoint;
+    bool guided{};
     Surface seeds;
     com_ptr<ID3D11Buffer> turnData;
     Surface masks[2];
@@ -149,7 +152,7 @@ struct Flow::Impl {
         return pose.valid && pose.improvement>.62f && pose.coverage>.71f;
     }
     void cacheNext(const Image& frame) {
-        if(!usable(futurePose)||!historyView(newer))return;
+        if(!futurePose.valid||!historyView(newer))return;
         const BYTE* pixels=frame.bgra.data();
         vector<BYTE> scaled;
         if(historyMip()) {
@@ -185,7 +188,7 @@ struct Flow::Impl {
         };
         create(direct,qf_original); create(solve,qf_estimate); create(blend,qf_interpolate);
         create(lockUI,qf_stationary);create(rotate,qf_reproject);
-        create(expand,qf_expandUI);create(parallax,qf_residual);
+        create(expand,qf_expandUI);create(parallax,qf_residual);create(trace,qf_endpoint);
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth=sizeof(Parameters); desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         check_hresult(device->CreateBuffer(&desc,nullptr,uniform.put()));
@@ -211,15 +214,17 @@ struct Flow::Impl {
         auto* buf=uniform.get(); auto* sam=filter.get();
         dc->PSSetConstantBuffers(0,1,&buf); dc->PSSetSamplers(0,1,&sam);
         bool world=program.get()==rotate.get(),panel=program.get()==expand.get();
-        bool history=world || panel;
+        bool history=world || panel || program.get()==lockUI.get();
         ID3D11ShaderResourceView* input[]={a.read.get(),src.read.get(),prior?prior->read.get():nullptr,
                 world?masks[0].read.get():panel && steadyMask?masks[1].read.get():nullptr,
                 world||panel?nearField.front().read.get():nullptr,world?seeds.read.get():nullptr,
-                history && haveOlder?older.read.get():nullptr,history && haveNewer?newer.read.get():nullptr};
-        dc->PSSetShaderResources(0,8,input); dc->OMSetRenderTargets(1,&output,nullptr);
+                history && haveOlder?older.read.get():nullptr,history && haveNewer?newer.read.get():nullptr,
+                guided && (world || program.get()==parallax.get())?endpoint[0][1].read.get():nullptr,
+                guided && (world || program.get()==parallax.get())?endpoint[1][1].read.get():nullptr};
+        dc->PSSetShaderResources(0,10,input); dc->OMSetRenderTargets(1,&output,nullptr);
         dc->Draw(3,0);
-        input[0]=input[1]=input[2]=input[3]=input[4]=input[5]=input[6]=input[7]=nullptr;
-        dc->PSSetShaderResources(0,8,input); dc->OMSetRenderTargets(0,nullptr,nullptr);
+        input[0]=input[1]=input[2]=input[3]=input[4]=input[5]=input[6]=input[7]=input[8]=input[9]=nullptr;
+        dc->PSSetShaderResources(0,10,input); dc->OMSetRenderTargets(0,nullptr,nullptr);
     }
     bool reliableTurn() const {
         if(!estimate.valid || scene || identical)return false;
@@ -229,6 +234,9 @@ struct Flow::Impl {
         const float speed=estimate.model.r.log().length()*estimate.model.focal+.34f*abs(estimate.model.zoom-1.f);
         float confidence=.54f;
         if(speed<.018f)confidence=.69f;
+        // Require well distributed feature support before handling a
+        // lateral camera move with the wider parallax search.
+        else if(speed>.030f && estimate.votes>=12 && estimate.votes*6>=estimate.found)confidence=.389f;
         else if(speed>.060f)confidence=.43f;
         return estimate.improvement>confidence && estimate.coverage>confidence+.09f;
     }
@@ -265,22 +273,26 @@ struct Flow::Impl {
         float focal=f*std::exp(z*phase-.5f*drift*phase*(1-phase));
         TurnData params{{inv,focal,f},{m.r*inv,focal,endF},{m.r,f,endF},{m.r.transpose(),endF,f},
                         float(res.w),float(res.h),phase,steadyMask?1.f:0.f};
-        if(before && haveOlder) {
+        params.priorScreen=before && haveOlder?1.f:0.f;
+        params.laterScreen=after && haveNewer?1.f:0.f;
+        if(before && haveOlder && usable(lastPose)) {
             const auto& back=lastPose.model;
             params.older=Rays(back.r.transpose(),back.focal*back.zoom,back.focal);
             params.hasOlder=1;
         }
-        if(after && haveNewer) {
+        if(after && haveNewer && usable(futurePose)) {
             const auto& next=futurePose.model;
             params.newer=Rays(next.r,next.focal,next.focal*next.zoom);
             params.hasNewer=1;
         }
         bool refine=estimate.improvement<.875f || estimate.coverage<.91f;
         params.refine=refine?1.f:0.f;
+        params.parallax=estimate.coverage<.79f?std::clamp((.81f-estimate.coverage)*5.f,0.f,1.f):0.f;
         auto* buf=turnData.get();
         dc->UpdateSubresource(buf,0,nullptr,&params,0,0);
         dc->PSSetConstantBuffers(1,1,&buf);
         if (!prepared) {
+            guided=false;
             for(auto& mask:masks)if(!mask.tex) {
                 D3D11_TEXTURE2D_DESC description{};
                 description.Width=res.w;description.Height=res.h;
@@ -310,15 +322,36 @@ struct Flow::Impl {
             }
             draw(masks[0].write.get(),res,expand,b,&seeds,0,.5f);
             if(refine) {
+                // Motion is estimated at the half-time pose. Only this final
+                // reprojection changes with the output timestamp.
+                TurnData mid=params;
                 if(abs(phase-.5f)>.001f) {
-                    auto mid=Matrix::turn(total*(-.5f));
-                    TurnData half=params;
+                    auto half=Matrix::turn(total*(-.5f));
                     float halfF=std::sqrt(f*endF);
-                    half.toA=Rays(mid,halfF,f);half.toB=Rays(m.r*mid,halfF,endF);
-                    dc->UpdateSubresource(buf,0,nullptr,&half,0,0);
+                    mid.toA=Rays(half,halfF,f);mid.toB=Rays(m.r*half,halfF,endF);
                 }
+                // Large depth changes benefit from two endpoint fields.
+                // Each starts at half resolution and stores one vector per
+                // tile. Flat views and ordinary desktop captures skip both.
+                if(params.parallax>.10f) {
+                    for(int side=0;side<2;++side) {
+                        mid.direction=side?1.f:-1.f;
+                        dc->UpdateSubresource(buf,0,nullptr,&mid,0,0);
+                        Surface* prior=nullptr;
+                        for(int k=int(levels.size())-1;k>0;--k) {
+                            auto& dst=endpoint[side][k];
+                            if(!dst.tex)make(dst,levels[k].size,false);
+                            draw(dst.write.get(),dst.size,trace,b,prior,k,.5f);
+                            prior=&dst;
+                        }
+                    }
+                    guided=true;
+                    mid.direction=0;
+                }
+                dc->UpdateSubresource(buf,0,nullptr,&mid,0,0);
                 Surface* last=nullptr;
-                for(int i=std::min(2,int(levels.size())-1);i>=0;i--) {
+                int depth=std::min(guided?4:2,int(levels.size())-1);
+                for(int i=depth;i>=0;--i) {
                     auto& dst=levels[i];
                     draw(dst.write.get(),dst.size,parallax,b,last,i,.5f);
                     last=&dst;
@@ -377,7 +410,7 @@ void Flow::push(Image im) {
     f.futureKnown=f.futureTiming=false;f.futurePose={};f.pastTiming=true;
     f.haveOlder=f.haveNewer=false;
     if (!f.reliableTurn())f.steadyMask=false;
-    else if(f.count>1 && f.usable(f.lastPose) && f.historyView(f.older)) {
+    else if(f.count>1 && f.lastPose.valid && f.historyView(f.older)) {
         f.dc->CopySubresourceRegion(f.older.tex.get(),0,0,0,0,f.b.tex.get(),f.historyMip(),nullptr);
         f.haveOlder=true;
     }

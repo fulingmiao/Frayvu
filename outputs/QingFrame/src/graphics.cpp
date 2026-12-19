@@ -101,6 +101,7 @@ struct CaptureGraph::Impl {
         pool = wc::Direct3D11CaptureFramePool::CreateFreeThreaded(bridge,wgcFormat,3,poolSize);
         session = pool.CreateCaptureSession(item);
         if (auto v2 = session.try_as<wc::IGraphicsCaptureSession2>()) v2.IsCursorCaptureEnabled(opt.cursor);
+        else if(!still && opt.separateCursor())fail(L"当前系统不支持隐藏指针，请将鼠标指针改为直接录入。");
         // Limit work on high-refresh displays, leaving headroom for compositor
         // jitter. Older Windows builds just use the ordinary frame pool.
         if (!still) {
@@ -294,10 +295,10 @@ void CaptureGraph::apply(const FocusFrame& look) {
     if(!look.active())return;
     struct Overlay {
         float x,y,span; UINT count;
-        Float4 pointer;
+        Float4 pointer,tip,pulse,tint;
         std::array<std::array<float,4>,maxCovers> covers;
     };
-    static_assert(sizeof(Overlay)==544);
+    static_assert(sizeof(Overlay)==592);
     if(!g->studio) {
         g->intermediate=g->texture(g->out,bgra,D3D11_BIND_SHADER_RESOURCE);
         check_hresult(g->dev->CreateShaderResourceView(g->intermediate.get(),nullptr,g->back.put()));
@@ -306,8 +307,13 @@ void CaptureGraph::apply(const FocusFrame& look) {
         check_hresult(g->dev->CreatePixelShader(qf_studioFrame,sizeof qf_studioFrame,nullptr,g->studio.put()));
     }
     g->dc->CopyResource(g->intermediate.get(),g->composed.get());
-    float radius=look.halo.inside?.033f*std::min(g->out.w,g->out.h):0.f;
-    Overlay cb{look.view.originX,look.view.originY,look.view.span,look.count,{look.halo.x,look.halo.y,radius,0},look.areas};
+    float side=float(std::min(g->out.w,g->out.h));
+    unsigned color=FocusFrame::colors[look.tint];
+    Overlay cb{look.view.originX,look.view.originY,look.view.span,look.count,
+        {look.halo.x,look.halo.y,look.halo.inside?.033f*side:0.f,float(look.shape)},
+        {look.tip.x,look.tip.y,look.tipSize(side),look.click.inside?look.pulse:-1.f},
+        {look.click.x,look.click.y,0,0},
+        {float(color>>16)/255.f,float((color>>8)&255)/255.f,float(color&255)/255.f,0},look.areas};
     ID3D11Buffer* settings=g->overlay.get();
     g->dc->UpdateSubresource(settings,0,nullptr,&cb,0,0);
     g->dc->PSSetConstantBuffers(1,1,&settings);

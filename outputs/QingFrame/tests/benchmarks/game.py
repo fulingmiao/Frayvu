@@ -67,7 +67,7 @@ def angles(mode,t):
     if mode=='close':return 9.5*t,-7,0,74,(0,3.0,0)
     return 1.8*t,-7,0,105,(0,3.0,0)
 class Renderer:
-    def __init__(self,w,h,detailed=False):
+    def __init__(self,w,h,detailed=False,labels=False):
         self.detailed=detailed
         self.W=w;self.H=h
         self.ctx=c=gl.create_standalone_context()
@@ -139,9 +139,16 @@ void main(){
     vec3 color=shade*albedo;
     if(surface>2.5)color=albedo*1.12;
     color=mix(color,vec3(.76,.857,.89),1.-exp(-.000092*dist*dist));
+#ifdef LABELS
+    bool barrier=distance(col,vec3(212,83,49)/255.)<.01 || distance(col,vec3(240,238,229)/255.)<.01;
+    bool rails=distance(col,vec3(229,166,75)/255.)<.01;
+    outc=vec4(float(barrier),float(rails),0.,1.)+vec4(color*0.00001,0.);
+#else
     outc=vec4(color,1.);
+#endif
 }
-'''.replace('#version 330', '#version 330\n#define DETAILED 1' if detailed else '#version 330'))
+'''.replace('#version 330', '#version 330'+('\n#define DETAILED 1' if detailed else '')+
+            ('\n#define LABELS 1' if labels else '')))
         self.sky=c.program(vertex_shader=r'''#version 330
 out vec2 uv;
 void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;gl_Position=vec4(uv,1.,1.);}

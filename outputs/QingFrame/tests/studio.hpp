@@ -20,14 +20,38 @@ void testStudio(HINSTANCE instance) {
         expect(f.originX>=0 && f.originY>=0 && f.span>=.49f && f.originX+f.span<1.0001f && f.originY+f.span<1.0001f,
             L"all focus bounds");
     }
-    Options o;o.studio=true;o.follow=true;o.ripple=false;o.engine=1;o.flowScale=50;o.turnGuard=false;
+    // Pointer motion is independent of the inserted frame and the playback
+    // direction. It must stop at a click and never bridge a pause or mask.
+    Project mouse;
+    auto& style=mouse.edits.cursor;
+    style.separate=true;style.pulse=true;style.shape=3;style.scale=150;style.smooth=2;style.color=1;
+    mouse.edits.halo=true;
+    mouse.cues={{0,.1f,.4f,0},{33*ms,.55f,.4f,0},{66*ms,.28f,.4f,0},{95*ms,.38f,.4f,0},
+        {132*ms,.45f,.4f,1},{182*ms,.72f,.4f,0},{210*ms,0,0,3},{255*ms,.2f,.5f,0},
+        {320*ms,.2f,.5f,0},{700*ms,.22f,.51f,2}};
+    auto clickFrame=viewAt(mouse,132*ms);
+    expect(clickFrame.tip.inside && clickFrame.click.inside && clickFrame.tip.x==.45f &&
+        clickFrame.click.x==.45f && clickFrame.pulse==0 && clickFrame.shape==3 && clickFrame.tint==1 &&
+        abs(clickFrame.tipSize(720.f)-42.12f)<.02f,L"cursor style, scale and exact hotspot");
+    expect(viewAt(mouse,33*ms).tip.x<.5f && viewAt(mouse,180*ms).scale<1.5f,L"jitter and click response");
+    expect(!viewAt(mouse,230*ms).active() && abs(viewAt(mouse,258*ms).tip.x-.2f)<.0001f,L"discontinuity at pause");
+    expect(!viewAt(mouse,700*ms).click.inside,L"manual zoom is not a click");
+    mouse.edits.covers.push_back({100*ms,170*ms,.38f,.3f,.6f,.55f});
+    auto hidden=viewAt(mouse,132*ms);
+    expect(hidden.count==1 && !hidden.click.inside && !hidden.halo.inside && !hidden.tip.inside,L"hide covered hotspot");
+    style.smooth=0;style.pulse=false;
+    expect(viewAt(mouse,33*ms).tip.x==.55f && !viewAt(mouse,185*ms).click.inside,L"raw cursor motion");
+    style.shape=0;mouse.edits.halo=false;
+    expect(!viewAt(mouse,33*ms).active(),L"hidden pointer and no other effects");
+    logLine(L"Click anchor, cursor modes, smoothing, mask precedence and pause boundaries passed");
+    Options o;o.studio=true;o.editCursor=true;o.follow=true;o.ripple=false;o.engine=1;o.flowScale=50;o.turnGuard=false;
     o.lsFolder=(dir/L"未安装 LS").wstring();o.folder=dir/L"studio";
     fs::create_directories(o.folder);
     Director d;
     expect(d.evaluate(o,{.8f,.6f,true,true},sec,true).span==1.f,L"no baked zoom in studio mode");
     saveOptions(o);
     auto saved=loadOptions();
-    expect(saved.studio&&!saved.follow && !saved.turnGuard && saved.engine==1 && saved.flowScale==50 && saved.lsFolder==o.lsFolder,
+    expect(saved.separateCursor()&&!saved.follow && !saved.turnGuard && saved.engine==1 && saved.flowScale==50 && saved.lsFolder==o.lsFolder,
         L"studio and engine preferences");
     Clip raw;
     auto path=newName(o.folder,false);
@@ -43,9 +67,19 @@ void testStudio(HINSTANCE instance) {
     Project reload;
     expect(loadProject(raw,reload) && reload.edits.shots.size()==1 && reload.edits.covers.size()==1 &&
         reload.edits.halo && reload.cues.size()==p.cues.size(),L"sidecar round trip");
+    expect(!reload.edits.cursor.separate,L"old project does not draw a second arrow");
+    p.edits.cursor.separate=true;p.edits.cursor.pulse=true;
+    saveProject(raw,p,true);
+    expect(loadProject(raw,reload) && reload.edits.cursor.separate && reload.edits.cursor.pulse &&
+        reload.edits.cursor.scale==125 && reload.edits.cursor.smooth==1,L"round trip independent pointer track");
     bool rejected=false;
     try {saveProject(raw,p);} catch(...){rejected=true;}
     expect(rejected,L"no silent file overwrite");
+    // A bad extension must be rejected without indexing an unknown style.
+    auto broken=p;
+    broken.edits.cursor.color=99;
+    rejected=false;try {saveProject(raw,broken,true);}catch(...){rejected=true;}
+    expect(rejected && loadProject(raw,reload) && reload.edits.cursor.color==0,L"invalid cursor setting kept the previous project");
     auto other=raw;other.file=newName(o.folder,false);
     {std::ofstream stream(other.file,std::ios::binary);stream<<"bad input";}
     fs::copy_file(focusPath(raw.file),focusPath(other.file));
@@ -90,6 +124,7 @@ void testStudio(HINSTANCE instance) {
     if(!section.error.empty())fail(section.error);
     Project cutData;
     expect(section.result.hasProject && loadProject(section.result,cutData),L"preserve project on trim");
+    expect(cutData.edits.cursor.separate && cutData.edits.cursor.pulse,L"cursor settings survive trim");
     expect(cutData.edits.covers.size()==1 && cutData.edits.covers[0].begin==0 &&
         abs(cutData.edits.covers[0].end-1200*ms)<ms && cutData.edits.shots[0].begin==0,L"trimmed mask and shot times");
     logLine(L"Project trimmed with the source");
@@ -141,6 +176,20 @@ void testStudio(HINSTANCE instance) {
     click(116,466);
     expect(app.page==Page::Studio && app.frame.w==studioSize.w && app.desk.selected==0,L"editor from result");
     pump([&]{return !app.decoding;});
+    click(781,397);expect(app.desk.cursorPanel,L"cursor panel from editor");
+    auto& styleInApp=app.desk.data.edits.cursor;
+    click(814,161);app.select(4);
+    expect(styleInApp.shape==4,L"dot cursor");
+    click(840,207);app.select(5);
+    expect(styleInApp.scale==200,L"larger cursor");
+    click(834,247);app.select(2);
+    expect(styleInApp.smooth==2,L"cursor damping");
+    click(863,291);expect(styleInApp.color==3,L"accent swatch");
+    click(852,381);expect(!styleInApp.pulse,L"disable click pulse");
+    click(511,29);expect(styleInApp.pulse,L"undo cursor edit");
+    click(579,30);expect(!styleInApp.pulse,L"redo cursor edit");
+    click(854,381);expect(styleInApp.pulse,L"restore click pulse");
+    app.studioKey('C');expect(!app.desk.cursorPanel,L"return to zoom settings");
     click(240,168);
     expect(!app.desk.data.edits.shots.front().follow && app.desk.dirty,L"pick preview focus");
     click(508,30);expect(app.desk.data.edits.shots.front().follow,L"undo");
@@ -169,6 +218,8 @@ void testStudio(HINSTANCE instance) {
     app.back();
     app.file(raw.file);app.setupStudio(true);
     expect(app.page==Page::Studio && app.desk.data.edits.shots.front().begin>260*ms,L"reload saved timeline");
+    expect(app.desk.data.edits.cursor.shape==4 && app.desk.data.edits.cursor.scale==200 &&
+        app.desk.data.edits.cursor.smooth==2 && app.desk.data.edits.cursor.color==3,L"cursor UI edits persisted");
     app.back();app.back();app.file(raw.file);app.opt.autoSmooth=true;app.setupStudio(true);
     expect(app.page==Page::Exporting && app.job->project && app.job->interpolate,L"one-pass automatic edit");
     pump([&]{return app.page==Page::Result;},90000);

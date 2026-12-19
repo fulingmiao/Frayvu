@@ -1,5 +1,6 @@
 #include "focus.hpp"
 #include <fstream>
+#include <limits>
 
 namespace qf {
 namespace {
@@ -11,14 +12,74 @@ auto lower(const vector<Cue>& cues,Tick at) {
     return std::lower_bound(cues.begin(),cues.end(),at,[](const Cue& c,Tick t){return c.time<t;});
 }
 Pointer cursorAt(const vector<Cue>& cues,Tick t) {
-    auto it=lower(cues,t);
-    if(it!=cues.end() && it->time==t) return {it->x,it->y,it->action!=3,false};
+    auto it=lower(cues,t+1);
     if(it==cues.begin())return {};
     auto& a=*(it-1);
     if(a.action==3)return {};
     if(it==cues.end()||it->action==3||it->time-a.time>120*ms)return {a.x,a.y,true,false};
     float u=float(t-a.time)/float(it->time-a.time);
     return {std::lerp(a.x,it->x,u),std::lerp(a.y,it->y,u),true,false};
+}
+// Evaluate independently for each output time, including scrubs and GIFs.
+// Limit the neighbourhood to this continuous visit to the captured region.
+// A click pins the hotspot to its recorded location, even during a fast sweep.
+void pointerFrame(const Project& p,Tick t,FocusFrame& out) {
+    const auto& style=p.edits.cursor;
+    if(p.cues.empty() || (!style.separate && !p.edits.halo))return;
+    const auto& track=p.cues;
+    auto split=lower(track,t+1);
+    auto pos=cursorAt(track,t);
+    out.tint=style.color;
+    Tick nearClick=sec,elapsed=sec;
+    if(style.separate) {
+        auto prior=split;
+        Tick start=0,end=std::numeric_limits<Tick>::max();
+        for(int i=0;i<64 && prior!=track.begin();i++) {
+            const auto& c=*--prior;
+            if(t-c.time>450*ms)break;
+            if(c.action==3) {start=c.time;break;}
+            if(c.action==1 && elapsed==sec) {
+                nearClick=elapsed=t-c.time;
+                if(style.pulse && elapsed<420*ms) {
+                    out.click={c.x,c.y,true,false};
+                    out.pulse=float(elapsed)/(420*ms);
+                }
+            }
+        }
+        auto next=split;
+        for(int i=0;i<24 && next!=track.end() && next->time<=t+150*ms;i++,++next) {
+            if(next->action==3){end=next->time;break;}
+            if(next->action==1)nearClick=std::min(nearClick,next->time-t);
+        }
+        if(pos.inside && style.smooth>0 && nearClick>0) {
+            const Tick radius=(style.smooth==1?72:138)*ms;
+            float sx=0,sy=0,total=0;
+            for(int i=-6;i<=6;++i) {
+                Tick at=t+radius*i/6;
+                if(at<start || at>=end)continue;
+                auto point=cursorAt(track,at);
+                if(!point.inside)continue;
+                float weight=float(7-abs(i));
+                sx+=weight*point.x;sy+=weight*point.y;total+=weight;
+            }
+            if(total>0) {
+                float amount=ease(float(nearClick)/radius);
+                pos.x=std::lerp(pos.x,sx/total,amount);
+                pos.y=std::lerp(pos.y,sy/total,amount);
+            }
+        }
+        if(style.shape && pos.inside) {
+            out.tip=pos;
+            out.shape=style.shape;
+            float bounce=1.f;
+            if(style.pulse && elapsed<225*ms) {
+                float u=float(elapsed)/(225*ms);
+                bounce=1.f-.18f*std::sin(u*6.2831853f)*(1.f-u);
+            }
+            out.scale=style.scale*.01f*bounce;
+        }
+    }
+    if(p.edits.halo)out.halo=pos;
 }
 // A symmetric temporal filter is possible in an offline editor. It anticipates
 // a click and dampens rapid mouse jitter. Samples have uniform time weight even
@@ -100,9 +161,14 @@ FocusFrame viewAt(const Project& p,Tick t) {
         out.view.originX=std::clamp(c.x-target*.5f,0.f,1.f-target)*strength;
         out.view.originY=std::clamp(c.y-target*.5f,0.f,1.f-target)*strength;
     }
-    if(p.edits.halo)out.halo=cursorAt(p.cues,t);
-    for(auto& a:p.edits.covers)if(a.begin<=t && t<a.end && out.count<maxCovers)
+    pointerFrame(p,t,out);
+    for(auto& a:p.edits.covers)if(a.begin<=t && t<a.end && out.count<maxCovers) {
         out.areas[out.count++]={a.left,a.top,a.right,a.bottom};
+        auto hide=[&](Pointer& q){
+            if(q.x>=a.left && q.x<=a.right && q.y>=a.top && q.y<=a.bottom)q.inside=false;
+        };
+        hide(out.click);hide(out.tip);hide(out.halo);
+    }
     return out;
 }
 
@@ -117,6 +183,24 @@ struct Sample { Tick t; uint16_t x,y; uint32_t action; };
 struct Segment { Tick begin,end; float x,y; int percent; uint32_t follow; };
 static_assert(sizeof(FileHeader)==56 && sizeof(Sample)==16 && sizeof(Segment)==32 && sizeof(Cover)==32);
 constexpr auto problem=L"镜头文件损坏、版本过旧或与视频不匹配。原片仍可播放。";
+// A zero in the former reserved word represents a 1.1 recording.
+// Only independent cursor tracks need the extension. The old video never
+// acquires an extra arrow when opened in a newer version.
+uint32_t encodeCursor(const CursorStyle& c) {
+    if(!c.separate)return 0;
+    if(c.scale<75 || c.scale>250 || c.scale%25 || c.scale==225 || c.shape<0 || c.shape>4 || c.color<0 || c.color>3 ||
+        c.smooth<0 || c.smooth>2)fail(problem);
+    return 0x51000000u|unsigned(c.shape)|(unsigned(c.smooth)<<3)|(unsigned(c.pulse)<<5)|
+        (unsigned(c.color)<<6)|(unsigned(c.scale)<<8);
+}
+CursorStyle decodeCursor(uint32_t flags) {
+    CursorStyle c;
+    if(!flags)return c;
+    c.separate=true;c.shape=int(flags&7);c.smooth=int((flags>>3)&3);
+    c.pulse=(flags&32)!=0;c.color=int((flags>>6)&3);c.scale=int((flags>>8)&255);
+    if(encodeCursor(c)!=flags)fail(problem);
+    return c;
+}
 uint64_t fingerprint(const fs::path& path,uint64_t bytes) {
     std::ifstream f(path,std::ios::binary);
     uint64_t k=14695981039346656037ull;
@@ -149,6 +233,7 @@ bool loadProject(const Clip& clip,Project& dst) {
        fs::file_size(path)!=sizeof h+h.cues*sizeof(Sample)+h.shots*sizeof(Segment)+h.areas*sizeof(Cover) ||
        fs::file_size(clip.file)!=h.bytes || h.stamp!=fingerprint(clip.file,h.bytes))fail(problem);
     Project next;
+    next.edits.cursor=decodeCursor(h.reserved);
     next.edits.easing=int(h.easing);next.edits.halo=h.halo!=0;
     next.cues.reserve(h.cues);
     Tick last=0;
@@ -187,7 +272,7 @@ void trimProject(const Clip& source,Tick start,Clip& excerpt) {
         Tick end=start+excerpt.duration;
         Project kept;
         auto& e=kept.edits;
-        e.halo=p.edits.halo;e.easing=p.edits.easing;
+        e.halo=p.edits.halo;e.easing=p.edits.easing;e.cursor=p.edits.cursor;
         auto cursor=cursorAt(p.cues,start);
         if(cursor.inside)sampleCursor(kept,cursor,0,false);
         for(auto sample:p.cues)if(sample.time>=start && sample.time<end && kept.cues.size()<maxCues) {
@@ -224,7 +309,7 @@ void saveProject(const Clip& clip,const Project& p,bool replace) {
     }
     auto bytes=fs::file_size(clip.file);
     FileHeader h{magic,bytes,fingerprint(clip.file,bytes),clip.duration,uint32_t(p.cues.size()),
-        uint32_t(p.edits.shots.size()),uint32_t(p.edits.covers.size()),uint32_t(p.edits.easing),p.edits.halo};
+        uint32_t(p.edits.shots.size()),uint32_t(p.edits.covers.size()),uint32_t(p.edits.easing),p.edits.halo,encodeCursor(p.edits.cursor)};
     auto temp=path;temp+=L"."+to_wstring(clockNow())+L".tmp";
     constexpr auto error=L"没有保存镜头设置。请检查原片文件夹的写入权限和可用空间。";
     HANDLE out=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
