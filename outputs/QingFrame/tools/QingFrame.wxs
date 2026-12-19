@@ -44,7 +44,7 @@
       <Directory Id="ProgramMenuFolder">
         <Component Id="StartEntry" Guid="{19AF1F88-4CE1-4924-B6BD-3F3F94B4455A}" Win64="yes">
           <Shortcut Id="StartShortcut" Name="轻帧录屏" Target="[INSTALLFOLDER]QingFrame.exe" WorkingDirectory="INSTALLFOLDER"
-                    Description="录制屏幕、编辑镜头和补帧" Icon="Frame.ico" />
+                    Description="录制屏幕、画笔标注、白板讲解和补帧" Icon="Frame.ico" />
           <RegistryValue Root="HKCU" Key="Software\QingFrame\Installer" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
@@ -79,7 +79,7 @@
       <Dialog Id="QFStart" Width="344" Height="201" Title="[ProductName] 安装">
         <Control Id="Logo" Type="Icon" IconSize="48" X="16" Y="13" Width="28" Height="28" Text="QFLogo" />
         <Control Id="Heading" Type="Text" X="50" Y="17" Width="278" Height="24" Text="{\QFTitle}轻帧录屏   [ProductVersion]" />
-        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="录完再选放大时间、鼠标图案和背景。&#13;&#10;可切换浅色和深色界面，补帧目标可选 24 至 240 帧/秒。" />
+        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="录制时可用画笔圈出重点，切到白板手写讲解。&#13;&#10;录完再选放大时间、鼠标和背景，补帧可选 24 至 240 帧/秒。" />
         <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]QingFrame\" />
         <Control Id="Desktop" Type="CheckBox" X="17" Y="111" Width="310" Height="17"
                  Property="DESKTOPLINK" CheckBoxValue="1" Text="在桌面创建快捷方式" />
@@ -119,7 +119,7 @@
       </Dialog>
       <Dialog Id="QFDone" Width="344" Height="136" Title="[ProductName]">
         <Control Id="Heading" Type="Text" X="17" Y="14" Width="310" Height="28" Text="{\QFTitle}操作已完成" />
-        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开轻帧录屏。&#13;&#10;试试「录后选择」，录完再决定何时放大、是否显示鼠标。">
+        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开轻帧录屏。&#13;&#10;开始录制后，点悬浮条的「画笔」或「白板」即可标注。">
           <Condition Action="hide">REMOVE="ALL"</Condition>
         </Control>
         <Control Id="Gone" Type="Text" X="17" Y="46" Width="310" Height="38" Text="轻帧录屏已卸载。你的录制文件和偏好设置已保留。">
