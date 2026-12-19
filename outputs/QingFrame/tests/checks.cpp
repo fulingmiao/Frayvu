@@ -65,6 +65,7 @@ void colors(const Image& image) {
     expect(pixel(24,image.h-24,0)>190 && pixel(24,image.h-24,2)<90,L"blue tile or upside-down");
 }
 #include "board.hpp"
+#include "lesson.hpp"
 #include "workflow.hpp"
 #include "studio.hpp"
 #include "backdrops.hpp"
@@ -417,15 +418,23 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         return code;
     }
     WNDCLASSW c{};
-    c.lpfnWndProc=fixtureProc; c.hInstance=instance; c.lpszClassName=L"QingFrame.Colors";
+    bool lesson=wstring(args)==L"board";
+    c.lpfnWndProc=lesson?lessonProc:fixtureProc; c.hInstance=instance; c.lpszClassName=L"QingFrame.Colors";
     RegisterClassW(&c);
     bool workflow=wstring(args)==L"workflow";
     bool extended=wstring(args)==L"endurance";
     HWND h=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,c.lpszClassName,L"轻帧  ·  动态测试图",WS_POPUP,
-        54,100,workflow?1920:extended?1280:768,workflow?1080:extended?720:432,nullptr,nullptr,instance,nullptr);
+        54,100,workflow?1920:(extended||lesson)?1280:768,workflow?1080:(extended||lesson)?720:432,nullptr,nullptr,instance,nullptr);
     DWORD corner=1;
     DwmSetWindowAttribute(h,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof corner);
     SetWindowPos(h,HWND_BOTTOM,0,0,0,0,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
+    if(lesson) {
+        int code=0;
+        UpdateWindow(h);
+        try {testInkRecording(instance,h);logLine(L"PASS");}
+        catch (...) {logLine(L"ERROR  "+describe()); code=1;}
+        DestroyWindow(h); MFShutdown();winrt::uninit_apartment();return code;
+    }
     SetTimer(h,1,16,nullptr);
     if (workflow) {
         int code=0;
