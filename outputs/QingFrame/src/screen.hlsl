@@ -4,6 +4,7 @@ Texture2D<float4> source : register(t0);
 Texture2D<float4> camera : register(t1);
 Texture2D<float4> wallpaper : register(t2);
 Texture2D<float4> tipPixels : register(t3);
+Texture2D<float4> liveInk : register(t4);
 SamplerState linearEdge : register(s0);
 cbuffer Layout : register(b0) {
     float4 canvas;       // width, height, window-fit scale xy
@@ -11,7 +12,7 @@ cbuffer Layout : register(b0) {
     float4 view;         // zoom origin xy, visible span, corner radius
     float4 click;        // captured coord xy, age [0,1], ring radius
     float4 cam;          // bubble center px, radius, mirror (+1/-1)
-    float4 misc;         // camera aspect crop xy, style, reserved
+    float4 misc;         // camera aspect crop xy, style, ink (0 none, 1 screen, 2 white)
     float4 layerCenter;  // video midpoint xy
     float4 paperBox;     // background origin and extent, in canvas fractions
     float4 safeArea;     // texture center bounds, to avoid adjacent pixels on a crop
@@ -68,6 +69,13 @@ float4 composite(Vertex v) : SV_TARGET {
         float glow = saturate((r-d)*.45) * .18;
         rgb = lerp(rgb,float3(.015,.18,.17),saturate(3.8 - rim) * .32 * (1.-click.z));
         rgb = lerp(rgb,float3(.28,1.,.82),(saturate(2.1-rim)*.87 + glow)*(1.-click.z));
+    }
+    // The interactive windows are excluded from WGC. Ink follows the source
+    // through area crops and zoom, before the video frame, wallpaper and camera.
+    if (misc.w > .5) {
+        float4 mark = liveInk.SampleLevel(linearEdge,src,0);
+        float3 paper = misc.w > 1.5 ? float3(1.,1.,1.) : rgb;
+        rgb = mark.rgb + paper * (1. - mark.a);
     }
     rgb = frameLayer(v.uv,rgb);
     if (cam.z > 0.) {

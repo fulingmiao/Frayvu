@@ -78,7 +78,7 @@ void run(const Target& target, Options o, State& st, bool still) {
     Tick sampleAt=0;
     const Tick step=sec/o.fps;
     Tick videoIndex=1, audioTime=0, base=0, at=0, nextCheck=2*sec;
-    bool suspended=false, held=false;
+    bool suspended=false, held=false, drawing=false;
     int frames=1;
     auto sendSound = [&](Tick end) {
         if (!clip.hasAudio) return;
@@ -131,10 +131,16 @@ void run(const Target& target, Options o, State& st, bool still) {
             }
             // Leave 80 ms to align differently buffered WASAPI endpoints to one clock.
             sendSound(at-80*ms);
+            if(drawing!=st.ink.drawing.load()) {
+                drawing=!drawing;
+                movement={};
+                if(o.studio && drawing)sampleCursor(studio,{},at,false);
+                sampleAt=at;
+            }
             bool wantsPointer=o.follow||o.ripple||o.studio;
             const bool down=wantsPointer && ((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000);
             bool action=st.manual.exchange(false);
-            if (action || (down&&!held) || (o.studio && at>=sampleAt)) {
+            if (!drawing && (action || (down&&!held) || (o.studio && at>=sampleAt))) {
 #ifdef QF_TEST
                 Pointer pos=st.pointerFixture?st.pointerFixture(at):mousePosition(t,down&&!held);
 #else
@@ -163,8 +169,8 @@ void run(const Target& target, Options o, State& st, bool still) {
                 videoIndex=std::max(videoIndex,at*o.fps/sec);
                 Tick timestamp=videoIndex*sec/o.fps;
                 Pointer pos{};
-                if (o.follow || at-movement.lastZoom<4*sec) pos=mousePosition(t,false);
-                graph.render(movement.evaluate(o,pos,at,false),timestamp);
+                if (!drawing && (o.follow || at-movement.lastZoom<4*sec)) pos=mousePosition(t,false);
+                graph.render(drawing ? Effects{} : movement.evaluate(o,pos,at,false),timestamp,&st.ink);
                 film.video(graph,timestamp,(videoIndex+1)*sec/o.fps-timestamp);
                 st.frames=++frames;
                 videoIndex++;

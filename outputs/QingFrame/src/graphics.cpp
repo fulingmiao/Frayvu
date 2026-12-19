@@ -58,6 +58,42 @@ struct CaptureGraph::Impl {
     RT colorTarget, packedTarget, sourceTarget;
     std::unique_ptr<Camera> camera;
 
+    Tex inkPixels;
+    View inkView;
+    Dims inkSize{};
+    bool whiteboard{}, cursorSuppressed{};
+    void readInk(InkFeed& feed) {
+        if (!feed.changed.load()) return;
+        std::lock_guard lock(feed.guard);
+        auto s=feed.size;
+        if (!feed.visible || feed.pixels.empty()) {
+            inkView=nullptr;inkPixels=nullptr;inkSize={};
+        } else {
+            RECT r=feed.dirty;
+            if(!inkPixels || inkSize.w!=s.w || inkSize.h!=s.h) {
+                auto next=texture(s,bgra,D3D11_BIND_SHADER_RESOURCE);
+                View view;
+                check_hresult(dev->CreateShaderResourceView(next.get(),nullptr,view.put()));
+                inkPixels=std::move(next);inkView=std::move(view);inkSize=s;
+                r={0,0,s.w,s.h};
+            }
+            if (!IsRectEmpty(&r)) {
+                D3D11_BOX box{UINT(r.left),UINT(r.top),0,UINT(r.right),UINT(r.bottom),1};
+                const auto start=feed.pixels.data()+size_t(r.top)*s.w+r.left;
+                dc->UpdateSubresource(inkPixels.get(),0,&box,start,s.w*4,0);
+            }
+        }
+        whiteboard=feed.white;
+        feed.dirty={};feed.changed=false;
+    }
+    void suppressCursor(bool hide) {
+        if(!opt.cursor || hide==cursorSuppressed || !session) return;
+        if(auto v=session.try_as<wc::IGraphicsCaptureSession2>()) {
+            try { v.IsCursorCaptureEnabled(!hide); } catch(const winrt::hresult_error&) {}
+        }
+        cursorSuppressed=hide;
+    }
+
     ~Impl() {
         try { if (item && token.value) item.Closed(token); } catch (...) {}
         try { if (session) session.Close(); } catch (...) {}
@@ -182,11 +218,11 @@ struct CaptureGraph::Impl {
         dc->PSSetSamplers(0,1,&s);
         ID3D11RenderTargetView* rt = dest.get();
         dc->OMSetRenderTargets(1,&rt,nullptr);
-        ID3D11ShaderResourceView* views[] = {src.get(),pip.get(),wall.get(),tipTexture.get()};
-        dc->PSSetShaderResources(0,4,views);
+        ID3D11ShaderResourceView* views[] = {src.get(),pip.get(),wall.get(),tipTexture.get(),inkView.get()};
+        dc->PSSetShaderResources(0,UINT(std::size(views)),views);
         dc->Draw(3,0);
-        views[0] = views[1] = views[2] = views[3] = nullptr;
-        dc->PSSetShaderResources(0,4,views);
+        views[0] = views[1] = views[2] = views[3] = views[4] = nullptr;
+        dc->PSSetShaderResources(0,UINT(std::size(views)),views);
         dc->OMSetRenderTargets(0,nullptr,nullptr);
     }
     void updateCamera() {
@@ -341,6 +377,7 @@ Dims CaptureGraph::sourceSize() const {return g->sourceTarget?g->input:g->out;}
 ID3D11Device* CaptureGraph::device() const { return g->dev.get(); }
 Dims CaptureGraph::size() const { return g->out; }
 bool CaptureGraph::update(bool start, State& state) {
+    if (!g->still) g->suppressCursor(state.ink.drawing.load());
     const Tick until = clockNow()+ (g->camera ? 9 : 5)*sec;
     for (;;) {
         if (state.finish && start) return false;
@@ -416,9 +453,11 @@ void CaptureGraph::apply(const FocusFrame& look) {
     settings=nullptr;
     g->dc->PSSetConstantBuffers(1,1,&settings);
 }
-void CaptureGraph::render(Effects fx,Tick at) {
+void CaptureGraph::render(Effects fx,Tick at,InkFeed* ink) {
     if(!g->still)g->loadBackdrop(g->opt.backdrop,at);
-    auto cb = g->layout(fx);
+    if(ink)g->readInk(*ink);
+    auto cb = g->layout(ink && ink->drawing ? Effects{} : fx);
+    if(g->inkView)cb.misc.w=g->whiteboard?2.f:1.f;
     g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&cb,0,0);
     g->draw(g->colorTarget,g->mix,g->source,g->out);
 }

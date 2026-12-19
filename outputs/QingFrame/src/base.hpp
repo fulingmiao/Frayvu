@@ -195,7 +195,29 @@ struct Pointer {
     float x{.5f}, y{.5f};
     bool inside{}, clicked{};
 };
+// Written by the annotation window and consumed by the capture thread.
+// Pixels are premultiplied BGRA in the selected source's coordinate system.
+// An idle recorder owns no drawing surface and never takes this lock.
+struct InkFeed {
+    std::atomic<bool> drawing{}, changed{};
+    std::mutex guard;
+    Dims size{};
+    vector<uint32_t> pixels;
+    RECT dirty{};
+    bool visible{}, white{};
+    void publish(RECT r) { // caller owns guard
+        if (!IsRectEmpty(&r)) UnionRect(&dirty,&dirty,&r);
+        changed.store(true);
+    }
+    void reset() {
+        std::lock_guard lock(guard);
+        drawing=false; changed=false;
+        white=visible=false; dirty={}; size={};
+        vector<uint32_t>{}.swap(pixels);
+    }
+};
 struct State {
+    InkFeed ink;
 #ifdef QF_TEST
     std::function<Pointer(Tick)> pointerFixture;
 #endif
@@ -207,6 +229,7 @@ struct State {
     Clip result;
     wstring error;
     void reset() {
+        ink.reset();
         finish = false; pause = false; manual = false; ready = false; saving = false;
         hiddenTarget = false; elapsed = 0; level = 0; frames = 0;
         micMuted = false; systemMuted = false;

@@ -57,7 +57,7 @@ public:
     Dims sourceSize() const;
     bool update(bool start, State& control);
     void refreshFirstFrame();
-    void render(Effects, Tick at=0);
+    void render(Effects, Tick at=0, InkFeed* ink=nullptr);
     Pointer mapPointer(Pointer) const;
     void upload(const Image&);
     void apply(const FocusFrame&);
