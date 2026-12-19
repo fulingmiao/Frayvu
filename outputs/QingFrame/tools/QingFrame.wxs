@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{3BB833E5-FE76-4CE5-AB1E-BE34A5C5EF71}" Name="轻帧录屏" Language="2052" Codepage="936" Version="$(var.Version)"
+  <Product Id="{01A28CCB-FDE2-7E9B-9CF7-A0871E3753B1}" Name="轻帧录屏" Language="2052" Codepage="936" Version="$(var.Version)"
            Manufacturer="QingFrame" UpgradeCode="{9AD1FDE2-F93F-4D55-81F7-167E98E8D51B}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
              Platform="x64" SummaryCodepage="936" Description="轻帧录屏 Windows x64" />
