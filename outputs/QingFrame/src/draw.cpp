@@ -1,0 +1,299 @@
+#include "draw.hpp"
+namespace qf {
+namespace {
+auto color(Color c,float a=1.f) { return D2D1::ColorF(c,a); }
+}
+Canvas::Canvas() {
+    check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.put()));
+    check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(write.put())));
+    auto props=D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND,D2D1_CAP_STYLE_ROUND,D2D1_CAP_STYLE_ROUND,D2D1_LINE_JOIN_ROUND);
+    check_hresult(factory->CreateStrokeStyle(props,nullptr,0,round.put()));
+}
+void Canvas::create() {
+    auto fmt=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE);
+    auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,fmt,96,96);
+    check_hresult(factory->CreateDCRenderTarget(&props,dc.put()));
+    check_hresult(dc->CreateSolidColorBrush(color(0),solid.put()));
+}
+ID2D1SolidColorBrush* Canvas::brush(Color c,float alpha) {
+    solid->SetColor(color(c,alpha)); return solid.get();
+}
+void Canvas::begin(HDC h,int w,int ht,float dpi) {
+    if (!dc) create();
+    RECT r{0,0,w,ht};
+    check_hresult(dc->BindDC(h,&r));
+    dc->SetDpi(dpi,dpi);
+    dc->BeginDraw();
+    dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc->Clear(color(ink::bg));
+    dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+}
+void Canvas::end() {
+    HRESULT hr=dc->EndDraw();
+    if (hr==D2DERR_RECREATE_TARGET) {solid=nullptr; dc=nullptr;}
+    else check_hresult(hr);
+}
+void Canvas::box(Box r,float radius,Color c,float alpha) {
+    if (r.w<=0 || r.h<=0) return;
+    if (radius>0) dc->FillRoundedRectangle({r.rect(),radius,radius},brush(c,alpha));
+    else dc->FillRectangle(r.rect(),brush(c,alpha));
+}
+void Canvas::stroke(Box r,float rad,Color c,float thick,float alpha) {
+    dc->DrawRoundedRectangle({r.rect(),rad,rad},brush(c,alpha),thick);
+}
+void Canvas::gradient(Box r,float radius,Color a,Color b,bool vertical) {
+    D2D1_GRADIENT_STOP stops[]={{0,color(a)},{1,color(b)}};
+    com_ptr<ID2D1GradientStopCollection> collection;
+    check_hresult(dc->CreateGradientStopCollection(stops,2,collection.put()));
+    com_ptr<ID2D1LinearGradientBrush> bg;
+    auto coords=D2D1::LinearGradientBrushProperties({r.x,r.y},vertical?Pt{r.x,r.bottom()}:Pt{r.right(),r.y});
+    check_hresult(dc->CreateLinearGradientBrush(coords,collection.get(),bg.put()));
+    dc->FillRoundedRectangle({r.rect(),radius,radius},bg.get());
+}
+void Canvas::dot(float x,float y,float radius,Color c,float alpha) {
+    dc->FillEllipse({{x,y},radius,radius},brush(c,alpha));
+}
+void Canvas::ring(float x,float y,float radius,Color c,float thick,float alpha) {
+    dc->DrawEllipse({{x,y},radius,radius},brush(c,alpha),thick);
+}
+void Canvas::line(Pt a,Pt b,Color c,float thick,float alpha) {
+    dc->DrawLine(a,b,brush(c,alpha),thick,round.get());
+}
+void Canvas::poly(std::initializer_list<Pt> points,Color c,bool filled,float thick,float alpha) {
+    if (points.size()<2) return;
+    com_ptr<ID2D1PathGeometry> path;
+    com_ptr<ID2D1GeometrySink> sink;
+    check_hresult(factory->CreatePathGeometry(path.put()));
+    check_hresult(path->Open(sink.put()));
+    sink->BeginFigure(*points.begin(),filled ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddLines(points.begin()+1,UINT32(points.size()-1));
+    sink->EndFigure(filled ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+    check_hresult(sink->Close());
+    if (filled) dc->FillGeometry(path.get(),brush(c,alpha));
+    else dc->DrawGeometry(path.get(),brush(c,alpha),thick,round.get());
+}
+com_ptr<IDWriteTextLayout> Canvas::layout(const wstring& text,float width,float height,float size,int weight,Align align,bool wrap) {
+    int key=int(size*10)*1000+weight;
+    auto& font=fonts[key];
+    if (!font) {
+        check_hresult(write->CreateTextFormat(L"Microsoft YaHei UI",nullptr,DWRITE_FONT_WEIGHT(weight),
+            DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"zh-CN",font.put()));
+        font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        com_ptr<IDWriteInlineObject> dot;
+        if (SUCCEEDED(write->CreateEllipsisTrimmingSign(font.get(),dot.put()))) {
+            DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
+            font->SetTrimming(&trim,dot.get());
+        }
+    }
+    com_ptr<IDWriteTextLayout> l;
+    check_hresult(write->CreateTextLayout(text.c_str(),UINT32(text.size()),font.get(),width,height,l.put()));
+    if (align!=Align::Left) l->SetTextAlignment(align==Align::Center?DWRITE_TEXT_ALIGNMENT_CENTER:DWRITE_TEXT_ALIGNMENT_TRAILING);
+    if (wrap) l->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    return l;
+}
+void Canvas::text(const wstring& s,Box r,float size,Color c,int weight,Align align,bool wrap) {
+    if (s.empty() || r.w<=0 || r.h<=0) return;
+    auto l=layout(s,r.w,r.h,size,weight,align,wrap);
+    dc->DrawTextLayout({r.x,r.y},l.get(),brush(c),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+float Canvas::measure(const wstring& s,float size,int weight) {
+    auto l=layout(s,16384,100,size,weight,Align::Left,false);
+    DWRITE_TEXT_METRICS met{};
+    check_hresult(l->GetMetrics(&met));
+    return met.widthIncludingTrailingWhitespace;
+}
+void Canvas::clip(Box r) { dc->PushAxisAlignedClip(r.rect(),D2D1_ANTIALIAS_MODE_ALIASED); }
+void Canvas::unclip() { dc->PopAxisAlignedClip(); }
+void Canvas::toggle(Box b,bool on,bool hover) {
+    box(b,b.h*.5f,on?(hover?0x008072:0x0b9b80):(hover?0xa1afb1:0xc6d0d1));
+    float x=on?b.right()-b.h*.5f:b.x+b.h*.5f;
+    dot(x,b.cy()+.65f,b.h*.5f-2.4f,0x102e2d,.14f);
+    dot(x,b.cy(),b.h*.5f-2.6f,0xffffff);
+}
+void Canvas::card(Box b,float r,Color c) {
+    box(b.offset(0,2),r,0x153430,.025f);
+    box(b,r,c);
+    stroke(b.inset(.5f),r,ink::border,.85f);
+}
+void Canvas::image(const Image& im,Box r,float radius,bool cover) {
+    if (!im) return;
+    com_ptr<ID2D1Bitmap> bmp;
+    auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE));
+    check_hresult(dc->CreateBitmap({UINT32(im.w),UINT32(im.h)},im.bgra.data(),im.w*4,props,bmp.put()));
+    float factor=cover?std::max(r.w/im.w,r.h/im.h):std::min(r.w/im.w,r.h/im.h);
+    Box dst{r.cx()-factor*im.w*.5f,r.cy()-factor*im.h*.5f,factor*im.w,factor*im.h};
+    com_ptr<ID2D1RoundedRectangleGeometry> frame;
+    if (radius>0) {
+        check_hresult(factory->CreateRoundedRectangleGeometry({r.rect(),radius,radius},frame.put()));
+        dc->PushLayer(D2D1::LayerParameters(r.rect(),frame.get()),nullptr);
+    } else clip(r);
+    dc->DrawBitmap(bmp.get(),dst.rect(),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    if (radius>0) dc->PopLayer(); else unclip();
+}
+
+void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
+    D2D1_MATRIX_3X2_F old;
+    dc->GetTransform(&old);
+    dc->SetTransform(D2D1::Matrix3x2F::Scale(size/24,size/24)*D2D1::Matrix3x2F::Translation(x,y)*old);
+    const float s=1.83f;
+    auto wire=[&](std::initializer_list<Pt> points){poly(points,c,false,s);};
+    auto fill=[&](std::initializer_list<Pt> points){poly(points,c,true);};
+    auto rect=[&](float l,float top,float w,float h,float r=2.f){stroke({l,top,w,h},r,c,s);};
+    auto bar=[&](float a,float b,float d,float e){line({a,b},{d,e},c,s);};
+    auto corners=[&]{
+        wire({{3,8},{3,3},{8,3}}); wire({{16,3},{21,3},{21,8}});
+        wire({{3,16},{3,21},{8,21}}); wire({{16,21},{21,21},{21,16}});
+    };
+    auto slash=[&]{bar(3,3,21,21);};
+    switch (id) {
+    case Mark::Logo:
+        gradient({0,0,24,24},6,0x17b595,0x007365,true);
+        poly({{4.9f,10.8f},{4.9f,7.5f},{5.25f,6.3f},{6.4f,5.2f},{7.6f,4.9f},{12,4.9f}},0xffffff,false,1.7f);
+        poly({{19.1f,13.2f},{19.1f,16.5f},{18.75f,17.7f},{17.6f,18.8f},{16.4f,19.1f},{12,19.1f}},0xffffff,false,1.7f);
+        dot(12,12,4.1f,0xffffff); dot(18.9f,5.1f,1.72f,0xffd38d); break;
+    case Mark::Library:
+        wire({{3,5},{3,10},{8,10}});
+        wire({{3.3f,9.7f},{4.3f,6.8f},{7,4.1f},{10,3},{14,3},{17,4.1f},{19.9f,7},{21,10},{21,14},
+              {19.7f,17.4f},{17,20},{13.8f,21},{10,21},{7,19.8f},{4.5f,17.6f}});
+        wire({{12,7.2f},{12,12.3f},{15.1f,14.2f}}); break;
+    case Mark::Settings:
+        ring(12,12,3.15f,c,s);
+        for (int i=0;i<8;i++) {
+            float a=i*.78539816f;
+            auto p=[&](float radius,float d){return Pt{12+radius*std::cos(a+d),12+radius*std::sin(a+d)};};
+            wire({p(7.9f,-.39f),p(8,-.24f),p(10,-.16f),p(10,.16f),p(8,.24f),p(7.9f,.39f)});
+        } break;
+    case Mark::Minus: bar(5,12,19,12); break;
+    case Mark::Close: bar(5.5f,5.5f,18.5f,18.5f); bar(18.5f,5.5f,5.5f,18.5f); break;
+    case Mark::Back: wire({{11,5},{4,12},{11,19}});bar(4,12,21,12); break;
+    case Mark::Folder:
+        wire({{2.5f,9},{2.5f,6},{3.8f,4.5f},{9,4.5f},{11.8f,7},{19.8f,7},{21.5f,8.5f},{21.5f,18},{20,19.6f},
+              {4,19.6f},{2.5f,18},{2.5f,9},{13,9}}); break;
+    case Mark::Next:wire({{9,5},{16,12},{9,19}});break;
+    case Mark::Drop: case Mark::Down: wire({{5,9},{12,16},{19,9}});break;
+    case Mark::Up:wire({{5,15},{12,8},{19,15}});break;
+    case Mark::Display: rect(2,3.5f,20,13.5f,2.3f); bar(12,17,12,20.8f);bar(8,20.8f,16,20.8f);break;
+    case Mark::Window:
+        rect(2.5f,3.5f,19,17,2.5f); bar(2.5f,9,21.5f,9); dot(6,6.3f,.91f,c); dot(9.2f,6.3f,.91f,c); break;
+    case Mark::Region: corners(); bar(11,3,13,3); bar(11,21,13,21);bar(3,11,3,13);bar(21,11,21,13);break;
+    case Mark::Speaker: case Mark::SpeakerOff: case Mark::Volume:
+        wire({{11.4f,4},{6,8.6f},{2.7f,8.6f},{2.7f,15.4f},{6,15.4f},{11.4f,20},{11.4f,4}});
+        if (id==Mark::SpeakerOff) {bar(16,10,21,15);bar(16,15,21,10);}
+        else {wire({{15,8.3f},{16.4f,10.2f},{16.7f,12},{16.4f,13.8f},{15,15.7f}});
+              wire({{18.3f,5.5f},{20.2f,8},{21,10.4f},{21,13.6f},{20.2f,16},{18.3f,18.5f}});}break;
+    case Mark::Microphone:case Mark::MicOff:
+        rect(8.6f,2.3f,6.8f,12,3.4f);
+        wire({{5,11.5f},{5.5f,13.8f},{6.8f,15.8f},{9.1f,17.3f},{12,17.8f},{14.8f,17.3f},{17.2f,15.8f},{18.5f,13.8f},{19,11.5f}});
+        bar(12,18,12,21.8f);bar(9,21.8f,15,21.8f);if (id==Mark::MicOff) slash();break;
+    case Mark::Camera:case Mark::CameraOff:case Mark::Video:
+        rect(2,5.5f,13.7f,13,2.5f);
+        wire({{16,10},{21.7f,6.4f},{21.7f,17.6f},{16,14}});
+        if (id==Mark::CameraOff) slash();break;
+    case Mark::Timer:ring(12,13.5f,8.1f,c,s);bar(9,2,15,2);bar(18,7,20,5);bar(12,13.5f,14.9f,9.9f);break;
+    case Mark::Clock:ring(12,12,9.2f,c,s);wire({{12,6.6f},{12,12.7f},{15.6f,14.6f}});break;
+    case Mark::Quality:
+        rect(2.1f,4.2f,19.8f,15.6f,2.7f);bar(6.4f,9,6.4f,15);bar(10.3f,9,10.3f,15);bar(6.4f,12,10.3f,12);
+        wire({{13.8f,9},{13.8f,15},{16.2f,15},{17.7f,13.4f},{17.7f,10.6f},{16.2f,9},{13.8f,9}});break;
+    case Mark::Cursor:
+        wire({{4.1f,3.2f},{10.3f,20.9f},{13,13},{20.9f,10.3f},{4.1f,3.2f}});bar(14,14,20.4f,20.4f);break;
+    case Mark::Screenshot:
+        wire({{2.3f,9},{2.3f,7.9f},{3.3f,6.8f},{7.1f,6.8f},{8.7f,4},{15.3f,4},{16.9f,6.8f},{20.7f,6.8f},{21.7f,8},
+              {21.7f,18.4f},{20.2f,20},{3.8f,20},{2.3f,18.4f},{2.3f,9}});
+        ring(12,13,3.7f,c,s);break;
+    case Mark::Record:ring(12,12,9.4f,c,1.85f);dot(12,12,5.5f,c);break;
+    case Mark::Play:fill({{6.3f,3.5f},{21,12},{6.3f,20.5f}});break;
+    case Mark::Pause:box({5,4,5,16},1.3f,c);box({14,4,5,16},1.3f,c);break;
+    case Mark::Stop:box({4,4,16,16},3.2f,c);break;
+    case Mark::Check:wire({{4.5f,12.5f},{10,18},{20,6.5f}});break;
+    case Mark::Plus:bar(4,12,20,12);bar(12,4,12,20);break;
+    case Mark::Refresh:
+        wire({{20.6f,9.2f},{19,6.3f},{16,4.1f},{13,3.2f},{9,3.7f},{6,5.4f},{4,8.5f},{3.4f,12},{4,15.5f},
+              {6,18.5f},{9.3f,20.4f},{12.8f,20.8f},{16.5f,19.7f},{19.5f,17},{20.7f,14.2f}});
+        wire({{21,4},{21,9.5f},{15.5f,9.5f}});break;
+    case Mark::Copy:
+        rect(8,8,13,13,2.5f);wire({{5,16},{3.2f,14.5f},{3.2f,5},{5,3.2f},{14.5f,3.2f},{16,5}});break;
+    case Mark::Edit:case Mark::Crop:
+        ring(6,6,3.4f,c,s);ring(6,18,3.4f,c,s);bar(8.8f,8.3f,21,20.5f);bar(8.8f,15.7f,21,3.5f);break;
+    case Mark::Grip: for (float u:{9.f,15.f}) for(float v:{6.f,12.f,18.f}) dot(u,v,1.4f,c);break;
+    case Mark::Keyboard:
+        rect(2,5,20,14);bar(8,15.5f,16,15.5f);
+        for(float u=6;u<20;u+=4) {dot(u,9,1,c);dot(u,12,1,c);}break;
+    case Mark::Arrow:wire({{7,5},{19,5},{19,17}});bar(19,5,5,19);break;
+    case Mark::Image:
+        rect(3,3,18,18,3);dot(8.5f,8.5f,1.8f,c);wire({{4,18},{9,13},{12,16},{17,11},{21,15}});break;
+    case Mark::Info:ring(12,12,9,c,s);bar(12,11,12,17);dot(12,7.5f,1.1f,c);break;
+    case Mark::Color: ring(12,12,9,c,s);dot(8,9,1.4f,c);dot(12,7,1.4f,c);dot(16,9,1.4f,c);dot(12,15,2.2f,c);break;
+    case Mark::Focus:ring(10,10,7.1f,c,s);bar(15.5f,15.5f,21.5f,21.5f);bar(7,10,13,10);bar(10,7,10,13);break;
+    case Mark::Audio:for (int j=0;j<5;j++) {float h=9.f-std::abs(j-2)*3.f;bar(4.f+j*4,12-h,4.f+j*4,12+h);}break;
+    default:dot(5,12,1.65f,c);dot(12,12,1.65f,c);dot(19,12,1.65f,c);break;
+    }
+    dc->SetTransform(old);
+}
+
+// A small original landscape, drawn at the current DPI without shipping bitmap assets.
+void Canvas::landscape(Box b) {
+    D2D1_MATRIX_3X2_F old;
+    dc->GetTransform(&old);
+    dc->SetTransform(D2D1::Matrix3x2F::Scale(b.w/410,b.h/116)*D2D1::Matrix3x2F::Translation(b.x,b.y)*old);
+    const Box full{0,0,410,116};
+    com_ptr<ID2D1RoundedRectangleGeometry> mask;
+    check_hresult(factory->CreateRoundedRectangleGeometry({full.rect(),15,15},mask.put()));
+    dc->PushLayer(D2D1::LayerParameters(full.rect(),mask.get()),nullptr);
+    gradient(full,0,0xb8e7dc,0xffefd0,true);
+    dot(311,43,30,0xfff6c8,.18f);
+    dot(311,43,23.4f,0xfff9ca,.4f);
+    dot(311,43,18.4f,0xffcc89);
+    dot(311,41.6f,17.2f,0xffda96);
+    const Color haze=0xfffae6;
+    box({268,36,32,1.6f},.8f,haze,.6f);
+    box({287,40,22,1.4f},.7f,haze,.7f);
+    box({348,22,29,1.4f},.7f,haze,.47f);
+    box({352,25,13,1.2f},.6f,haze,.47f);
+    poly({{158,77},{201,60},{219,62},{246,51},{252,52},{266,45},{281,48},{288,53},{298,54},{322,66},
+          {363,61},{370,54},{405,47},{412,49},{412,100},{166,100}},0xb3d6bf,true);
+    poly({{227,88},{258,72},{272,69},{296,55},{306,57},{316,52},{323,54},{339,44},{348,41},{360,33},
+          {367,35},{376,42},{389,46},{410,40},{410,96},{227,96}},0x82bdad,true);
+    poly({{318,64},{342,45},{349,41},{360,33},{356,40},{355,45},{350,50},{346,51},{343,55},{339,54},{334,59}},0xd7e6cc,true);
+    poly({{360,33},{366,34},{378,43},{391,47},{412,54},{412,68},{378,64},{375,56},{369,54},{365,48},{361,43}},0x609f97,true);
+    poly({{120,83},{205,55},{228,58},{247,63},{251,62},{270,69},{282,71},{297,77},{314,81},{325,91},{120,98}},
+          0x88bfaa,true);
+    poly({{185,78},{201,71},{218,68},{231,70},{240,74},{258,76},{282,81},{295,89},{305,93},{175,97}},0x4b9a8c,true);
+    poly({{275,89},{300,79},{321,72},{333,72},{345,68},{364,62},{379,52},{392,48},{410,45},{410,101},{283,98}},
+          0x428f84,true);
+    gradient({130,85,280,32},0,0xb8dfc6,0x60b5a8,true);
+    for(int i=0;i<25;i++) {
+        float x=float(224+(i*43)%152), y=float(87+(i*11)%29), w=float(4+(i*5)%29);
+        line({x,y},{x+w,y},i%3?0xf9f8d0:0x1d8e81,.9f,i%3?.46f:.32f);
+    }
+    poly({{181,74},{211,78},{223,80},{238,84},{251,85},{268,89},{281,95},{188,96}},0x397f73,true);
+    poly({{301,86},{321,82},{343,80},{365,73},{393,65},{410,57},{410,90},{330,87}},0x1a6b65,true);
+    poly({{312,117},{333,107},{348,102},{363,94},{374,94},{395,82},{410,78},{410,117}},0x104e4e,true);
+    auto tree=[&](float x,float y,float h,Color tint) {
+        const float d=h*.167f;
+        poly({{x,y-h},{x-d*.61f,y-h*.56f},{x-d*.28f,y-h*.61f},{x-d*.85f,y-h*.29f},{x-d*.51f,y-h*.34f},
+              {x-d,y-h*.08f},{x-d*.18f,y-h*.09f},{x,y},{x+d*.14f,y-h*.1f},{x+d,y-h*.07f},
+              {x+d*.52f,y-h*.36f},{x+d*.88f,y-h*.27f},{x+d*.3f,y-h*.62f},{x+d*.59f,y-h*.56f}},tint,true);
+    };
+    for(int i=0;i<21;i++) tree(321+i*4.5f,86.f-i*.59f,6.f+(i*17)%13+i*.47f,0x1a6b65);
+    tree(364,109,36,0x125b54); tree(377,105,56,0x125b54);
+    tree(391,97,64,0x104e4e); tree(404,100,75,0x174c48);
+    for(int i=0;i<14;i++) tree(335+i*5.9f,120.f-i*1.6f,10.f+(i*17)%13+i*1.9f,0x0d4a49);
+    for(int i=0;i<11;i++) tree(197+i*5.f,87.f+i*.45f,8.f+((i*23)%13),0x397f73);
+    const auto bird=[&](float x,float y,float scale) {
+        poly({{x-4*scale,y-1.5f*scale},{x-1*scale,y-.6f*scale},{x,y+1.2f*scale},{x+1*scale,y-.7f*scale},{x+4*scale,y-2.5f*scale}},
+             0x286e65,false,1.15f);
+    };
+    bird(268,24,1.02f);bird(255,31,.66f);bird(277,32,.58f);
+    D2D1_GRADIENT_STOP veil[]={{0,color(0xe2f5ee)},{.35f,color(0xe2f5ee,.99f)},{.48f,color(0xe2f5ee,.85f)},{.69f,color(0xe2f5ee,0)}};
+    com_ptr<ID2D1GradientStopCollection> collection;
+    check_hresult(dc->CreateGradientStopCollection(veil,4,collection.put()));
+    com_ptr<ID2D1LinearGradientBrush> fog;
+    check_hresult(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{410,0}),collection.get(),fog.put()));
+    dc->FillRectangle(full.rect(),fog.get());
+    dc->PopLayer();
+    stroke(full.inset(.5f),15,0x126953,.8f,.11f);
+    dc->SetTransform(old);
+}
+} // namespace qf
+

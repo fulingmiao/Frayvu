@@ -1,0 +1,148 @@
+#pragma once
+#include "draw.hpp"
+namespace qf {
+constexpr UINT wmTray=WM_APP+11, wmFinished=WM_APP+12, wmFrame=WM_APP+13, wmRestore=WM_APP+14;
+#ifdef QF_TEST
+constexpr wchar_t className[]=L"QingFrame.Native.Tests.1";
+#else
+constexpr wchar_t className[]=L"QingFrame.Native.Main.1";
+#endif
+constexpr float W=454,H=516;
+enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
+                  Convert, Exporting, Countdown, Recording, Error };
+using Action=std::function<void()>;
+struct Hit {Box bounds; wstring hint; Action call;};
+struct Choice {wstring label; bool selected{};};
+struct Menu {
+    vector<Choice> items;
+    int first{},active{};
+    Box anchor{};
+    std::function<void(int)> pick;
+};
+struct App {
+    HWND hwnd{};
+    HINSTANCE instance{};
+    Canvas canvas;
+    float dpi=96, scale=1;
+    Box frame{0,0,W,H};
+    RECT placement{};
+    Pt cursor{-100,-100};
+    bool tracking{},dragStart{},dragEnd{},chooseActive{},blocked{},exiting{},trayVisible{},minimizedByUser{},savePending{};
+    bool keyboardNav{},bubble{},traySet{},onTop{},screenGuard{};
+    int hover=-1,pressed=-1,focus=-1,scroll=0,maximum=0,requestKey=-1;
+    vector<Hit> hits;
+    Menu pop;
+    Page page=Page::Home,goBack=Page::Home,returnTo=Page::Home;
+    Options opt;
+    Target target;
+    vector<Target> choices;
+    vector<fs::path> history;
+    vector<Device> inputs,outputs,cams;
+    std::array<bool,4> keys{};
+    wstring toast,failure;
+    Tick toastEnd{},deadline{},startExport{},pauseStarted{},lastUpdate{};
+    bool shooting{},onResult{},muting{},exportSmooth{},loaded{},pendingPreview{};
+    int counter{},lastSelection{};
+    State control;
+    std::thread worker;
+    Clip clip;
+    Image preview;
+    std::unique_ptr<Export> job;
+    Tick begin{},end{},previewTime{};
+    std::thread decode;
+    std::mutex previewGuard;
+    std::atomic<bool> decoding{};
+    uint64_t token{},gotToken{};
+    Image decoded;
+    fs::path importAfter;
+    unsigned taskbarMessage{};
+    App(HINSTANCE);
+    ~App();
+    LRESULT message(UINT,WPARAM,LPARAM);
+    static LRESULT CALLBACK proc(HWND,UINT,WPARAM,LPARAM);
+    int run(int,const fs::path&);
+    void createWindow();
+    void layout(bool);
+    void centerWindow();
+    void redraw();
+    void enter(Page);
+    void back();
+    void showError(const wstring&);
+    void tell(wstring);
+    void store();
+    void keymap();
+    void unbind();
+    void onKey(int);
+    void shortcut(int);
+    void hotkey(int);
+    wstring keytext(int) const;
+    void launchPicker();
+    void listWindows();
+    void chooseWindow(Target);
+    void monitors(Box);
+    void chooseDevice(int,Box);
+    void openDevices(bool);
+    void changeFolder();
+    void openFolder();
+    void library();
+    void file(const fs::path&,bool fromLibrary=false);
+    void present(Clip,bool saved);
+    void loadFrame(Tick);
+    void tryPreview();
+    void edit();
+    void smooth();
+    void pauseExport();
+    void process(bool);
+    void onFinish();
+    void request(bool png);
+    void start();
+    void stop();
+    void tray(bool);
+    void trayMenu();
+    void showBar();
+    void hideBar();
+    void restoreHome();
+    void tick();
+    void beginMenu(Box,vector<Choice>,std::function<void(int)>);
+    void select(int);
+    void menuValue(Box,int&,vector<int>,vector<wstring>);
+    void hideMenu();
+    void move(Pt);
+    void press(Pt);
+    void release(Pt);
+    void drag(Pt);
+    void wheel(int);
+    int hit(Pt) const;
+    bool over(Box) const;
+    bool link(Box,wstring,Action);
+    void header(const wstring& title);
+    void iconButton(Box,Mark,wstring,Action,float sz=19,bool alert=false);
+    void button(Box,const wstring&,Action,bool primary=false,Mark icon=Mark::More,bool disabled=false);
+    void row(float y,const wstring&,const wstring&,Action,bool* toggle=nullptr,bool arrow=true);
+    void group(float y,int rows);
+    void paint(HDC,int w,int h,float dpiOverride=0);
+    void home();
+    void settings();
+    void advanced();
+    void sound();
+    void webcam();
+    void effects();
+    void shortcuts();
+    void sources();
+    void videos();
+    void result();
+    void trim();
+    void convert();
+    void progress();
+    void error();
+    void countdown();
+    void bar();
+    void menu();
+    void tip();
+#ifdef QF_TEST
+    void snapshots(const fs::path&);
+#endif
+};
+std::optional<Target> pickArea(HWND,HINSTANCE);
+} // namespace qf
+

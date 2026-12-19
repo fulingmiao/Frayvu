@@ -1,0 +1,332 @@
+#include "media.hpp"
+#include <d3d11_4.h>
+#include <dxgi1_2.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include "quad.h"
+#include "composite.h"
+#include "planeY.h"
+#include "planeUV.h"
+#include "packed.h"
+
+namespace qf {
+namespace wc = winrt::Windows::Graphics::Capture;
+namespace dx = winrt::Windows::Graphics::DirectX;
+using D3DDevice = dx::Direct3D11::IDirect3DDevice;
+using Tex = com_ptr<ID3D11Texture2D>;
+using View = com_ptr<ID3D11ShaderResourceView>;
+using RT = com_ptr<ID3D11RenderTargetView>;
+using Shader = com_ptr<ID3D11PixelShader>;
+constexpr auto wgcFormat = dx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
+constexpr auto bgra = DXGI_FORMAT_B8G8R8A8_UNORM;
+struct Float4 { float x{}, y{}, z{}, w{}; };
+struct Layout { Float4 canvas, crop, view, pulse, webcam, misc, safe; };
+static_assert(sizeof(Layout) == 112);
+
+struct CaptureGraph::Impl {
+    Target target;
+    Options opt;
+    bool still{};
+    Dims out{}, input{}, camSize{};
+    com_ptr<ID3D11Device> dev;
+    com_ptr<ID3D11DeviceContext> dc;
+    D3DDevice bridge{nullptr};
+    wc::GraphicsCaptureItem item{nullptr};
+    wc::Direct3D11CaptureFramePool pool{nullptr};
+    wc::GraphicsCaptureSession session{nullptr};
+    winrt::Windows::Graphics::SizeInt32 poolSize{};
+    std::shared_ptr<std::atomic_bool> gone = std::make_shared<std::atomic_bool>();
+    winrt::event_token token{};
+    com_ptr<ID3D11VertexShader> vertex;
+    com_ptr<ID3D11SamplerState> sampler;
+    com_ptr<ID3D11Buffer> constant;
+    Shader mix, luma, chroma, nv;
+    Tex screen, cam, composed, planes, readable;
+    View source, pip, finished;
+    RT colorTarget, packedTarget;
+    std::unique_ptr<Camera> camera;
+
+    ~Impl() {
+        try { if (item && token.value) item.Closed(token); } catch (...) {}
+        try { if (session) session.Close(); } catch (...) {}
+        try { if (pool) pool.Close(); } catch (...) {}
+        if (dc) { dc->ClearState(); dc->Flush(); }
+    }
+    void device() {
+        D3D_FEATURE_LEVEL level;
+        UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        auto init = [&](D3D_DRIVER_TYPE type, UINT f) {
+            return D3D11CreateDevice(nullptr,type,nullptr,f,nullptr,0,D3D11_SDK_VERSION,dev.put(),&level,dc.put());
+        };
+        if (FAILED(init(D3D_DRIVER_TYPE_HARDWARE,flags)) &&
+            FAILED(init(D3D_DRIVER_TYPE_HARDWARE,D3D11_CREATE_DEVICE_BGRA_SUPPORT)))
+            require(init(D3D_DRIVER_TYPE_WARP,D3D11_CREATE_DEVICE_BGRA_SUPPORT), L"无法初始化 Direct3D 11。");
+        if (level < D3D_FEATURE_LEVEL_11_0) fail(L"显卡不支持 Direct3D 11，请更新显卡驱动。");
+        if (auto multi = dc.try_as<ID3D11Multithread>()) multi->SetMultithreadProtected(TRUE);
+        auto native = dev.as<IDXGIDevice>();
+        com_ptr<IInspectable> obj;
+        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(native.get(),obj.put()));
+        bridge = obj.as<D3DDevice>();
+    }
+    void start() {
+        if (!wc::GraphicsCaptureSession::IsSupported()) fail(L"此设备不支持 Windows 图形捕获，请检查系统版本和录屏权限。");
+        auto factory = winrt::get_activation_factory<wc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+        const auto id = winrt::guid_of<wc::GraphicsCaptureItem>();
+        HRESULT hr = target.mode == Mode::Window ?
+            factory->CreateForWindow(target.window,id,winrt::put_abi(item)) :
+            factory->CreateForMonitor(target.monitor,id,winrt::put_abi(item));
+        require(hr,L"无法捕获选定的画面，请检查录屏权限或重新选择。");
+        token = item.Closed([closed=gone](auto&&, auto&&) { *closed = true; });
+        poolSize = item.Size();
+        if (poolSize.Width < 2 || poolSize.Height < 2) fail(L"录制对象没有可见画面，请先还原窗口。");
+        Dims original = target.mode == Mode::Area ? target.size() : Dims{poolSize.Width,poolSize.Height};
+        out = still ? original : fit(original, opt.maxSide);
+        if (!still && (out.w < 64 || out.h < 64)) fail(L"画面太小，请选择更大的窗口或区域。");
+        if (target.mode != Mode::Window && (poolSize.Width != width(target.screen) || poolSize.Height != height(target.screen)))
+            fail(L"屏幕分辨率已经变化，请重新选择范围。");
+        if (!still && opt.camera) camera = std::make_unique<Camera>(opt.cameraId);
+        pool = wc::Direct3D11CaptureFramePool::CreateFreeThreaded(bridge,wgcFormat,3,poolSize);
+        session = pool.CreateCaptureSession(item);
+        if (auto v2 = session.try_as<wc::IGraphicsCaptureSession2>()) v2.IsCursorCaptureEnabled(opt.cursor);
+        // Limit work on high-refresh displays, leaving headroom for compositor
+        // jitter. Older Windows builds just use the ordinary frame pool.
+        if (!still) {
+            if (auto pacing=session.try_as<wc::IGraphicsCaptureSession5>()) {
+                try { pacing.MinUpdateInterval(winrt::Windows::Foundation::TimeSpan(sec/(2*opt.fps)-ms)); }
+                catch (const winrt::hresult_error&) {}
+            }
+        }
+        session.StartCapture();
+    }
+    Tex texture(Dims size, DXGI_FORMAT fmt, UINT flags) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = size.w; d.Height = size.h; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.Format = fmt; d.BindFlags = flags;
+        if (!flags) { d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; }
+        Tex tex;
+        check_hresult(dev->CreateTexture2D(&d,nullptr,tex.put()));
+        return tex;
+    }
+    void shaders() {
+        check_hresult(dev->CreateVertexShader(qf_quad,sizeof qf_quad,nullptr,vertex.put()));
+        auto load = [&](Shader& shader, const auto& bytes) {
+            check_hresult(dev->CreatePixelShader(bytes,sizeof(bytes),nullptr,shader.put()));
+        };
+        load(mix,qf_composite); load(luma,qf_planeY); load(chroma,qf_planeUV); load(nv,qf_packed);
+        D3D11_SAMPLER_DESC sd{};
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.MaxLOD = D3D11_FLOAT32_MAX;
+        sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        check_hresult(dev->CreateSamplerState(&sd,sampler.put()));
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = sizeof(Layout); bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        check_hresult(dev->CreateBuffer(&bd,nullptr,constant.put()));
+        composed = texture(out,bgra,D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE);
+        check_hresult(dev->CreateRenderTargetView(composed.get(),nullptr,colorTarget.put()));
+        check_hresult(dev->CreateShaderResourceView(composed.get(),nullptr,finished.put()));
+    }
+    void draw(const RT& dest, const Shader& pixel, const View& src, Dims size) {
+        D3D11_VIEWPORT vp{0,0,float(size.w),float(size.h),0,1};
+        dc->RSSetViewports(1,&vp);
+        dc->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        dc->VSSetShader(vertex.get(),nullptr,0);
+        dc->PSSetShader(pixel.get(),nullptr,0);
+        ID3D11Buffer* cb = constant.get();
+        dc->PSSetConstantBuffers(0,1,&cb);
+        ID3D11SamplerState* s = sampler.get();
+        dc->PSSetSamplers(0,1,&s);
+        ID3D11RenderTargetView* rt = dest.get();
+        dc->OMSetRenderTargets(1,&rt,nullptr);
+        ID3D11ShaderResourceView* views[] = {src.get(),pip.get()};
+        dc->PSSetShaderResources(0,2,views);
+        dc->Draw(3,0);
+        views[0] = views[1] = nullptr;
+        dc->PSSetShaderResources(0,2,views);
+        dc->OMSetRenderTargets(0,nullptr,nullptr);
+    }
+    void updateCamera() {
+        if (!camera) return;
+        Image frame = camera->next();
+        if (!frame) return;
+        if (camSize.w != frame.w || camSize.h != frame.h) {
+            camSize = {frame.w,frame.h};
+            cam = texture(camSize,bgra,D3D11_BIND_SHADER_RESOURCE);
+            check_hresult(dev->CreateShaderResourceView(cam.get(),nullptr,pip.put()));
+        }
+        dc->UpdateSubresource(cam.get(),0,nullptr,frame.bgra.data(),frame.w*4,0);
+    }
+    bool acquire() {
+        if (gone->load()) return false;
+        // Drain at most one pool. Holding only the latest frame avoids growing latency.
+        wc::Direct3D11CaptureFrame fresh{nullptr};
+        for (int n=0;n<3;n++) {
+            auto f = pool.TryGetNextFrame();
+            if (!f) break;
+            if (fresh) fresh.Close();
+            fresh = std::move(f);
+        }
+        if (!fresh) return true;
+        auto sz = fresh.ContentSize();
+        if (sz.Width <= 0 || sz.Height <= 0) { fresh.Close(); return true; }
+        if (poolSize.Width != sz.Width || poolSize.Height != sz.Height) {
+            fresh.Close();
+            if (target.mode != Mode::Window) fail(L"录制期间显示器分辨率发生了变化。");
+            poolSize = sz;
+            pool.Recreate(bridge,wgcFormat,3,poolSize);
+            return true;
+        }
+        auto surface = fresh.Surface().as<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+        Tex tex;
+        check_hresult(surface->GetInterface(__uuidof(ID3D11Texture2D),tex.put_void()));
+        if (input.w != sz.Width || input.h != sz.Height) {
+            input = {sz.Width,sz.Height};
+            screen = texture(input,bgra,D3D11_BIND_SHADER_RESOURCE);
+            check_hresult(dev->CreateShaderResourceView(screen.get(),nullptr,source.put()));
+        }
+        D3D11_BOX box{0,0,0,UINT(input.w),UINT(input.h),1};
+        dc->CopySubresourceRegion(screen.get(),0,0,0,0,tex.get(),0,&box);
+        fresh.Close();
+        return true;
+    }
+
+    Layout layout(Effects fx) const {
+        const float w = float(out.w), h = float(out.h), side = std::min(w,h);
+        const float tw = float(input.w), th = float(input.h);
+        float x = 0, y = 0, sw = tw, sh = th;
+        if (target.mode == Mode::Area) {
+            x = float(target.area.left-target.screen.left); y = float(target.area.top-target.screen.top);
+            sw = float(width(target.area)); sh = float(height(target.area));
+        }
+        Layout u{};
+        u.crop = {x/tw,y/th,sw/tw,sh/th};
+        u.safe = {(x+.5f)/tw,(y+.5f)/th,(x+sw-.5f)/tw,(y+sh-.5f)/th};
+        int style = still ? 0 : opt.frameStyle;
+        float fitX = 1, fitY = 1;
+        if (std::abs(sw/sh-w/h) > .004f) {
+            const float ratio = (sw/sh) / (w/h);
+            fitX = std::min(1.f,ratio); fitY = std::min(1.f,1.f/ratio);
+        }
+        if (style) { fitX *= .90f; fitY *= .90f; }
+        u.canvas = {w,h,fitX,fitY};
+        u.view = {fx.originX,fx.originY,fx.span,style ? .019f*side : 0};
+        u.pulse = {fx.pulseX,fx.pulseY,fx.phase,std::max(13.f,.027f*side)};
+        u.misc.z = float(style);
+        if (pip) {
+            float radius = (.083f + opt.cameraSize*.029f)*side, gap = .03f*side + radius;
+            u.webcam = {(opt.corner&1) ? w-gap : gap,(opt.corner&2) ? h-gap : gap,radius,opt.mirror ? -1.f:1.f};
+            u.misc.x = std::min(1.f,float(camSize.h)/camSize.w); u.misc.y = std::min(1.f,float(camSize.w)/camSize.h);
+        }
+        return u;
+    }
+    void readback(ID3D11Texture2D* tex, BYTE* dest, UINT stride, UINT rows) {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        dc->CopyResource(readable.get(),tex);
+        check_hresult(dc->Map(readable.get(),0,D3D11_MAP_READ,0,&mapped));
+        for (UINT i=0;i<rows;i++)
+            memcpy(dest+size_t(stride)*i,static_cast<BYTE*>(mapped.pData)+size_t(mapped.RowPitch)*i,stride);
+        dc->Unmap(readable.get(),0);
+    }
+};
+
+CaptureGraph::CaptureGraph(const Target& t, const Options& opt, bool still) : g(std::make_unique<Impl>()) {
+    g->target = t; g->opt = opt; g->still = still;
+    g->device();
+    g->start();
+    g->shaders();
+}
+CaptureGraph::CaptureGraph(Dims size) : g(std::make_unique<Impl>()) {
+    g->out=size;
+    g->device();
+    g->shaders();
+    Layout u{};
+    u.canvas={float(size.w),float(size.h),1,1};
+    g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&u,0,0);
+}
+CaptureGraph::~CaptureGraph() = default;
+ID3D11RenderTargetView* CaptureGraph::destination() const { return g->colorTarget.get(); }
+ID3D11Device* CaptureGraph::device() const { return g->dev.get(); }
+Dims CaptureGraph::size() const { return g->out; }
+bool CaptureGraph::update(bool start, State& state) {
+    const Tick until = clockNow()+ (g->camera ? 9 : 5)*sec;
+    for (;;) {
+        if (state.finish && start) return false;
+        if (!g->acquire()) return false;
+        g->updateCamera();
+        if (!start || (g->source && (!g->camera || g->pip))) return true;
+        if (clockNow() >= until) {
+            if (g->source) fail(L"摄像头没有返回画面。请关闭其他使用摄像头的程序，或关闭画中画。");
+            fail(L"未收到画面，请还原窗口并确认应用允许被录制。");
+        }
+        Sleep(5);
+    }
+}
+void CaptureGraph::refreshFirstFrame() {
+    if (!g->session) return; // offline conversion already prepared the first real frame
+    if (!g->acquire()) fail(L"准备录制时目标已关闭。");
+    g->updateCamera();
+    render({});
+}
+void CaptureGraph::render(Effects fx) {
+    auto cb = g->layout(fx);
+    g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&cb,0,0);
+    g->draw(g->colorTarget,g->mix,g->source,g->out);
+}
+Image CaptureGraph::pixels() {
+    auto [w,h] = size();
+    g->readable = g->texture({w,h},bgra,0);
+    Image im{w,h,vector<BYTE>(size_t(w)*h*4)};
+    g->readback(g->composed.get(),im.bgra.data(),w*4,h);
+    return im;
+}
+void CaptureGraph::gpuSample(IMFSample* sample) {
+    com_ptr<IMFMediaBuffer> buffer;
+    check_hresult(sample->GetBufferByIndex(0,buffer.put()));
+    auto dxbuf = buffer.as<IMFDXGIBuffer>();
+    Tex dest;
+    check_hresult(dxbuf->GetResource(__uuidof(ID3D11Texture2D),dest.put_void()));
+    D3D11_TEXTURE2D_DESC d{};
+    dest->GetDesc(&d);
+    UINT sub{};
+    check_hresult(dxbuf->GetSubresourceIndex(&sub));
+    auto plane = [&](DXGI_FORMAT fmt) {
+        D3D11_RENDER_TARGET_VIEW_DESC vd{};
+        vd.Format = fmt;
+        if (d.ArraySize == 1) vd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        else {
+            vd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+            vd.Texture2DArray.FirstArraySlice = sub; vd.Texture2DArray.ArraySize = 1;
+        }
+        RT rt;
+        check_hresult(g->dev->CreateRenderTargetView(dest.get(),&vd,rt.put()));
+        return rt;
+    };
+    auto [w,h] = size();
+    g->draw(plane(DXGI_FORMAT_R8_UNORM),g->luma,g->finished,{w,h});
+    g->draw(plane(DXGI_FORMAT_R8G8_UNORM),g->chroma,g->finished,{w/2,h/2});
+    check_hresult(buffer->SetCurrentLength(DWORD(w*h*3/2)));
+}
+com_ptr<IMFSample> CaptureGraph::cpuSample() {
+    auto [w,h] = size();
+    Dims packed{w,h+h/2};
+    if (!g->planes) {
+        g->planes = g->texture(packed,DXGI_FORMAT_R8_UNORM,D3D11_BIND_RENDER_TARGET);
+        g->readable = g->texture(packed,DXGI_FORMAT_R8_UNORM,0);
+        check_hresult(g->dev->CreateRenderTargetView(g->planes.get(),nullptr,g->packedTarget.put()));
+    }
+    g->draw(g->packedTarget,g->nv,g->finished,packed);
+    auto smp = makeSample(w*packed.h);
+    com_ptr<IMFMediaBuffer> buff;
+    check_hresult(smp->GetBufferByIndex(0,buff.put()));
+    BYTE* bytes{};
+    check_hresult(buff->Lock(&bytes,nullptr,nullptr));
+    Finally unlock([&]{buff->Unlock();});
+    g->readback(g->planes.get(),bytes,w,packed.h);
+    return smp;
+}
+#ifdef QF_TEST
+#include "../tests/composition.hpp"
+#endif
+} // namespace qf

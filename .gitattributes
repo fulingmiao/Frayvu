@@ -1,0 +1,4 @@
+# Historical packages and their digests use the exact bytes of each file.
+* -text
+*.ico binary
+*.png binary
