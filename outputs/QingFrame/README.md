@@ -1,10 +1,18 @@
-# 轻帧录屏 QingFrame 1.4.0
+# 轻帧录屏 QingFrame 1.5.0
 
 轻帧是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，结束后生成 60、90、120、144 帧/秒等副本。支持 16 个预设和 24 至 240 帧/秒的自定义整数目标。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
 
 | 录屏首页 | 录后编辑 |
 | --- | --- |
 | ![选择画面和声音](docs/home.png) | ![镜头和时间线](docs/combined.png) |
+
+## 边录边讲
+
+[画笔和白板实录](../轻帧-画笔与白板实录.mp4) · [屏幕标注](docs/pen.png) · [白板讲解](docs/whiteboard.png)
+
+录制时点 **画笔** 标注屏幕，点 **白板** 开始板书。按 W 往返，两页保留独立的笔迹和历史。按 H 收起工具，按 Esc 回到屏幕操作鼠标。笔迹会随每帧写入原片，撤销和清空只改变后续画面。白板保留摄像头、声音和边框外的装饰背景。
+
+![画笔、荧光笔、箭头、矩形、椭圆与橡皮](docs/barPen.png)
 
 ### 选择补帧目标
 
@@ -18,7 +26,7 @@
 
 ## 在其他电脑上使用
 
-- 使用[当前用户安装包](../轻帧录屏-1.4.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
+- 使用[当前用户安装包](../轻帧录屏-1.5.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
 - 目标环境为 Windows 10 2004（19041）及以上或 Windows 11 x64，需要系统图形捕获、Direct3D 11 和媒体组件。已在 Windows 11 x64 上测试。摄像头和麦克风需要访问权限。使用内置引擎无需开发工具、浏览器内核、FFmpeg、网络、外部模型或 Lossless Scaling。
 - 可将[带背景和鼠标的示例工程](../示例/自定义背景与鼠标.mp4.qfz)拖入应用，保留[原片](../示例/自定义背景与鼠标.mp4)和“轻帧素材”文件夹。参见[导出成片](../轻帧-录后选择预览.mp4)和[游戏转向对比](../轻帧-游戏转向对比.mp4)。
 
@@ -36,7 +44,7 @@
 
 ```powershell
 .\tools\package.ps1 -CompilerFolder 'C:\Tools\wix314'
-.\tests\installer.ps1 -Package '.\build\QingFrame-1.4.0-x64.msi'
+.\tests\installer.ps1 -Package '.\build\QingFrame-1.5.0-x64.msi'
 ```
 
 检查脚本使用受限安装会话，验证系统版本条件、当前用户安装范围、快捷方式和升级时的默认值，检查完成页的用户启动操作。该按钮使用 [Windows Installer Type 18](https://learn.microsoft.com/en-us/windows/win32/msi/custom-action-type-18) 调用安装完成后的程序，只与完成页的[按钮事件](https://learn.microsoft.com/en-us/windows/win32/msi/doaction-controlevent)关联。测试不执行安装、注册或启动操作。要发布下一版本，请同步调整 `src/app.rc`、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。
@@ -46,6 +54,7 @@
 | 所在文件 | 职责 |
 | --- | --- |
 | `src/main.cpp`、`ui.cpp`、`actions.cpp`、`views.cpp` | 单实例启动、消息循环、录制和导出状态、快捷键、托盘、拖入视频与工程及各页面交互 |
+| `src/sketch.cpp`、`sketch.hpp`、`raster.hpp` | 录制画布、工具与按键、分块笔刷栅格化、两页独立历史和局部刷新 |
 | `src/draw.cpp`、`picker.cpp` | Direct2D 和 DirectWrite 绘制，按显示器 DPI 缩放，选区使用物理像素坐标 |
 | `src/recorder.cpp`、`graphics.cpp`、`screen.hlsl` | 采集帧池、时间调度、画面裁切、点击效果、镜头移动、画中画和 NV12 色彩转换 |
 | `src/audio.cpp`、`camera.cpp` | WASAPI 回环与麦克风混音、重采样、限幅、异步读取摄像头 |
@@ -59,6 +68,13 @@
 | `src/wallpaper.cpp`、`decor.cpp` | 本地文件和 Wallpaper Engine 素材检索、构图、画布设置和项目预览 |
 | `src/files.cpp`、`editor.cpp` | 设备和窗口目标检查、偏好设置、视频预览、PNG、文件管理和 Windows.Media.Editing 精确裁剪 |
 | `tests/` | 录制流程、画面合成、混音和补帧验证 |
+
+### 绘画与录制合成
+
+- 只有打开绘画工具时才创建分层窗口和画布。窗口坐标与被录区域的物理像素对齐。窗口录制会跟随位置和大小，标注的几何坐标按画面宽高归一化。退出绘画后，遗留的屏幕笔迹允许点击穿透。
+- 用距离计算绘制带抗锯齿的圆头线段。活动笔画按需保存 64 × 64 像素块，用单笔最大覆盖率混合荧光笔。不同手势可以叠色。移动箭头、矩形或椭圆会先还原旧草图。每页历史超过 768 个操作或 18 万个采样点时，把较早内容合并为底图以控制占用。
+- 悬浮条和画布窗口请求从 Windows 图形捕获中排除。画布的命中测试使用极低的非零透明度，导出前会移除空白处的命中标记。录制线程按需上传合并后的更新矩形，着色器在源画面内叠加笔迹，最后合成布局与摄像头。笔迹不依赖目标窗口支持绘画，不写入原应用。
+- 白板提供不透明底色。绘画时暂停指针轨迹、点击和摄像机跟随的触发。标注写入 MP4，录后工程保持原有格式。停止时释放临时画布和历史。
 
 ### 录制时的资源使用
 
@@ -103,8 +119,9 @@
 .\tests\run.ps1 -Endurance
 ```
 
-- 默认运行 basic、workflow、studio、layout、pointer、display、rates、ui，检查软硬件编码、录制暂停、合成、模拟混音、切镜、补帧、导出暂停与取消、裁剪、轨迹、镜头、工程和 GIF。ui 在 `build\qa\ui` 生成离屏界面图。
+- 默认运行 basic、workflow、studio、layout、pointer、display、board、rates、ui，检查软硬件编码、录制暂停、合成、模拟混音、切镜、补帧、导出暂停与取消、裁剪、轨迹、镜头、工程和 GIF。ui 在 `build\qa\ui` 生成离屏界面图。
 - display 在隔离桌面操作测试窗口，检查 DPI、外观、最大化、还原、时间线、键盘选帧率和实际导出。rates 验证全部 16 档预设、自定义 113 帧、工程合成、声音、软件编码、高帧率跳转和无效目标。
+- board 录制测试进程自己的几何课件窗口，模拟画笔、箭头、椭圆、荧光笔和白板操作，解码原片检查遮挡及笔迹位置，检查鼠标轨迹与放大触发点。display 还在独立桌面验证透明区域命中、退出后穿透、窗口跟随、4K 画布与资源回收。
 - `-Endurance` 额外录制一分钟 1280 × 720 的动态窗口，验证定时停止、30 → 60、原生 60 帧和软件编码。
 - 将自备测试素材放入 `build\qa\test-clips\inputs` 后可运行 `.\tests\run.ps1 -Offline`。请使用扩展名为小写 .mp4 且帧率低于测试目标的素材。离线测试默认 60 帧/秒，可用测试进程的环境变量 `QF_TEST_TARGET_FPS` 指定目标，副本存入 `build\qa\test-clips\converted`。
 
@@ -136,5 +153,7 @@ py -B .\tests\benchmarks\demo.py "$PWD\build\training.mp4"
 ```
 
 ## 参考范围与独立实现
+
+录制工具的需求调研核对了 [Cap 0.7.1 的实时画笔说明](https://github.com/CapSoftware/Cap/blob/cap-v0.7.1/apps/desktop-gpui/src/live_draw.rs#L1-L49) 和 [Recordly 2.0.0 的录后标注类型](https://github.com/webadderallorg/Recordly/blob/v2.0.0/src/components/video-editor/types.ts#L445-L512)。轻帧的 Windows 画布、笔刷栅格化与录制合成独立实现。
 
 参考 [Recordly 的演示效果说明](https://raw.githubusercontent.com/webadderallorg/Recordly/main/README.zh-CN.md) 和 [Cap Studio](https://cap.so/docs/recording/studio-mode) 的录制、缩放和编辑流程，独立编写界面、图标、录制、编辑与内置补帧代码。可选引擎的兼容思路参考了 [WinNative 的 LSFG 互操作说明](https://github.com/WinNative-Emu/WinNative/blob/main/docs/lsfg-frame-generation.md) 和 [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)。轻帧仅处理用户选择的文件，无需对游戏进程进行操作。
