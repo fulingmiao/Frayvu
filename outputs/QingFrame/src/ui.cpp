@@ -25,6 +25,38 @@ App::~App() {
 void App::redraw() {
     if(hwnd && IsWindow(hwnd)) InvalidateRect(hwnd,nullptr,FALSE);
 }
+void App::syncAppearance() {
+    DWORD light=1,bytes=sizeof(light);
+    if(opt.appearance==0 && RegGetValueW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",
+        RRF_RT_REG_DWORD,nullptr,&light,&bytes)!=ERROR_SUCCESS)light=1;
+    canvas.dark=opt.appearance==2 || (opt.appearance==0 && !light);
+    if(hwnd) {
+        BOOL useDark=canvas.dark;
+        DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof useDark);
+        COLORREF border=useDark?RGB(51,67,80):RGB(207,218,224);
+        DwmSetWindowAttribute(hwnd,DWMWA_BORDER_COLOR,&border,sizeof border);
+        redraw();
+    }
+}
+void App::appearanceMenu(Box anchor) {
+    beginMenu(anchor,{{L"跟随系统",opt.appearance==0},{L"浅色",opt.appearance==1},{L"深色",opt.appearance==2}},
+        [this](int n){opt.appearance=n;syncAppearance();store();});
+}
+void App::resetHits() {
+    hits.clear();pop={};
+    hover=pressed=focus=-1;
+    keyboardNav=bubble=false;
+    KillTimer(hwnd,3);KillTimer(hwnd,6);guidePending=false;
+}
+void App::maximize() {
+    if(wide(page)&&!changingFrame)ShowWindow(hwnd,IsZoomed(hwnd)?SW_RESTORE:SW_MAXIMIZE);
+}
+void App::sizeEditor(int w,int h) {
+    if(!wide(page)||changingFrame||w<=0||h<=0)return;
+    frame={0,0,std::max(studioSize.w,w/scale),std::max(studioSize.h,h/scale)};
+    resetHits();
+}
 void App::centerWindow() {
     HMONITOR mon=MonitorFromWindow(hwnd,MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{}; mi.cbSize=sizeof mi;
@@ -39,11 +71,20 @@ void App::layout(bool floating) {
     MONITORINFO mi{};mi.cbSize=sizeof mi;
     GetMonitorInfoW(mon,&mi);
     auto r=mi.rcWork;
-    if(!floating) frame=wide(page)?studioSize:Box{0,0,W,H};
+    const bool editor=wide(page) && !floating;
+    if(!floating) frame=editor?studioSize:Box{0,0,W,H};
     else frame=page==Page::Countdown?Box{0,0,252,77}:Box{0,0,372,54};
     dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating,frame));scale=dpi/96;
+    if(editor) {
+        frame.w=std::clamp(float(preferredSize.w),frame.w,std::max(frame.w,(width(r)-8)/scale));
+        frame.h=std::clamp(float(preferredSize.h),frame.h,std::max(frame.h,(height(r)-8)/scale));
+    }
     int w=int(std::lround(frame.w*scale)),h=int(std::lround(frame.h*scale));
     LONG x=placement.left,y=placement.top;
+    if(editor && expanded && IsZoomed(hwnd)) {
+        x=r.left;y=r.top;w=width(r);h=height(r);
+        frame={0,0,w/scale,h/scale};
+    }
     if(floating) {
         x=r.left+(width(r)-w)/2;
         y=page==Page::Countdown?r.top+(height(r)-h)/2:r.top+LONG(18*scale);
@@ -55,21 +96,32 @@ void App::layout(bool floating) {
 }
 void App::expandStudio(bool large) {
     if(!hwnd || !IsWindow(hwnd))return;
+    const bool visible=IsWindowVisible(hwnd)!=FALSE;
+    changingFrame=true;
+    const LONG_PTR resizeStyle=WS_THICKFRAME|WS_MAXIMIZEBOX;
     if(large) {
-        GetWindowRect(hwnd,&desk.previous);
-        placement=desk.previous;
-        auto mon=MonitorFromRect(&placement,MONITOR_DEFAULTTONEAREST);
+        GetWindowRect(hwnd,&compactRect);
+        placement=compactRect;
+        const auto mon=MonitorFromRect(&placement,MONITOR_DEFAULTTONEAREST);
         float factor=useDpi(GetDpiForWindow(hwnd),mon,true,studioSize)/96.f;
-        LONG dx=LONG((studioSize.w*factor-width(placement))*.5f);
-        LONG dy=LONG((studioSize.h*factor-height(placement))*.5f);
+        LONG dx=LONG((std::max(studioSize.w,float(preferredSize.w))*factor-width(placement))*.5f);
+        LONG dy=LONG((std::max(studioSize.h,float(preferredSize.h))*factor-height(placement))*.5f);
         OffsetRect(&placement,-dx,-dy);
-    } else placement=desk.previous;
-    if(IsWindowVisible(hwnd))layout(false);
+        SetWindowLongPtrW(hwnd,GWL_STYLE,GetWindowLongPtrW(hwnd,GWL_STYLE)|resizeStyle);
+    } else {
+        if(visible && IsZoomed(hwnd))ShowWindow(hwnd,SW_RESTORE);
+        SetWindowLongPtrW(hwnd,GWL_STYLE,GetWindowLongPtrW(hwnd,GWL_STYLE)&~resizeStyle);
+        placement=compactRect;
+    }
+    if(visible)layout(false);
     else frame=large?studioSize:Box{0,0,W,H};
+    changingFrame=false;
+    if(visible && large && expanded)ShowWindow(hwnd,SW_MAXIMIZE);
 }
 void App::createWindow() {
     WNDCLASSEXW wc{};
     wc.cbSize=sizeof wc;
+    wc.style=CS_DBLCLKS;
     wc.hInstance=instance;
     wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
     wc.hIconSm=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,16,16,LR_SHARED));
@@ -85,8 +137,7 @@ void App::createWindow() {
     centerWindow();
     DWM_WINDOW_CORNER_PREFERENCE corner=DWMWCP_ROUND;
     DwmSetWindowAttribute(hwnd,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof corner);
-    COLORREF border=RGB(200,213,211);
-    DwmSetWindowAttribute(hwnd,DWMWA_BORDER_COLOR,&border,sizeof border);
+    syncAppearance();
     MARGINS margin{1,1,1,1};
     DwmExtendFrameIntoClientArea(hwnd,&margin);
     taskbarMessage=RegisterWindowMessageW(L"TaskbarCreated");
@@ -94,7 +145,7 @@ void App::createWindow() {
 }
 int App::run(int show,const fs::path& open) {
     createWindow();
-    WTSRegisterSessionNotification(hwnd,NOTIFY_FOR_THIS_SESSION);
+    sessionRegistered=WTSRegisterSessionNotification(hwnd,NOTIFY_FOR_THIS_SESSION)!=FALSE;
     DragAcceptFiles(hwnd,TRUE);
     keymap();
     if (opt.shortcuts && std::find(keys.begin(),keys.end(),false)!=keys.end()) tell(L"部分快捷键已占用，可在设置里修改");
@@ -126,8 +177,31 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     Pt p{GET_X_LPARAM(lp)/scale,GET_Y_LPARAM(lp)/scale};
     const bool active=page==Page::Recording || page==Page::Countdown;
     switch(msg) {
-    case WM_NCCALCSIZE:return 0;
-    case WM_NCHITTEST:return HTCLIENT;
+    case WM_NCCALCSIZE:{
+        // On maximized windows Windows may keep a non-visible resize border
+        // outside rcWork. Do not count that border as usable client pixels.
+        if(wide(page) && IsZoomed(hwnd)) {
+            auto& area=*reinterpret_cast<RECT*>(lp); // first member of NCCALCSIZE_PARAMS
+            MONITORINFO mi{};mi.cbSize=sizeof mi;
+            RECT usable{};
+            if(GetMonitorInfoW(MonitorFromRect(&area,MONITOR_DEFAULTTONEAREST),&mi) &&
+               IntersectRect(&usable,&mi.rcWork,&area))area=usable;
+        }
+        return 0;
+    }
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        if(!opt.appearance)syncAppearance();
+        break;
+    case WM_NCHITTEST:{
+        if(!wide(page)||IsZoomed(hwnd))return HTCLIENT;
+        RECT r{};GetWindowRect(hwnd,&r);
+        const auto grip=LONG(std::ceil(6*scale));
+        bool l=GET_X_LPARAM(lp)<r.left+grip, rt=GET_X_LPARAM(lp)>=r.right-grip;
+        if(GET_Y_LPARAM(lp)<r.top+grip)return l?HTTOPLEFT:rt?HTTOPRIGHT:HTTOP;
+        if(GET_Y_LPARAM(lp)>=r.bottom-grip)return l?HTBOTTOMLEFT:rt?HTBOTTOMRIGHT:HTBOTTOM;
+        return l?HTLEFT:rt?HTRIGHT:HTCLIENT;
+    }
     case WM_NCACTIVATE:return DefWindowProcW(hwnd,msg,wp,-1);
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
@@ -141,33 +215,77 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_DPICHANGED: {
         auto r=*reinterpret_cast<RECT*>(lp);
         auto mon=MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST);
-        dpi=float(useDpi(HIWORD(wp),mon,!active,frame));scale=dpi/96;
-        SetWindowPos(hwnd,nullptr,r.left,r.top,int(std::lround(frame.w*scale)),int(std::lround(frame.h*scale)),SWP_NOZORDER|SWP_NOACTIVATE);
+        Box base=active?frame:wide(page)?studioSize:Box{0,0,W,H};
+        dpi=float(useDpi(HIWORD(wp),mon,!active,base));scale=dpi/96;
+        MONITORINFO mi{};mi.cbSize=sizeof mi;
+        if(GetMonitorInfoW(mon,&mi)) {
+            auto space=mi.rcWork;
+            if(IsZoomed(hwnd) && wide(page))r=space;
+            else {
+                auto w=std::min<LONG>(width(space),std::lround(frame.w*scale));
+                auto h=std::min<LONG>(height(space),std::lround(frame.h*scale));
+                r.left=std::clamp(r.left,space.left,space.right-w);
+                r.top=std::clamp(r.top,space.top,space.bottom-h);
+                r.right=r.left+w;r.bottom=r.top+h;
+            }
+        }
+        SetWindowPos(hwnd,nullptr,r.left,r.top,width(r),height(r),SWP_NOZORDER|SWP_NOACTIVATE);
+        RECT client{};GetClientRect(hwnd,&client);
+        sizeEditor(width(client),height(client));
         redraw();return 0;
     }
     case WM_DISPLAYCHANGE:
-        if (!active && !IsIconic(hwnd)) {
+        if (!active && !IsIconic(hwnd) && !changingFrame) {
             GetWindowRect(hwnd,&placement);
-            layout(false);
+            layout(false);redraw();
         }
         return 0;
     case WM_GETMINMAXINFO:{
         auto mm=reinterpret_cast<MINMAXINFO*>(lp);
         mm->ptMinTrackSize={1,1};
+        if(wide(page)) {
+            mm->ptMinTrackSize={std::lround(studioSize.w*scale),std::lround(studioSize.h*scale)};
+            MONITORINFO mi{};mi.cbSize=sizeof mi;
+            if(GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&mi)){
+                mm->ptMaxPosition={mi.rcWork.left-mi.rcMonitor.left,mi.rcWork.top-mi.rcMonitor.top};
+                mm->ptMaxSize={width(mi.rcWork),height(mi.rcWork)};
+            }
+        }
         return 0;
     }
-    case WM_SIZE:redraw();return 0;
+    case WM_SIZE:
+        if(wide(page) && !changingFrame && wp!=SIZE_MINIMIZED) {
+            expanded=wp==SIZE_MAXIMIZED;
+            sizeEditor(LOWORD(lp),HIWORD(lp));
+        }
+        redraw();return 0;
+    case WM_EXITSIZEMOVE:
+        if(wide(page)&&!changingFrame&&!IsZoomed(hwnd)&&!IsIconic(hwnd))
+            preferredSize={int(std::lround(frame.w)),int(std::lround(frame.h))};
+        break;
     case WM_SETCURSOR:
         if (LOWORD(lp)==HTCLIENT) {
-            SetCursor(LoadCursorW(nullptr,hover>=0?IDC_HAND:IDC_ARROW));return TRUE;
+            auto shape=hover>=0?IDC_HAND:IDC_ARROW;
+            if(pop.items.empty() && !rates.open){
+                if(dragStart || dragEnd || desk.drag==Drag::Start || desk.drag==Drag::End ||
+                    (page==Page::Trim && trimRange.contains(cursor)) || (page==Page::Gif && gifRange.contains(cursor)))
+                    shape=IDC_SIZEWE;
+                else if((page==Page::TipImage && draftPointer.art && pointerBounds.contains(cursor)) ||
+                    (page==Page::Studio && !desk.cinema && desk.mark && hover<0))shape=IDC_CROSS;
+                else if(desk.drag==Drag::Shift)shape=IDC_SIZEALL;
+            }
+            SetCursor(LoadCursorW(nullptr,shape));return TRUE;
         }
         break;
     case WM_MOUSEMOVE:move(p);return 0;
     case WM_MOUSELEAVE:
         tracking=bubble=false;hover=-1;cursor={-100,-100};KillTimer(hwnd,3);redraw();return 0;
+    case WM_LBUTTONDBLCLK:
+        if(wide(page) && !rates.open && p.y<56 && pop.items.empty() && hit(p)<0) {maximize();return 0;}
+        [[fallthrough]];
     case WM_LBUTTONDOWN:press(p);return 0;
     case WM_LBUTTONUP:release(p);return 0;
-    case WM_RBUTTONDOWN:if(!pop.items.empty()) hideMenu();else if(page==Page::Recording)trayMenu();return 0;
+    case WM_RBUTTONDOWN:if(rates.open)closeRates(false);else if(!pop.items.empty()) hideMenu();else if(page==Page::Recording)trayMenu();return 0;
     case WM_MOUSEWHEEL:wheel(GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);return 0;
     case WM_CAPTURECHANGED:movingAnchor=false;decor.drag=-1;pressed=-1;dragStart=dragEnd=false;desk.drag=Drag::None;return 0;
     case WM_ACTIVATE:
@@ -182,6 +300,10 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         else if (wp==2) {KillTimer(hwnd,2);toast.clear();redraw();}
         else if (wp==3) {KillTimer(hwnd,3);bubble=true;redraw();}
         else if (wp==5 && page==Page::Decor)pollWalls();
+        else if (wp==6) {
+            KillTimer(hwnd,6);guidePending=false;
+            if(onRuler(cursor))redraw();
+        }
         else if (wp==4) {
             KillTimer(hwnd,4);
             try {saveOptions(opt);savePending=false;} catch (...) {tell(L"无法保存偏好设置");}
@@ -191,7 +313,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         auto h=reinterpret_cast<HDROP>(wp);
         wchar_t path[32768]{};
         DragQueryFileW(h,0,path,UINT(std::size(path)));DragFinish(h);
-        if (active || page==Page::Exporting || chooseActive || blocked) return 0;
+        if (active || page==Page::Exporting || chooseActive || blocked || rates.open) return 0;
         if(page==Page::Decor) {
             if(decor.sizing)return 0;
             try{importBackdrop(path);}catch(...){tell(describe());}
@@ -254,11 +376,12 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(job) job->cancel=true;
         return TRUE;
     case WM_SYSCOMMAND:
-        if((wp&0xfff0)==SC_MAXIMIZE) return 0;
+        if((wp&0xfff0)==SC_MAXIMIZE && !wide(page))return 0;
         if((wp&0xfff0)==SC_MINIMIZE && page==Page::Recording) {hideBar();return 0;}
         break;
     case WM_CLOSE:
         if(chooseActive || blocked) return 0;
+        if(rates.open){closeRates(false);return 0;}
         if(page==Page::TipImage){back();return 0;}
         if(page==Page::Decor){finishDecor(false);return 0;}
         if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
@@ -277,7 +400,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         stopPreview=true;
         control.finish=true;
         if (job) job->cancel=true;
-        WTSUnRegisterSessionNotification(hwnd);
+        if(sessionRegistered)WTSUnRegisterSessionNotification(hwnd);
         tray(false); unbind();
         PostQuitMessage(0);return 0;
     }
@@ -301,20 +424,27 @@ void App::snapshots(const fs::path& dir) {
         auto old=SelectObject(dc,bitmap);
         paint(dc,w,h,zoom*96);
         GdiFlush();
+        for(const auto& item:hits) {
+            auto b=item.bounds;
+            if(b.w<=0||b.h<=0||b.x<-.1f||b.y<-.1f||b.right()>frame.w+.1f||b.bottom()>frame.h+.1f)
+                fail(wstring(name)+L" 控件超出窗口 "+item.hint);
+        }
         Image im{w,h,vector<BYTE>(static_cast<BYTE*>(ptr),static_cast<BYTE*>(ptr)+size_t(w)*h*4)};
         for (size_t i=3;i<im.bgra.size();i+=4) im.bgra[i]=255;
         SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
         savePng(dir/(wstring(name)+L".png"),im);
     };
     opt=Options{};opt.studio=true;opt.editCursor=true;opt.ripple=false;
+    canvas.dark=false;
     opt.folder=L"C:\\Videos\\轻帧录屏";
     keys.fill(true);
     enter(Page::Home);
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
+    canvas.dark=true;render(L"dark");render(L"dark100",1);canvas.dark=false;
     opt.studio=false;opt.autoSmooth=true;
     render(L"auto");render(L"direct",1);
-    press({108,209});release({108,209});render(L"modes",1);hideMenu();
-    enter(Page::Settings);render(L"autoSettings");
+    press({108,221});release({108,221});render(L"modes",1);hideMenu();
+    cursor={-100,-100};enter(Page::Settings);render(L"autoSettings");canvas.dark=true;render(L"settingsDark",1);canvas.dark=false;
     opt.autoSmooth=false;
     enter(Page::Home);
     opt.maxSide=0;opt.countdown=0;opt.mic=true;opt.camera=true;
@@ -322,14 +452,15 @@ void App::snapshots(const fs::path& dir) {
     render(L"long");
     enter(Page::Settings);render(L"settings");
     press({301,90});release({301,90});render(L"choices");hideMenu();
-    enter(Page::More);render(L"more");
+    showRates();render(L"defaultRates",1);closeRates(false);
+    enter(Page::More);render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
     enter(Page::Keys);render(L"keys");
-    opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");
+    opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");canvas.dark=true;render(L"effectsDark",1);canvas.dark=false;
     openPointer();render(L"newPointer",1);back();opt.editCursor=false;
     openDecor();decorPreset(1);decor.choice.video=76;decor.choice.zoom=122;decor.choice.radius=34;
     target.screen={0,0,1920,1080};
     render(L"layout",1);render(L"layout150");
-    decor.sizing=true;decor.input={L"1080",L"1920"};render(L"canvas",1);
+    decor.sizing=true;decor.input={L"1080",L"1920"};render(L"canvas",1);canvas.dark=true;render(L"canvasDark",1);canvas.dark=false;
     chooseCanvas({1080,1920});render(L"vertical",1);
     chooseCanvas({});
     auto art=dir.parent_path()/L"test-clips"/L"art";
@@ -340,7 +471,7 @@ void App::snapshots(const fs::path& dir) {
         decor.walls=wallpapers(art/L"library");
         for(size_t i=0;i<std::min<size_t>(decor.walls.size(),6);i++)
             decor.thumbs[i]=readPng(decor.walls[i].thumb,480);
-        render(L"gallery",1.25f);
+        render(L"gallery",1.25f);frame={0,0,1312,864};canvas.dark=true;render(L"galleryWide",1);frame=studioSize;canvas.dark=false;
         decor.gallery=false;
     }
     finishDecor(false);toast.clear();
@@ -355,7 +486,8 @@ void App::snapshots(const fs::path& dir) {
     auto p=opt.folder/L"tone-device.mp4";
     if (fs::exists(p)) {
         file(p);
-        onResult=true;render(L"result");
+        opt.folder=L"C:\\Videos\\轻帧录屏";cursor={-100,-100};
+        onResult=true;render(L"result");canvas.dark=true;render(L"resultDark",1);canvas.dark=false;
         auto sample=clip;
         for (const auto& candidate:history) {
             if (candidate.stem().wstring().find(L"_60帧")==wstring::npos) continue;
@@ -370,9 +502,14 @@ void App::snapshots(const fs::path& dir) {
             } catch (...) {}
         }
         clip=sample;
-        enter(Page::Trim);begin=350*ms;end=2200*ms;render(L"trim");
+        enter(Page::Trim);begin=350*ms;end=2200*ms;render(L"trim");canvas.dark=true;render(L"trimDark",1);canvas.dark=false;
         gifBack=Page::Trim;enter(Page::Gif);render(L"gif");
-        enter(Page::Convert);render(L"convert");
+        enter(Page::Convert);render(L"convert");clipFps=144;
+        canvas.dark=true;render(L"convertDark",1);showRates();render(L"ratesDark",1);closeRates(false);
+        canvas.dark=false;render(L"target144");showRates();render(L"rates",1.5f);
+        typeRate('1');typeRate('1');typeRate('3');render(L"customRate",1);
+        typeRate(VK_DELETE);typeRate('2');typeRate('4');typeRate('1');render(L"invalidRate",1);
+        closeRates(false);clipFps=0;
         desk={};desk.range=clip.duration;desk.source=clip.file;
         desk.data.cues={{0,.2f,.5f,0},{500*ms,.25f,.4f,1},{1600*ms,.62f,.3f,0}};
         generateShots(desk.data,clip.duration,175);canRegenerate=true;
@@ -386,8 +523,8 @@ void App::snapshots(const fs::path& dir) {
         enter(Page::Exporting);
         job=std::make_unique<Export>();
         job->progress=43;job->inserted=38;job->rendered=clip.duration*43/100;
-        exportSmooth=true;output60=true;job->activeEngine=1;job->turns=18;startExport=clockNow()-4*sec;
-        render(L"progress");
+        exportSmooth=true;interpolating=true;exportFps=60;job->activeEngine=1;job->turns=18;startExport=clockNow()-4*sec;
+        render(L"progress");canvas.dark=true;render(L"progressDark",1);canvas.dark=false;
         pauseExport();render(L"paused");
     }
     auto demo=dir.parent_path()/L"test-clips"/L"example"/L"source.mp4";
@@ -399,22 +536,31 @@ void App::snapshots(const fs::path& dir) {
         previewTime=1250*ms;
         preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
         desk.selected=0;indexEvents();enter(Page::Studio);cursor={-100,-100};
-        render(L"showcase",1.5f);
+        render(L"showcase",1.5f);canvas.dark=true;render(L"showcaseDark",1.f);
+        frame={0,0,1304,862};render(L"wide",1.f);frame=studioSize;
+        canvas.dark=false;
         desk.cursorPanel=true;render(L"pointer",1.5f);render(L"pointer100",1.f);desk.cursorPanel=false;
         if(fs::exists(art/L"sample.png") && fs::exists(art/L"pointer.png")){
             auto& e=desk.data.edits;
             e.shots.clear();e.halo=false;desk.selected=-1;desk.reviewPanel=true;
             e.cursor.pulse=false;
-            render(L"review",1.5f);render(L"review100",1.f);
+            render(L"review",1.5f);render(L"review100",1.f);render(L"review125",1.25f);
+            render(L"review175",1.75f);render(L"review200",2.f);
+            canvas.dark=true;render(L"reviewDark",1.f);
+            frame={0,0,1256,836};render(L"reviewWide",1);
+            clipFps=120;showRates();render(L"rateStudio",1);closeRates(false);clipFps=0;
+            cursor={567,675};render(L"guide",1);cursor={-100,-100};
+            toggleCinema();render(L"cinema",1);cursor={1093,791};render(L"cinemaGuide",1);cursor={-100,-100};toggleCinema();
+            frame=studioSize;canvas.dark=false;
             openPointer(art/L"pointer.png");artName=L"琥珀指针.png";
-            render(L"importCursor",1.25f);render(L"importCursor100",1);
+            render(L"importCursor",1.25f);render(L"importCursor100",1);frame={0,0,1224,814};canvas.dark=true;render(L"cursorWide",1);canvas.dark=false;frame=studioSize;
             commitPointer();toast.clear();e.cursor.pulse=true;
             openDecor();importBackdrop(art/L"sample.png",L"潮汐");
             decor.choice.video=81;decor.choice.zoom=126;decor.choice.radius=30;
-            render(L"studioBackdrop",1.25f);render(L"studioBackdrop100",1);
+            render(L"studioBackdrop",1.25f);render(L"studioBackdrop100",1);frame={0,0,1264,820};canvas.dark=true;render(L"layoutWide",1);canvas.dark=false;frame=studioSize;
             finishDecor(true);toast.clear();
             desk.dirty=false;
-            render(L"combined",1.25f);
+            render(L"combined",1.25f);canvas.dark=true;render(L"combinedDark",1.25f);canvas.dark=false;
         }
         enter(Page::Result);render(L"demoResult");
     }
@@ -422,7 +568,7 @@ void App::snapshots(const fs::path& dir) {
     enter(Page::Recording);
     frame={0,0,372,54};
     control.ready=true;control.elapsed=65*sec;control.level=.5f;
-    render(L"bar");
+    render(L"bar");canvas.dark=true;render(L"barDark");control.pause=true;render(L"barPause");control.pause=false;canvas.dark=false;
     keys.fill(false);
     DestroyWindow(hwnd);
 }

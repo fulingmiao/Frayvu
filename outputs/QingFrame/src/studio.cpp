@@ -1,22 +1,34 @@
 #include "ui.hpp"
 namespace qf {
 namespace {
-constexpr Box picture{22,64,568,320};
-constexpr Box ruler{100,442,779,109};
-constexpr Box zoomLane{100,475,779,30},coverLane{100,512,779,27};
 constexpr auto center=Align::Center;
 constexpr auto right=Align::Right;
-Box contained(Dims im) {
-    if(!im.w||!im.h)return picture;
-    float r=std::min(picture.w/im.w,picture.h/im.h);
-    return {picture.cx()-im.w*r*.5f,picture.cy()-im.h*r*.5f,im.w*r,im.h*r};
-}
-float timelineX(const StudioState& s,Tick t) {
-    return ruler.x+float(double(t-s.start)*ruler.w/std::max<Tick>(1,s.range));
-}
-Tick timeAt(const StudioState& s,float x) {
-    return s.start+Tick(std::clamp((x-ruler.x)/ruler.w,0.f,1.f)*s.range);
-}
+// Paint and hit testing share the picture, lanes and time conversion.
+// Control sizes stay independent of the available preview area.
+struct StudioLayout {
+    float dx,dy;
+    Box picture,ruler,zoomLane,coverLane;
+    const StudioState& state;
+    StudioLayout(Box frame,const StudioState& desk):
+        dx(frame.w-studioSize.w),dy(frame.h-studioSize.h),
+        picture(desk.cinema?Box{22,63,frame.w-44,frame.h-142}:Box{22,64,568+dx,320+dy}),
+        ruler(desk.cinema?Box{244,frame.h-64,frame.w-378,40}:Box{100,442+dy,779+dx,109}),
+        zoomLane{100,475+dy,779+dx,30},coverLane{100,512+dy,779+dx,27},state(desk){}
+    Box contained(Dims im) const {
+        if(!im.w||!im.h)return picture;
+        float r=std::min(picture.w/im.w,picture.h/im.h);
+        return {picture.cx()-im.w*r*.5f,picture.cy()-im.h*r*.5f,im.w*r,im.h*r};
+    }
+    float xAt(Tick time) const {
+        return ruler.x+float(double(time-state.start)*ruler.w/std::max<Tick>(1,state.range));
+    }
+    Tick timeAt(float x) const {
+        return state.start+Tick(std::clamp((x-ruler.x)/ruler.w,0.f,1.f)*state.range);
+    }
+    Tick scrub(float x,Tick duration) const {
+        return std::clamp<Tick>(Tick((x-ruler.x)/ruler.w*duration),0,duration-1);
+    }
+};
 int total(const StudioState& s) {
     return int(s.area?s.data.edits.covers.size():s.data.edits.shots.size());
 }
@@ -60,7 +72,7 @@ void App::setupStudio(bool automatic) {
     desk.reviewPanel=opt.reviewFirst() && (automatic || (loadedPlan && desk.data.edits.cursor.separate &&
         desk.data.edits.shots.empty() && desk.data.edits.covers.empty()));
     desk.cursorPanel=false;
-    if(automatic && !opt.reviewFirst() && issue.empty() && opt.autoSmooth && clip.fps<59.9) {
+    if(automatic && !opt.reviewFirst() && issue.empty() && opt.autoSmooth && higherRate(clip.fps,opt.smoothFps)) {
         auto& edits=desk.data.edits;
         if(loadedPlan && (!edits.shots.empty() || !edits.covers.empty() || edits.halo || edits.cursor.separate || edits.backdrop.style))renderStudio(true);
         else process(true);
@@ -96,11 +108,12 @@ void App::stopPlay() {
     }
 }
 void App::play() {
-    if(desk.playing) {stopPlay();redraw();return;}
+    if(desk.playing) {stopPlay();sharpenPreview();redraw();return;}
     if(previewTime>=clip.duration-90*ms)previewTime=0;
     if(previewTime<desk.start || previewTime>desk.start+desk.range)
         desk.start=std::clamp<Tick>(previewTime,0,clip.duration-desk.range);
-    desk.mark=false;desk.raw=false;desk.playing=true;
+    desk.mark=false;if(!desk.cinema)desk.raw=false;
+    desk.playing=true;
     token++;pendingPreview=true;tryPreview();redraw();
 }
 void App::seek(Tick t,bool sync) {
@@ -269,15 +282,22 @@ void App::adjustBoundary(bool finish,Tick delta) {
     seek(finish?*b-1:*a,false);
 }
 bool App::studioPress(Pt pt) {
-    Box canvasBox=contained(clip.size);
+    const StudioLayout stage(frame,desk);
+    if(desk.cinema) {
+        if(!stage.ruler.contains(pt))return false;
+        pressed=-1;desk.drag=Drag::Seek;
+        seek(stage.scrub(pt.x,clip.duration));SetCapture(hwnd);
+        return true;
+    }
+    Box canvasBox=stage.contained(clip.size);
     if(!desk.raw && !desk.mark && desk.data.edits.backdrop.style) {
         auto output=desk.data.edits.backdrop.output(clip.size);
-        canvasBox=contained(output);
+        canvasBox=stage.contained(output);
         auto fit=letterbox(clip.size,output);
         auto f=place(desk.data.edits.backdrop,output,{},fit.w,fit.h).front;
         canvasBox={canvasBox.x+f.x*canvasBox.w,canvasBox.y+f.y*canvasBox.h,f.w*canvasBox.w,f.h*canvasBox.h};
     }
-    if(!canvasBox.contains(pt)&&!ruler.contains(pt))return false;
+    if(!canvasBox.contains(pt)&&!stage.ruler.contains(pt))return false;
     stopPlay();keyboardNav=false;
     desk.anchor=desk.corner=pt;desk.dragMoved=false;
     pressed=-1;
@@ -298,11 +318,11 @@ bool App::studioPress(Pt pt) {
         }
     } else {
         desk.mark=false;
-        Tick at=std::min(timeAt(desk,pt.x),clip.duration-1);
-        if(pt.y>=459 && pt.y<475 && !desk.events.empty()){
+        Tick at=std::min(stage.timeAt(pt.x),clip.duration-1);
+        if(pt.y>=stage.zoomLane.y-16 && pt.y<stage.zoomLane.y && !desk.events.empty()){
             auto index=nearestEvent(at);
             auto t=desk.data.cues[desk.events[index]].time;
-            if(abs(timelineX(desk,t)-pt.x)<=8){jumpEvent(index);return true;}
+            if(abs(stage.xAt(t)-pt.x)<=8){jumpEvent(index);return true;}
         }
         desk.grab=at;
         desk.drag=Drag::Seek;
@@ -320,11 +340,11 @@ bool App::studioPress(Pt pt) {
             selectShot(cover,found,false);
             auto [a,b]=segment(desk,desk.selected);
             desk.oldBegin=*a;desk.oldEnd=*b;
-            float x1=timelineX(desk,*a),x2=timelineX(desk,*b);
+            float x1=stage.xAt(*a),x2=stage.xAt(*b);
             float handle=std::min(9.f,(x2-x1)*.29f);
             desk.drag=pt.x<x1+handle?Drag::Start:pt.x>x2-handle?Drag::End:Drag::Shift;
         };
-        if(zoomLane.contains(pt)) {
+        if(stage.zoomLane.contains(pt)) {
             pick(false);
             if(desk.drag==Drag::Seek) {
                 desk.drag=Drag::Insert;
@@ -334,7 +354,7 @@ bool App::studioPress(Pt pt) {
                 desk.oldEnd=next==shots.end()?clip.duration:next->begin;
             }
         }
-        if(coverLane.contains(pt))pick(true);
+        if(stage.coverLane.contains(pt))pick(true);
         seek(at,desk.drag==Drag::Seek || desk.drag==Drag::Insert);
     }
     SetCapture(hwnd);redraw();
@@ -343,18 +363,19 @@ bool App::studioPress(Pt pt) {
 void App::studioDrag(Pt pt,bool finish) {
     auto kind=desk.drag;
     if(kind==Drag::None)return;
-    if(kind==Drag::Seek)seek(timeAt(desk,pt.x));
+    const StudioLayout stage(frame,desk);
+    if(kind==Drag::Seek)seek(desk.cinema?stage.scrub(pt.x,clip.duration):stage.timeAt(pt.x));
     else if(kind==Drag::Insert) {
         if(abs(pt.x-desk.anchor.x)>=4 || desk.dragMoved) {
             desk.dragMoved=true;
-            auto edge=std::clamp(timeAt(desk,pt.x),desk.oldBegin,desk.oldEnd);
-            desk.corner.x=timelineX(desk,edge);
+            auto edge=std::clamp(stage.timeAt(pt.x),desk.oldBegin,desk.oldEnd);
+            desk.corner.x=stage.xAt(edge);
             if(finish)insertShot(std::min(desk.grab,edge),std::max(desk.grab,edge));
             else seek(edge>desk.grab?edge-1:edge,false);
         }
     }
     else if(kind==Drag::Focus || kind==Drag::Region) {
-        auto box=contained(clip.size);
+        auto box=stage.contained(clip.size);
         Pt at{std::clamp(pt.x,box.x,box.right()),std::clamp(pt.y,box.y,box.bottom())};
         if(kind==Drag::Region) {
             desk.corner=at;
@@ -379,7 +400,7 @@ void App::studioDrag(Pt pt,bool finish) {
             }
         }
     } else if(selected(desk)) {
-        Tick t=timeAt(desk,pt.x);
+        Tick t=stage.timeAt(pt.x);
         if(abs(pt.x-desk.anchor.x)>2 || desk.dragMoved) {
             if(!desk.dragMoved){changed();desk.dragMoved=true;}
             auto [a,b]=segment(desk,desk.selected);
@@ -397,8 +418,31 @@ void App::studioDrag(Pt pt,bool finish) {
     if(finish)desk.drag=Drag::None;
     redraw();
 }
+bool App::onRuler(Pt pos) const {
+    return page==Page::Studio && !rates.open && !keyboardNav && pop.items.empty() &&
+        desk.drag==Drag::None && StudioLayout(frame,desk).ruler.contains(pos);
+}
+int App::previewLimit() const {
+    if(page!=Page::Studio || desk.playing || desk.drag!=Drag::None)return 1120;
+    const Box view=StudioLayout(frame,desk).picture;
+    return std::clamp(int(std::ceil(std::max(view.w,view.h)*scale)),1120,1920);
+}
+void App::sharpenPreview(){
+    if(page!=Page::Studio || desk.playing || desk.source!=clip.file || !preview)return;
+    const int limit=std::min(previewLimit(),std::max(clip.size.w,clip.size.h));
+    if(limit>std::max(preview.w,preview.h)+16)loadFrame(previewTime);
+}
+void App::toggleCinema(){
+    if(page!=Page::Studio || desk.drag!=Drag::None)return;
+    desk.mark=false;
+    desk.cinema=!desk.cinema;
+    if(desk.cinema)sharpenPreview();
+    resetHits();redraw();
+}
 void App::studioKey(int key) {
     if(desk.drag!=Drag::None)return;
+    if(key=='F'){toggleCinema();return;}
+    if(desk.cinema && key!=VK_SPACE && key!=VK_HOME && key!=VK_END && key!=VK_LEFT && key!=VK_RIGHT)return;
     if(key=='B'){openDecor();return;}
     bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     if(ctrl && key=='Z')undoEdit();
@@ -409,8 +453,8 @@ void App::studioKey(int key) {
     else if(key==VK_HOME)seek(0);
     else if(key==VK_END)seek(clip.duration-1);
     else if(key==VK_LEFT || key==VK_RIGHT) {
-        Tick delta=ctrl?sec:std::max<Tick>(1,Tick(sec/std::clamp(clip.fps,1.,240.)));
-        seek(previewTime+(key==VK_LEFT?-delta:delta));
+        int direction=key==VK_LEFT?-1:1;
+        seek(ctrl?previewTime+direction*sec:stepTime(previewTime,clip.fps,direction));
     } else if(key=='Z'){addShot();desk.reviewPanel=desk.cursorPanel=false;}
     else if(key==VK_OEM_4 || key==VK_OEM_6)jumpEvent(nearestEvent(previewTime)+(key==VK_OEM_4?-1:1));
     else if(key=='R' && !ctrl){desk.reviewPanel=!desk.reviewPanel;desk.cursorPanel=desk.mark=false;redraw();}
@@ -462,42 +506,62 @@ void Canvas::cursorArt(Box img,const FocusFrame& fx) {
 }
 void App::studio() {
     auto& c=canvas;auto& s=desk;auto& edit=s.data.edits;
-    const Color warm=0xbf6c23;
+    const Color warm=ink::warn;
+    const StudioLayout stage(frame,s);
+    const float dx=stage.dx,dy=stage.dy;
+    auto picture=stage.picture;
+    auto ruler=stage.ruler,zoomLane=stage.zoomLane,coverLane=stage.coverLane;
     bool chosen=selected(s);
     bool zoom=chosen && !s.area;
     bool raw=s.raw || s.mark || (s.drag==Drag::Focus && s.dragMoved);
     auto icon=[&](float x,float y,Mark m,const wstring& name,Action fn,float size=18) {
         iconButton({x,y,32,32},m,name,std::move(fn),size);
     };
-    icon(15,14,Mark::Back,L"返回原片",[this]{back();},21);
-    c.text(L"镜头编辑",{55,10,107,41},18,ink::title,650);
-    c.text(clip.file.stem().wstring(),{148,12,79,38},11.5f,ink::muted,450);
-    link({148,12,79,38},clip.file.filename().wstring(),[this]{reveal(clip.file,true);});
     auto tiny=[&](Box r,const wstring& label,const wstring& hint,Action fn,bool active=false,bool disabled=false) {
         bool hot=!disabled && link(r,hint,std::move(fn));
-        c.box(r,8,active?ink::hint:hot?0xe9f4f1:ink::paper);
-        c.stroke(r.inset(.5f),8,active?0xb3e4d5:ink::border,1);
-        c.text(label,r,12.5f,disabled?ink::faint:active||hot?ink::accent:ink::text,550,center);
+        c.box(r,8,active?ink::hint:hot?ink::hoverSoft:disabled?ink::inset:ink::paper);
+        c.stroke(r.inset(.5f),8,active||hot?ink::selection:ink::border,1);
+        c.text(label,r,13,disabled?ink::faint:active||hot?ink::accent:ink::text,active?600:500,center);
     };
-    tiny({232,15,93,32},L"录后选择",L"放大、鼠标图案与点击特效  R",[this]{
-        stopPlay();desk.reviewPanel=!desk.reviewPanel || desk.cursorPanel;desk.mark=desk.cursorPanel=desk.raw=false;
-    },s.reviewPanel&&!s.cursorPanel);
-    tiny({332,15,72,32},L"背景",L"更换背景和视频布局  B",[this]{openDecor();},edit.backdrop.style!=0);
-    tiny({414,15,61,32},L"GIF",L"带镜头和遮挡导出为动图",[this]{gifStart();});
-    tiny({486,15,58,32},L"撤销",L"撤销  Ctrl + Z",[this]{undoEdit();},false,s.undo.empty());
-    tiny({551,15,58,32},L"重做",L"重做  Ctrl + Y",[this]{undoEdit(true);},false,s.redo.empty());
-    tiny({620,15,102,32},s.dirty?L"保存工程  ·":L"保存工程",L"在原片旁保存 .qfz 镜头文件  Ctrl + S",[this]{saveEdits();},s.dirty);
-    icon(734,15,Mark::Screenshot,L"保存当前效果为 PNG",[this]{stillFrame();},19);
-    icon(776,15,Mark::Folder,L"打开原片所在文件夹",[this]{reveal(clip.file,true);});
-    c.box({823,21,1,19},0,ink::border);
-    icon(837,15,Mark::Minus,L"最小化",[this]{ShowWindow(hwnd,SW_MINIMIZE);});
-    iconButton({876,15,32,32},Mark::Close,L"关闭",[this]{SendMessageW(hwnd,WM_CLOSE,0,0);},18,true);
-    c.box(picture,13,0x142326);
+    icon(15,15,Mark::Back,s.cinema?L"退出大图预览  Esc":L"返回原片",[this]{back();},21);
+    c.text(s.cinema?L"大图预览":L"镜头编辑",{55,11,92,41},18,ink::title,650);
+    Box name{146,12,s.cinema?504+dx:91+dx,38};
+    c.text(clip.file.stem().wstring(),name,12.5f,ink::muted,450);
+    link(name,clip.file.filename().wstring(),[this]{reveal(clip.file,true);});
+    c.translate(dx,0);
+    if(s.cinema)tiny({672,14,109,35},L"返回编辑",L"退出大图预览  F / Esc",[this]{toggleCinema();},true);
+    else {
+        const bool reviewing=s.reviewPanel&&!s.cursorPanel;
+        auto tab=[&](Box r,Mark mark,const wstring& title,const wstring& desc,bool active,Action fn) {
+            bool hot=link(r,desc,std::move(fn));
+            if(active||hot)c.box(r,9,active?ink::hint:ink::hover);
+            c.symbol(mark,r.x+10,r.cy()-8.5f,17,active||hot?ink::accent:ink::muted);
+            c.text(title,{r.x+32,r.y,r.w-34,r.h},13,active||hot?ink::accent:ink::text,active?650:500);
+        };
+        tab({243,13,99,36},Mark::Focus,L"录后选择",L"放大、鼠标图案与点击特效  R",reviewing,[this]{
+            stopPlay();desk.reviewPanel=!desk.reviewPanel || desk.cursorPanel;desk.mark=desk.cursorPanel=desk.raw=false;
+        });
+        tab({346,13,74,36},Mark::Layers,L"背景",L"更换背景和视频布局  B",edit.backdrop.style!=0,[this]{openDecor();});
+        tiny({427,15,48,32},L"GIF",L"带镜头和遮挡导出为动图",[this]{gifStart();});
+        auto historyButton=[&](float x,Mark m,const wchar_t* title,bool available,bool redo){
+            if(!available)c.symbol(m,x+6,21,20,Color{0x99aab5,0x6c7b8a});
+            else icon(x,15,m,title,[this,redo]{undoEdit(redo);},20);
+        };
+        historyButton(494,Mark::Undo,L"撤销  Ctrl + Z",!s.undo.empty(),false);
+        historyButton(538,Mark::Redo,L"重做  Ctrl + Y",!s.redo.empty(),true);
+        c.box({578,21,1,19},0,ink::border);
+        tab({590,13,106,36},Mark::Save,L"保存工程",L"在原片旁保存 .qfz 镜头文件  Ctrl + S",s.dirty,[this]{saveEdits();});
+        if(s.dirty)c.dot(687,18,3.2f,ink::green);
+        icon(705,15,Mark::Screenshot,L"保存当前效果为 PNG",[this]{stillFrame();},19);
+        icon(751,15,Mark::Folder,L"打开原片所在文件夹",[this]{reveal(clip.file,true);});
+    }
+    c.translate();systemButtons();
+    c.box(picture,12,0x0d161c);
     auto effects=viewAt(s.data,previewTime);
     Effects view=raw?Effects{}:effects.view;
     Box img=picture;
     if(preview)img=drawBackdrop(img,raw?Backdrop{}:edit.backdrop,&preview,view,previewTime);
-    link(img,L"",[]{});
+    if(s.cinema)link(picture,L"",[this]{play();});else link(img,L"",[]{});
     auto at=[&](float x,float y) {
         return Pt{img.x+(x-view.originX)*img.w/view.span,img.y+(y-view.originY)*img.h/view.span};
     };
@@ -508,13 +572,13 @@ void App::studio() {
         Pt p=at(a.left,a.top),q=at(a.right,a.bottom);
         Box box{p.x,p.y,q.x-p.x,q.y-p.y};
         c.box(box,0,0x091318);
-        if(s.area && s.selected==int(j) && !s.playing)c.stroke(box,0,0xf3ac60,1.6f);
+        if(!s.cinema && s.area && s.selected==int(j) && !s.playing)c.stroke(box,0,0xf3ac60,1.6f);
     }
     if(s.drag==Drag::Region) {
         Box box{std::min(s.anchor.x,s.corner.x),std::min(s.anchor.y,s.corner.y),
             abs(s.anchor.x-s.corner.x),abs(s.anchor.y-s.corner.y)};
         c.box(box,2,0x0e1920,.83f);c.stroke(box,2,0xfbc27c,1.8f);
-    } else if(zoom && !s.playing && !s.mark && !edit.zoomMuted && !s.reviewPanel && shotAt(s.data,previewTime)==s.selected) {
+    } else if(!s.cinema && zoom && !s.playing && !s.mark && !edit.zoomMuted && !s.reviewPanel && shotAt(s.data,previewTime)==s.selected) {
         auto& lens=edit.shots[s.selected];
         if(raw) {
             float extent=100.f/lens.percent;
@@ -527,19 +591,54 @@ void App::studio() {
         }
     }
     c.unclip();
+    auto playButton=[&](float x,float y){
+        Box b{x,y,34,34};
+        bool hot=link(b,s.playing?L"暂停  空格":L"播放预览（静音）  空格",[this]{play();});
+        c.dot(b.cx(),b.cy(),16,hot?ink::primaryHot:ink::primary);
+        c.symbol(s.playing?Mark::Pause:Mark::Play,x+8,y+8,18,ink::onPrimary);
+    };
+    auto clockLabel=preciseTime(previewTime)+L"  /  "+preciseTime(clip.duration);
+    if(c.measure(clockLabel,12,550)>170)clockLabel=preciseTime(previewTime)+L" / "+timeText(clip.duration);
+    auto hoverGuide=[&] {
+        if(!onRuler(cursor))return;
+        Tick t=s.cinema?stage.scrub(cursor.x,clip.duration):stage.timeAt(cursor.x);
+        wstring label=preciseTime(std::clamp<Tick>(t,0,clip.duration-1));
+        float w=c.measure(label,12.5f,600)+20;
+        float x=std::clamp(cursor.x-w*.5f,ruler.x-20,ruler.right()+12-w);
+        float y=s.cinema?ruler.y-21:ruler.y-3;
+        float end=s.cinema?ruler.cy()+9:ruler.bottom()-7;
+        c.line({cursor.x,y+25},{cursor.x,end},ink::green,1.25f);
+        c.box({x,y,w,25},7,ink::primary);
+        c.text(label,{x,y,w,25},12.5f,ink::onPrimary,600,center);
+    };
+    auto original=[this]{stopPlay();desk.raw=!desk.raw;};
+    if(s.cinema) {
+        playButton(22,ruler.cy()-17);
+        c.text(clockLabel,{67,ruler.y,171,ruler.h},c.measure(clockLabel,13,550)>170?11.5f:13,ink::text,550);
+        c.box({ruler.x,ruler.cy()-2,ruler.w,4},2,ink::border);
+        float x=ruler.x+float(previewTime)*ruler.w/clip.duration;
+        c.box({ruler.x,ruler.cy()-2,x-ruler.x,4},2,ink::green);
+        c.dot(x,ruler.cy(),6,ink::primary);c.dot(x,ruler.cy(),2.8f,ink::onPrimary);
+        link(ruler,L"",[]{});hoverGuide();
+        tiny({frame.w-108,ruler.cy()-17,86,34},s.raw?L"看效果":L"看原画",L"对比原片与编辑效果",original,s.raw);
+        return;
+    }
     if(s.mark || (!s.playing && (raw || (chosen && zoom && !s.reviewPanel && !s.cursorPanel)))) {
         wstring tip=s.mark?L"拖动框选遮挡区域，Esc 取消":raw?L"原画面 · 点击定焦":L"点击画面设置放大位置";
-        float w=c.measure(tip,12,500)+24;
-        c.box({34,346,w,26},6,0x0e2123,.78f);
-        c.text(tip,{34,346,w,26},12,ink::paper,500,center);
+        float w=c.measure(tip,12.5f,500)+24;
+        Box note{34,346+dy,w,26};
+        c.box(note,7,0x0e2123,.82f);c.text(tip,note,12.5f,0xffffff,500,center);
     }
-    icon(22,391,s.playing?Mark::Pause:Mark::Play,s.playing?L"暂停  空格":L"静音预览  空格",[this]{play();},21);
-    c.text(timeText(previewTime,true)+L"  /  "+timeText(clip.duration,true),{62,390,245,34},13,ink::text,550);
-    tiny({333,392,74,30},s.raw?L"看效果":L"看原画",L"切换放大前后的画面",[this]{stopPlay();desk.raw=!desk.raw;},s.raw);
-    tiny({414,392,82,30},L"＋ 镜头",L"在当前时间添加放大镜头  Z",[this]{addShot();});
-    tiny({503,392,87,30},s.mark?L"取消框选":L"＋ 遮挡",L"在原画面框选区域  M",[this]{maskMode();},s.mark);
+    playButton(22,390+dy);
+    c.text(clockLabel,{66,390+dy,181+dx,34},c.measure(clockLabel,13,550)>180+dx?12.f:13.f,ink::text,550);
+    c.translate(dx,dy);
+    icon(265,391,Mark::Region,L"大图预览  F",[this]{toggleCinema();},20);
+    tiny({306,391,80,32},s.raw?L"看效果":L"看原画",L"对比原片与编辑效果",original,s.raw);
+    tiny({395,391,92,32},L"＋ 镜头",L"在当前时间添加放大镜头  Z",[this]{addShot();});
+    tiny({496,391,94,32},s.mark?L"取消框选":L"＋ 遮挡",L"在原画面框选区域  M",[this]{maskMode();},s.mark);
 
-    c.card({604,64,294,359},14);
+    c.translate(dx,0);
+    c.card({604,64,294,dy>=82?359.f:359.f+dy},14);
     if(s.cursorPanel && edit.cursor.separate) {
         auto& style=edit.cursor;
         c.symbol(Mark::Cursor,621,81,20,ink::accent);
@@ -650,7 +749,7 @@ void App::studio() {
                 float x=621+133.f*k;
                 c.text(k?L"结束":L"开始",{x,228,119,24},11.5f,ink::muted,450);
                 Box bar{x,254,126,32};
-                c.box(bar,8,0xf2f6f6);
+                c.box(bar,8,ink::inset);
                 iconButton({x,254,26,32},Mark::Minus,L"减少 0.1 秒",[this,k]{adjustBoundary(k!=0,-100*ms);},13);
                 c.text(timeText(k?*b:*a,true),{x+21,254,84,32},11.5f,ink::text,550,center);
                 iconButton({x+100,254,26,32},Mark::Plus,L"增加 0.1 秒",[this,k]{adjustBoundary(k!=0,100*ms);},13);
@@ -681,24 +780,54 @@ void App::studio() {
             },true);
         } else c.text(L"导出会另存副本，原片保持不变。",{621,384,261,27},12,ink::muted);
     }
-    c.card({22,435,876,126},13);
-    c.text(edit.zoomMuted?L"已关闭":L"放大",{39,474,60,32},13,edit.zoomMuted?ink::muted:ink::accent,600);
-    c.text(L"遮挡",{39,510,60,32},13,warm,600);
-    c.box(zoomLane,6,0xeff4f3);c.box(coverLane,6,0xf6f3f0);
+    if(dy>=82) {
+        float high=std::min(288.f,dy-12);
+        c.card({604,435,294,high},14);
+        c.symbol(Mark::Video,621,449,18,ink::accent);
+        c.text(L"工程信息",{648,440,108,36},14,ink::title,600);
+        c.text(s.dirty?L"有未保存的修改":s.backed?L"已保存":L"当前视频",{749,440,132,36},12,
+            s.dirty?ink::warn:ink::muted,500,right);
+        auto dimensions=edit.backdrop.output(clip.size);
+        c.text(dimsText(dimensions)+L"    ·    "+sourceFpsLabel(clip.fps)+L"    ·    "+timeText(clip.duration),
+               {621,470,260,27},13,ink::text,500);
+        if(high>=114) {
+            c.line({621,506},{881,506},ink::line);
+            auto key=[&](float y,const wchar_t* label,const wstring& combo) {
+                if(y+32>435+high-5)return;
+                c.text(label,{621,y,146,32},13,ink::muted);
+                Box cap{0,y+4,c.measure(combo,12,500)+18,24};cap.x=881-cap.w;
+                c.box(cap,6,ink::inset);
+                c.text(combo,cap,12,ink::text,500,center);
+            };
+            key(512,L"播放 / 暂停",L"空格");
+            key(546,L"上一帧 / 下一帧",L"←   →");
+            key(580,L"大图预览",L"F");
+            key(614,L"添加放大镜头",L"Z");
+            key(648,L"添加遮挡",L"M");
+            key(682,L"保存工程",L"Ctrl + S");
+        }
+    }
+    c.translate();
+    c.card({22,435+dy,876+dx,126},13);
+    c.symbol(Mark::Focus,34,481+dy,17,edit.zoomMuted?ink::muted:ink::accent);
+    c.text(edit.zoomMuted?L"已关":L"放大",{57,474+dy,42,32},13,edit.zoomMuted?ink::muted:ink::accent,600);
+    c.symbol(Mark::Hide,34,517+dy,17,warm);
+    c.text(L"遮挡",{57,510+dy,42,32},13,warm,600);
+    c.box(zoomLane,7,{0xedf4f4,0x111f28});c.box(coverLane,7,{0xf5f2ef,0x25282e});
     // Anchor ruler labels to real time rather than rounding equal-width
     // subdivisions. They stay on the same ticks as the viewport moves.
     static constexpr int steps[]{100,200,500,1000,2000,5000,10000,15000,30000,60000,
         120000,300000,600000,900000,1800000,3600000,7200000,14400000,28800000};
     Tick step=steps[std::size(steps)-1]*ms;
-    for(int n:steps)if(9*n*ms>=s.range){step=n*ms;break;}
+    for(int n:steps)if(Tick(ruler.w/91.f)*n*ms>=s.range){step=n*ms;break;}
     Tick minor=step/5,first=(s.start+minor-1)/minor*minor;
     for(Tick t=first;t<=s.start+s.range;t+=minor) {
-        float x=timelineX(s,t);
+        float x=stage.xAt(t);
         if(t%step==0) {
-            float left=std::clamp(x-41.5f,48.f,811.f);
-            c.text(timeText(t,step<sec),{left,441,83,24},11.5f,ink::muted,450,center);
-            c.line({x,465},{x,471},0xb9c9c6,1.2f);
-        } else c.line({x,467},{x,471},0xcbd7d4,1);
+            float left=std::clamp(x-41.5f,48.f,811.f+dx);
+            c.text(timeText(t,step<sec),{left,441+dy,83,24},12,ink::muted,450,center);
+            c.line({x,465+dy},{x,471+dy},ink::faint,1.2f);
+        } else c.line({x,467+dy},{x,471+dy},ink::border,1);
     }
     // Draw at most one event per four screen pixels. Dense typing/click
     // sequences stay cheap, while the previous/next controls visit every cue.
@@ -708,9 +837,9 @@ void App::studio() {
         auto nearest=nearestEvent(previewTime);
         while(it!=list.end()) {
             auto& evt=s.data.cues[*it];if(evt.time>s.start+s.range)break;
-            float x=timelineX(s,evt.time);
+            float x=stage.xAt(evt.time);
             bool on=s.reviewPanel && int(it-list.begin())==nearest;
-            c.dot(x,467,on?4.4f:3,evt.action==2?0x9276df:on?ink::accent:0xe09538);
+            c.dot(x,467+dy,on?4.4f:3,evt.action==2?0x9276df:on?ink::accent:0xe09538);
             auto next=evt.time+std::max<Tick>(ms,Tick(s.range*5/ruler.w));
             ++it;
             if(it!=list.end() && s.data.cues[*it].time<next)
@@ -719,12 +848,15 @@ void App::studio() {
     }
     auto block=[&](Box lane,Tick from,Tick to,bool active,bool cover,const wstring& label) {
         if(to<=s.start || from>=s.start+s.range)return;
-        float x=std::max(lane.x,timelineX(s,from)),end=std::min(lane.right(),timelineX(s,to));
+        float x=std::max(lane.x,stage.xAt(from)),end=std::min(lane.right(),stage.xAt(to));
         Box r{x,lane.y,std::max(2.f,end-x),lane.h};
         auto tone=cover?warm:edit.zoomMuted?ink::faint:ink::accent;
-        c.box(r,4,active?tone:cover?0xf5d5ae:edit.zoomMuted?0xdde4e5:0xb3e6d8);
-        if(r.w>62)c.text(label,r.inset(4),11.5f,active?ink::paper:tone,600,center);
-        if(active && r.w>16)for(float pos:{x+5,end-5})c.box({pos,r.cy()-7,2,14},1,0xffffff,.9f);
+        const Color fill=cover?ink::warn:edit.zoomMuted?ink::muted:ink::primary;
+        const Color soft=cover?Color{0xf7dcc0,0x4f3925}:edit.zoomMuted?ink::track:Color{0xb5e9db,0x19473f};
+        const Color letters=active?(cover?Color{0xffffff,0x3b220f}:ink::onPrimary):tone;
+        c.box(r,5,active?fill:soft);
+        if(r.w>62)c.text(label,r.inset(4),12,letters,600,center);
+        if(active && r.w>16)for(float pos:{x+5,end-5})c.box({pos,r.cy()-6,2,12},1,letters,.9f);
     };
     for(int j=0;j<int(edit.shots.size());++j) {
         auto& lens=edit.shots[j];
@@ -747,33 +879,40 @@ void App::studio() {
     } else if(edit.shots.empty())c.text(L"在这里拖选放大时间段，或按 Z 添加镜头",zoomLane,11.5f,ink::muted,400,center);
     if(edit.covers.empty())c.text(L"按 M 后在画面里框选遮挡区域",coverLane,11.5f,ink::muted,400,center);
     if(previewTime>=s.start && previewTime<=s.start+s.range) {
-        float x=timelineX(s,previewTime);
-        c.box({x-1,466,2,80},.8f,0x172f31);
-        c.poly({{x-5,462},{x+5,462},{x+5,468},{x,474},{x-5,468}},0x172f31,true);
+        float x=stage.xAt(previewTime);
+        c.box({x-1,466+dy,2,80},.8f,ink::title);
+        c.poly({{x-5,462+dy},{x+5,462+dy},{x+5,468+dy},{x,474+dy},{x-5,468+dy}},ink::title,true);
     }
     if(s.range<clip.duration) {
-        c.box({ruler.x,551,ruler.w,3},1.5f,ink::hover);
-        c.box({ruler.x+ruler.w*float(s.start)/clip.duration,551,std::max(4.f,ruler.w*float(s.range)/clip.duration),3},1.5f,ink::accent);
+        c.box({ruler.x,551+dy,ruler.w,3},1.5f,ink::hover);
+        c.box({ruler.x+ruler.w*float(s.start)/clip.duration,551+dy,std::max(4.f,ruler.w*float(s.range)/clip.duration),3},1.5f,ink::accent);
     }
-    link(ruler,L"",[]{});
-    icon(26,563,Mark::Minus,L"缩小时间线",[this]{adjustRange(-1);},16);
-    icon(60,563,Mark::Plus,L"放大时间线",[this]{adjustRange(1);},16);
+    link(ruler,L"",[]{});hoverGuide();
+    c.translate(0,dy);
+    icon(26,563,Mark::ZoomOut,L"缩小时间线",[this]{adjustRange(-1);},16);
+    icon(60,563,Mark::Focus,L"放大时间线",[this]{adjustRange(1);},16);
     if(inserting){
-        auto edge=std::clamp(timeAt(s,s.corner.x),s.oldBegin,s.oldEnd);
+        auto edge=std::clamp(stage.timeAt(s.corner.x),s.oldBegin,s.oldEnd);
         auto label=L"放大   "+timeText(std::min(s.grab,edge),true)+L"  –  "+timeText(std::max(s.grab,edge),true);
         c.text(label,{102,562,382,34},13,ink::accent,550);
     } else c.text(L"滚轮缩放时间线，拖选空白处添加镜头，点击画面定焦。",{102,562,381,34},12,ink::muted);
     c.symbol(Mark::Folder,30,603,17,ink::accent);
-    c.text(opt.folder.wstring(),{54,594,350,35},12.5f,ink::accent,500);
-    link({26,596,383,30},opt.folder.wstring(),[this]{stopPlay();changeFolder();});
-    bool canSmooth=clip.fps<59.9;
-    if(canSmooth) {
+    c.text(opt.folder.wstring(),{54,594,395+dx,35},12.5f,ink::accent,500);
+    link({26,596,430+dx,30},opt.folder.wstring(),[this]{stopPlay();changeFolder();});
+    c.translate(dx,dy);
+    const int fps=targetFrames();
+    if(fps) {
         auto label=wstring(L"补帧引擎   ")+(opt.engine?L"本机 LSFG":L"轻帧内置")+(opt.turnGuard?L"    ·    转向保护":L"");
         bool hoverEngine=link({491,563,405,29},L"更改补帧引擎",[this]{openEngine();});
         c.text(label,{490,562,384,31},12.5f,hoverEngine?ink::accent:ink::muted,500,right);
         c.symbol(Mark::Next,881,570,14,ink::muted);
-        button({492,593,179,42},L"按原帧率导出",[this]{renderStudio(false);});
-        button({681,593,217,42},L"补到 60 帧并导出",[this]{renderStudio(true);},true,Mark::Video);
+        button({472,593,140,42},L"按原帧率导出",[this]{renderStudio(false);});
+        Box rate{621,593,113,42};
+        bool hot=link(rate,L"选择补帧目标（24–240 帧/秒）",[this]{showRates();});
+        c.box(rate,10,hot?ink::selection:ink::hint);
+        c.text(fpsLabel(fps),{623,593,89,42},13,ink::accent,600,center);
+        c.symbol(Mark::Drop,708,606,16,ink::accent);
+        button({743,593,155,42},L"补帧并导出",[this]{renderStudio(true);},true,Mark::Video);
     } else button({632,582,266,48},L"导出视频副本",[this]{renderStudio(false);},true,Mark::Video);
 }
 } // namespace qf

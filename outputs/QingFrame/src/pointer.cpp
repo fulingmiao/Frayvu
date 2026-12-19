@@ -158,23 +158,23 @@ void App::pointerPage() {
     iconButton({15,14,32,32},Mark::Back,L"取消并返回",[this]{back();},21);
     c.text(L"自定义鼠标",{55,10,169,41},19,ink::title,650);
     c.text(pointerGlobal?L"设置以后录制的默认图案":L"设置图案与点击位置",{186,13,320,35},13,ink::muted);
-    iconButton({837,15,32,32},Mark::Minus,L"最小化",[this]{ShowWindow(hwnd,SW_MINIMIZE);});
-    iconButton({876,15,32,32},Mark::Close,L"取消并返回",[this]{back();},18,true);
-    c.card({22,64,522,501},15);
+    systemButtons([this]{back();});
+    float dx=frame.w-studioSize.w,dy=frame.h-studioSize.h;
+    c.card({22,64,522+dx,501+dy},15);
     heading(43,79,L"点击位置");
     c.text(L"单击或拖动十字标记到箭头尖端。",{43,115,480,28},13,ink::muted,450);
-    Box grid{44,155,478,350};
-    c.box(grid,8,0xeef2f3);
+    Box grid{44,155,478+dx,350+dy};
+    c.box(grid,10,ink::inset);
     pointerBounds={};
     if(image) {
-        float scaleDown=std::min(394.f/image->w,290.f/image->h);
+        float scaleDown=std::min((grid.w-84)/image->w,(grid.h-60)/image->h);
         float w=scaleDown*image->w,h=scaleDown*image->h;
         Box b=pointerBounds={grid.cx()-.5f*w,grid.cy()-.5f*h,w,h};
         c.clip(b);
-        for(int row=0;row<23;row++)for(int col=0;col<31;col++)if(((row+col)&1)==0)
-            c.box({b.x+14*col,b.y+14*row,14,14},0,0xd5e0e3);
+        for(int row=0;row*14<b.h;row++)for(int col=0;col*14<b.w;col++)if(((row+col)&1)==0)
+            c.box({b.x+14*col,b.y+14*row,14,14},0,Color{0xd9e4e7,0x324251});
         c.unclip();
-        c.stroke(b,0,0xbbc9ce,.8f);
+        c.stroke(b,0,ink::faint,.8f);
         c.alphaImage(*image,b);
         float x=b.x+b.w*s.hotX,y=b.y+b.h*s.hotY;
         for(auto color:{0xffffffu,0xe54632u}) {
@@ -185,15 +185,17 @@ void App::pointerPage() {
         }
         c.dot(x,y,1.35f,ink::red);
         link(b,L"设置点击点",[]{});
-        c.text(artName.empty()?(pointerGlobal?L"当前默认图案":L"工程内图片"):artName,{44,513,320,38},13,ink::text,500);
-        c.text(dimsText({image->w,image->h})+L" px",{349,513,174,38},13,ink::muted,450,right);
+        c.text(artName.empty()?(pointerGlobal?L"当前默认图案":L"工程内图片"):artName,{44,513+dy,304+dx,38},13,ink::text,500);
+        c.text(dimsText({image->w,image->h})+L" px",{349+dx,513+dy,174,38},13,ink::muted,450,right);
     } else {
+        c.translate(dx*.5f,dy*.5f);
         c.symbol(Mark::Cursor,263,226,44,ink::accent);
         c.text(L"拖入鼠标图片",{67,290,432,36},18,ink::title,620,center);
         c.text(L"推荐透明 PNG 或静态 CUR，也支持 ICO 和常见图片",{62,329,442,35},13,ink::muted,450,center);
         button({195,389,176,43},L"从电脑选择",[this]{pickArt();},true,Mark::Folder);
     }
-    c.card({557,64,341,501},15);
+    c.translate(dx,0);
+    c.card({557,64,341,501+dy},15);
     heading(578,79,L"效果预览");
     auto show=[&](Box b,Color paper,Color line) {
         c.box(b,10,paper);
@@ -207,7 +209,7 @@ void App::pointerPage() {
         }
         c.unclip();
     };
-    show({578,124,144,116},0xf1f5f5,ink::accent);
+    show({578,124,144,116},0xf1f5f5,0x007462);
     show({733,124,144,116},0x17363c,0x66f8d6);
     button({578,255,299,40},image?L"更换图片":L"导入图片",[this]{pickArt();},false,Mark::Image);
     heading(578,316,L"图案大小");
@@ -230,6 +232,7 @@ void App::pointerPage() {
     button({578,430,145,37},L"左上角",[this]{draftPointer.hotX=draftPointer.hotY=0;redraw();},false,Mark::More,!image);
     button({733,430,145,37},L"居中",[this]{draftPointer.hotX=draftPointer.hotY=.5f;redraw();},false,Mark::More,!image);
     c.text(L"圆心是点击位置，可用方向键微调。",{578,481,297,62},13,ink::muted,450,Align::Left,true);
+    c.translate(0,dy);
     if(pointerGlobal) {
         if(defaultPointer.art)
             button({22,586,150,44},L"恢复内置箭头",[this]{clearPointerDefault();});
@@ -242,6 +245,7 @@ void App::pointerPage() {
         c.text(L"也用于以后的录制",{75,585,154,45},13.5f,image?ink::text:ink::muted,550);
         c.text(L"图案最长边 256 像素，随工程保存。",{252,586,370,43},13,ink::muted,450);
     }
+    c.translate(dx,dy);
     button({629,586,101,44},L"取消",[this]{back();});
     button({741,586,157,44},pointerGlobal?L"保存默认图案":L"应用图案",[this]{commitPointer();},true,Mark::Check,!image);
 }
@@ -315,9 +319,9 @@ void App::reviewOptions() {
     bool manual=style.separate && !s.data.cues.empty();
     auto tiny=[&](Box r,const wstring& label,const wstring& hint,Action fn,bool strong=false,bool disabled=false) {
         bool hot=!disabled && link(r,hint,std::move(fn));
-        c.box(r,8,strong?ink::hint:hot?0xe9f4f1:ink::paper);
-        c.stroke(r.inset(.5f),8,strong?0xb3e4d5:ink::border,1);
-        c.text(label,r,12.5f,disabled?ink::faint:strong||hot?ink::accent:ink::text,550,center);
+        c.box(r,8,strong?ink::hint:hot?ink::hoverSoft:ink::paper);
+        c.stroke(r.inset(.5f),8,strong?ink::selection:ink::border,1);
+        c.text(label,r,13,disabled?ink::faint:strong||hot?ink::accent:ink::text,strong?600:500,center);
     };
     auto toggle=[&](float y,const wstring& label,bool on,Action fn,bool locked=false){
         bool hot=!locked && link({617,y,265,34},label,std::move(fn));
@@ -329,7 +333,7 @@ void App::reviewOptions() {
     c.text(L"录后选择",{648,73,124,35},15,ink::title,650);
     tiny({777,76,104,31},L"编辑镜头",L"调整开始、结束、倍率和焦点",[this]{desk.reviewPanel=false;});
     bool on=!e.zoomMuted&&!e.shots.empty();
-    toggle(116,e.shots.empty()?(count?L"放大  ·  精简生成":L"放大"):L"放大    ·    "+number+L" 段",on,[this]{switchZoom();});
+    toggle(116,e.shots.empty()?(count?L"自动生成少量放大镜头":L"放大"):L"放大    ·    "+number+L" 段",on,[this]{switchZoom();});
     if(count) {
         auto& hit=s.data.cues[s.events[selected]];
         bool at=abs(previewTime-hit.time)<ms;
@@ -352,6 +356,6 @@ void App::reviewOptions() {
     tiny({755,329,126,32},L"样式与高亮",L"大小、平滑、点击色彩和高亮  C",[this]{
         desk.cursorPanel=true;desk.raw=desk.mark=false;
     },false,!manual);
-    c.text(manual?L"点标记逐次放大，或拖选放大时间段。":L"已录入画面的指针无法单独隐藏。",{621,372,263,35},12.2f,ink::muted,450);
+    c.text(manual?L"可点选一次点击，或在时间线上拖选。":L"已录入画面的指针无法单独隐藏。",{621,372,263,35},12.2f,ink::muted,450);
 }
 } // namespace qf

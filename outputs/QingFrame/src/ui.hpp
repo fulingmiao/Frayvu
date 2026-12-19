@@ -1,5 +1,6 @@
 #pragma once
 #include "draw.hpp"
+#include <shobjidl.h>
 #include "ls_local.hpp"
 #include "wallpaper.hpp"
 namespace qf {
@@ -9,7 +10,8 @@ constexpr wchar_t className[]=L"QingFrame.Native.Tests.1";
 #else
 constexpr wchar_t className[]=L"QingFrame.Native.Main.1";
 #endif
-constexpr float W=454,H=516;
+constexpr float W=454,H=556;
+constexpr Box trimRange{22,329,410,51},gifRange{22,252,410,50};
 constexpr Box studioSize{0,0,920,654};
 enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
                   Convert, Engine, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error };
@@ -23,17 +25,21 @@ struct Menu {
     std::function<void(int)> pick;
 };
 enum class Drag { None,Seek,Shift,Start,End,Focus,Region,Insert };
+struct RateChoice {
+    bool open{},defaults{},remember{},overwrite{true};
+    wstring value;
+    int number() const {return int(wcstol(value.c_str(),nullptr,10));}
+};
 struct StudioState {
     Project data;
     fs::path source;
     std::deque<Edits> undo,redo;
-    bool dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{},cursorPanel{},reviewPanel{};
+    bool cinema{},dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{},cursorPanel{},reviewPanel{};
     vector<uint32_t> events;
     int selected{-1},pinnedEvent{-1};
     Tick start{},range{},grab{},oldBegin{},oldEnd{};
     Pt anchor{},corner{};
     Drag drag{};
-    RECT previous{};
 };
 struct GalleryLoad {
     vector<Wallpaper> entries;
@@ -72,9 +78,17 @@ struct App {
     Canvas canvas;
     float dpi=96, scale=1;
     Box frame{0,0,W,H};
-    RECT placement{};
+    RECT placement{},compactRect{};
+    bool changingFrame{},expanded{},sessionRegistered{};
+    Dims preferredSize{};
+    void syncAppearance();
+    void appearanceMenu(Box);
+    void maximize();
+    void systemButtons(Action close={});
+    void sizeEditor(int w,int h);
+    void resetHits();
     Pt cursor{-100,-100};
-    bool tracking{},dragStart{},dragEnd{},chooseActive{},blocked{},exiting{},trayVisible{},minimizedByUser{},savePending{};
+    bool guidePending{},tracking{},dragStart{},dragEnd{},chooseActive{},blocked{},exiting{},trayVisible{},minimizedByUser{},savePending{};
     bool keyboardNav{},bubble{},traySet{},onTop{},screenGuard{};
     int hover=-1,pressed=-1,focus=-1,scroll=0,maximum=0,requestKey=-1;
     vector<Hit> hits;
@@ -123,7 +137,18 @@ struct App {
     bool decorPress(Pt);
     void decorDrag(Pt);
     Box drawBackdrop(Box area,const Backdrop&,const Image*,Effects,Tick);
-    bool exportStudio{},output60{},canRegenerate{},exportGif{};
+    bool exportStudio{},interpolating{},canRegenerate{},exportGif{};
+    int clipFps{},exportFps{};
+    RateChoice rates;
+    int targetFrames() const;
+    void showRates();
+    void closeRates(bool accept);
+    void typeRate(int key);
+    void shiftRate(int delta);
+    void ratePage();
+    com_ptr<ITaskbarList3> taskbar;
+    int lastProgress{-1};
+    void reportProgress();
     Page gifBack=Page::Trim;
     GifOptions gifSettings;
     std::atomic<bool> stopPreview{};
@@ -132,6 +157,10 @@ struct App {
     Target target;
     vector<Target> choices;
     vector<fs::path> history;
+    vector<int> fileKinds;
+    vector<size_t> visibleFiles;
+    int filter{},libraryScroll{};
+    void filterLibrary(int);
     vector<Device> inputs,outputs,cams;
     std::array<bool,4> keys{};
     wstring toast,failure;
@@ -186,6 +215,10 @@ struct App {
     void tryPreview();
     void edit();
     void studio();
+    void toggleCinema();
+    bool onRuler(Pt) const;
+    int previewLimit() const;
+    void sharpenPreview();
     void gifPage();
     void gifStart();
     bool prepareProject();

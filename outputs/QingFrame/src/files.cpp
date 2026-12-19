@@ -114,8 +114,10 @@ Options loadOptions() {
         o.folder = known(FOLDERID_Videos)/L"轻帧录屏";
 #endif
     }
+    o.appearance=num(L"appearance",0,0,2);
     o.maxSide=choice(L"side",1920,{0,1280,1920,2560,3840});
     o.fps=choice(L"fps",30,{15,24,30,60});
+    o.smoothFps=num(L"smoothFps",60,minOutputFps,maxOutputFps);
     o.quality=num(L"quality",1,0,2);
     o.countdown=choice(L"countdown",3,{0,3,5,10});
     o.limitMinutes=num(L"limit",0,0,1440);
@@ -169,6 +171,7 @@ void saveOptions(const Options& o) {
     n(L"limit",o.limitMinutes); n(L"system",o.loopback); n(L"mic",o.mic); n(L"camera",o.camera);
     n(L"corner",o.corner); n(L"cameraSize",o.cameraSize); n(L"mirror",o.mirror);
     n(L"cursor",o.cursor); n(L"ripple",o.ripple); n(L"follow",o.follow); n(L"zoom",o.zoomPercent);
+    n(L"appearance",o.appearance);n(L"smoothFps",o.smoothFps);
     n(L"chooseAfter",o.review);n(L"studio",o.studio);n(L"editCursor",o.editCursor); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
     n(L"flowScale",o.flowScale); add(L"lsFolder",o.lsFolder);
     auto& b=o.backdrop;
@@ -442,7 +445,12 @@ Image readVideo(const fs::path& p,Tick when,int cap,Clip* info) {
         if (FAILED(r->SetCurrentPosition(GUID_NULL,seek))) when=0;
     }
     com_ptr<IMFSample> last;
-    for (int i=0;i<360;i++) {
+    // Allow for two-second GOPs at 240 fps plus the seek preroll.
+    UINT fpsN{},fpsD{};
+    int limit=360;
+    if(SUCCEEDED(MFGetAttributeRatio(current.get(),MF_MT_FRAME_RATE,&fpsN,&fpsD)) && fpsD)
+        limit=std::clamp(int(std::min(720.,std::ceil(2.5*fpsN/fpsD))),360,720);
+    for (int i=0;i<limit;i++) {
         com_ptr<IMFSample> smp;
         DWORD flags{}; LONGLONG ts{};
         check_hresult(r->ReadSample(stream,0,nullptr,&flags,&ts,smp.put()));

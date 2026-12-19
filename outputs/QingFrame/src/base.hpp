@@ -77,6 +77,20 @@ inline wstring timeText(Tick t, bool fractions = false) {
     if (fractions) return s + wstring(L".") + to_wstring(t / (sec / 10) % 10);
     return s;
 }
+inline wstring preciseTime(Tick t) {
+    t=std::max<Tick>(0,t);
+    wchar_t fragment[8];
+    swprintf_s(fragment,L".%03d",int(t/ms%1000));
+    return timeText(t)+fragment;
+}
+// Index every step from zero. Repeatedly adding a rounded period slowly
+// loses the boundary of a frame at fractional and high nominal rates.
+inline Tick stepTime(Tick at,double fps,int direction) {
+    if(!std::isfinite(fps) || fps<=0)fps=30;
+    fps=std::clamp(fps,1.,240.);
+    Tick frame=Tick(std::floor(double(at)*fps/sec+.0001));
+    return std::llround(std::max<Tick>(0,frame+direction)*double(sec)/fps);
+}
 enum class Mode { Display, Window, Area };
 struct Target {
     Mode mode{Mode::Display};
@@ -115,6 +129,25 @@ struct Backdrop {
     }
     bool operator==(const Backdrop&) const = default;
 };
+constexpr int minOutputFps=24,maxOutputFps=240;
+constexpr std::array<int,16> framePresets{24,30,48,50,60,72,75,90,96,100,120,144,165,180,200,240};
+inline bool higherRate(double source,int target){
+    // Treat nominal rates such as 59.94 and 60 as one preset.
+    return target>=minOutputFps && target<=maxOutputFps && (source<=0 || target>source+std::max(.1,source*.0011));
+}
+inline int suggestRate(double source,int preferred){
+    if(higherRate(source,preferred))return preferred;
+    if(!higherRate(source,maxOutputFps))return 0;
+    return std::clamp(int(std::lround(source*2)),minOutputFps,maxOutputFps);
+}
+inline wstring fpsLabel(int fps){return to_wstring(fps)+L" 帧/秒";}
+inline wstring sourceFpsLabel(double fps){
+    if(fps<=0)return L"跟随原片";
+    if(std::abs(fps-std::round(fps))<.005)return fpsLabel(int(std::lround(fps)));
+    wchar_t label[40]{};
+    swprintf_s(label,L"%.2f 帧/秒",fps);
+    return label;
+}
 struct Options {
     fs::path folder;
     int fps{30}, maxSide{1920}, quality{1}, countdown{3}, limitMinutes{0};
@@ -131,6 +164,8 @@ struct Options {
     fs::path wallFolder;
     int systemLevel{85}, micLevel{100};
     bool toolbar{true}, shortcuts{true}, stopOnLock{true}, gpu{true}, autoSmooth{false};
+    int appearance{}; // 0 follows Windows, 1 is light, 2 is dark.
+    int smoothFps{60};
     int engine{},flowScale{100};
     bool turnGuard{true};
     wstring lsFolder;

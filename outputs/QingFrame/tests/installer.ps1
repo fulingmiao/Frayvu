@@ -39,7 +39,7 @@ public static class InspectQfMsi
        Verify(MsiDoAction(h,op),op);
      }
      Console.Write(" OS "+Read(h,"OSBUILD")+" x64 "+Read(h,"VersionNT64")+"  v"+Read(h,"ProductVersion")+" ");
-     if(Read(h,"ProductVersion")!="1.3.0")throw new Exception("Product version mismatch");
+     if(Read(h,"ProductVersion")!="1.4.0")throw new Exception("Product version mismatch");
      if(!Read(h,"INSTALLFOLDER").EndsWith(@"\QingFrame\") || Read(h,"INSTALLFOLDER")!=Read(h,"ARPINSTALLLOCATION"))throw new Exception("Unexpected path");
      if(!String.IsNullOrEmpty(Read(h,"ALLUSERS")))throw new Exception("User scope expected");
      foreach(var key in new[]{"App","StartEntry","DeskEntry"}) {

@@ -1,4 +1,6 @@
 #include "media.hpp"
+#include <imm.h>
+#pragma comment(lib,"imm32.lib")
 #include "ui.hpp"
 #include <fstream>
 #include <sstream>
@@ -66,6 +68,8 @@ void colors(const Image& image) {
 #include "backdrops.hpp"
 #include "pointer.hpp"
 #include "artwork.hpp"
+#include "display.hpp"
+#include "rates.hpp"
 #include "endurance.hpp"
 void encodeTone(const Target& target, Options o, bool gpu) {
     // Only synthesize the stereo waveform. No WASAPI endpoint is opened by this test.
@@ -222,11 +226,41 @@ void testWindow(Target t) {
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
+    // Window placement tests never move, maximize or change focus on the user's desktop.
+    if(wstring(args)==L"display"){
+        auto name=L"QingFrameTests_"+to_wstring(GetCurrentProcessId());
+        auto desktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);
+        if(!desktop)return 11;
+        Finally closeDesk([&]{CloseDesktop(desktop);});
+        wchar_t exe[32768]{};
+        if(!GetModuleFileNameW(nullptr,exe,UINT(std::size(exe))))return 12;
+        auto command=L"\""+wstring(exe)+L"\" display-child";
+        STARTUPINFOW si{};si.cb=sizeof si;si.lpDesktop=name.data();
+        si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_SHOWNOACTIVATE;
+        PROCESS_INFORMATION process{};
+        if(!CreateProcessW(exe,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&process))return 13;
+        CloseHandle(process.hThread);
+        Finally closeProcess([&]{CloseHandle(process.hProcess);});
+        if(WaitForSingleObject(process.hProcess,60000)!=WAIT_OBJECT_0) {
+            TerminateProcess(process.hProcess,14);return 14;
+        }
+        DWORD exitCode=15;GetExitCodeProcess(process.hProcess,&exitCode);
+        return int(exitCode);
+    }
+    // This private desktop has no text service host. The checks send only
+    // literal virtual keys. Leave normal desktops and the installed app alone.
+    if(wstring(args)==L"display-child")ImmDisableIME(GetCurrentThreadId());
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     if (FAILED(MFStartup(MF_VERSION))) return 10;
     dir=fs::current_path()/L"test-clips";
     fs::create_directories(dir);
     logFile.open(dir/L"result.txt",std::ios::trunc);
+    if (wstring(args)==L"display-child") {
+        int code=0;
+        try{displayChecks(instance);logLine(L"PASS");}
+        catch(...) {logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"walls") {
         int code=0;
         try {
@@ -315,6 +349,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         } catch (...) {logLine(L"ERROR  "+describe()); code=1;}
         MFShutdown(); winrt::uninit_apartment();return code;
     }
+    if(wstring(args)==L"rates"){
+        int code=0;
+        std::thread test([&]{
+            try {
+                winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                Finally clean([]{winrt::uninit_apartment();});
+                testRates();logLine(L"PASS");
+            } catch (...) {logLine(L"ERROR  "+describe());code=1;}
+        });
+        test.join();
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"flow" || wstring(args)==L"offline" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half" || wstring(args)==L"software" || wstring(args)==L"guarded") {
         int code=0;
         std::thread test([&]{
@@ -334,6 +380,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                         logLine(L"Input "+c.file.filename().wstring());
                         Options o;o.folder=dir/L"converted"/c.file.stem();
                         const bool fallback=wstring(args)==L"software";
+                        wchar_t target[12]{};
+                        auto length=GetEnvironmentVariableW(L"QF_TEST_TARGET_FPS",target,DWORD(std::size(target)));
+                        if(length && length<std::size(target))o.smoothFps=_wtoi(target);
                         if(GetEnvironmentVariableW(L"QF_TEST_HIGH_QUALITY",nullptr,0))o.quality=2;
                         o.engine=fallback || wstring(args)==L"guarded" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half";
                         if(GetEnvironmentVariableW(L"QF_TEST_FORCE_WARP",nullptr,0))o.gpu=false;
@@ -352,7 +401,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                             L"software-only render with fallback");
                         else if(o.engine && job.activeEngine!=2)fail(L"Installed LSFG unavailable. "+job.fallback);
                         expect(job.result.file!=c.file && fs::exists(c.file) && job.result.original==c.file,L"original path");
-                        expect(job.result.hasAudio==c.hasAudio && abs(job.result.fps-60.)<.1,L"output metadata");
+                        expect(job.result.hasAudio==c.hasAudio && abs(job.result.fps-o.smoothFps)<.1,L"output metadata");
                         logLine(L"  convert "+to_wstring((clockNow()-start)/ms)+L" ms / "+to_wstring(job.inserted.load())+L" estimated frames / "+to_wstring(job.cuts.load())+L" cuts");
                     }
                     if (!inputs) fail(L"Place test MP4 files in test-clips/inputs before running offline mode.");

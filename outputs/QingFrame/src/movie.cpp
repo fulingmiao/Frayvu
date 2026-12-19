@@ -115,7 +115,7 @@ struct Movie::Impl {
             check_hresult(sink->AddStream(pass?pass:aac.get(),&sound));
         }
         stage=L"video type";
-        require(sink->SetInputMediaType(video,raw.get(),nullptr),L"无法创建 H.264 编码器，请尝试较低分辨率。");
+        require(sink->SetInputMediaType(video,raw.get(),nullptr),L"无法创建 H.264 编码器，请尝试降低帧率或分辨率。");
         if (clip.hasAudio) {
             auto pcm=soundFormat(false);
             require(sink->SetInputMediaType(sound,pass?pass:pcm.get(),nullptr),L"无法创建 AAC 音频编码器。");
@@ -193,4 +193,3 @@ void Movie::close() {
     data.reset();
 }
 } // namespace qf
-

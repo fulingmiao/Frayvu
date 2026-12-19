@@ -3,7 +3,9 @@
 namespace qf {
 void App::beginMenu(Box anchor,vector<Choice> items,std::function<void(int)> pick) {
     if (items.empty()) return;
-    pop.items=std::move(items); pop.anchor=anchor; pop.pick=std::move(pick);
+    // Side panels are drawn in local coordinates when the editor grows.
+    if(page==Page::Studio||page==Page::TipImage)anchor=anchor.offset(frame.w-studioSize.w,0);
+    pop.items=std::move(items);pop.anchor=anchor;pop.pick=std::move(pick);
     pop.active=0;
     for(int i=0;i<int(pop.items.size());i++) if(pop.items[i].selected) pop.active=i;
     pop.first=std::clamp(pop.active-4,0,std::max(0,int(pop.items.size())-9));
@@ -90,13 +92,29 @@ void App::openFolder() {
     fs::create_directories(opt.folder);
     reveal(opt.folder,false);
 }
+void App::filterLibrary(int kind) {
+    filter=kind;
+    visibleFiles.clear();
+    for(size_t i=0;i<fileKinds.size();i++){
+        if(!filter || filter==fileKinds[i] || (filter==1 && fileKinds[i]==2))visibleFiles.push_back(i);
+    }
+    resetHits();scroll=libraryScroll=0;redraw();
+}
 void App::library() {
+    const int saved=page==Page::Library?scroll:libraryScroll;
     history=recent(opt.folder);
-    enter(Page::Library);
+    fileKinds.clear();
+    for(auto& path:history){
+        std::error_code ec;
+        int kind=path.extension()==L".png"?3:path.extension()==L".gif"?4:fs::is_regular_file(focusPath(path),ec)?2:1;
+        fileKinds.push_back(kind);
+    }
+    enter(Page::Library);filterLibrary(filter);scroll=saved;
 }
 void App::file(const fs::path& p,bool fromLibrary) {
     if (p.empty()) return;
     if (!fs::is_regular_file(p)) fail(L"未找到这个文件，可能已被移动或删除。");
+    if(page==Page::Library)libraryScroll=scroll;
     returnTo=fromLibrary?Page::Library:Page::Home;
     Clip c; c.file=p;
     auto extension=p.extension();
@@ -127,7 +145,7 @@ void App::present(Clip c,bool saved) {
     if (saved) returnTo=Page::Home;
     token++;previewTime=0;
     preview=std::move(frameImage);
-    clip=std::move(c);
+    clip=std::move(c);clipFps=0;
     enter(Page::Result);
 }
 void App::loadFrame(Tick pos) {
@@ -143,7 +161,8 @@ void App::tryPreview() {
     Tick when=previewTime;
     pendingPreview=false;decoding=true;stopPreview=false;
     const bool running=desk.playing && page==Page::Studio;
-    decode=std::thread([this,id,file,when,running,window=hwnd]{
+    const int cap=previewLimit();
+    decode=std::thread([this,id,file,when,running,cap,window=hwnd]{
         auto show=[&](Image&& frame,Tick t) {
             {std::lock_guard lock(previewGuard);decoded=std::move(frame);gotToken=id;decodedTime=t;previewIssue.clear();}
             if(running)PostMessageW(window,wmFrame,0,0);
@@ -152,7 +171,7 @@ void App::tryPreview() {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             Finally release([]{winrt::uninit_apartment();});
             if(running)playPreview(file,when,stopPreview,show);
-            else show(readVideo(file,when,1120),when);
+            else show(readVideo(file,when,cap),when);
         } catch (...) {
             std::lock_guard lock(previewGuard);gotToken=id;decoded={};previewIssue=L"此处预览不可用";
         }
@@ -192,9 +211,97 @@ void App::chooseEngineFolder() {
     if(!info.compatible) {tell(info.reason+L"，请确认安装文件夹");return;}
     detected=info;lookedUp=true;opt.lsFolder=p.wstring();opt.engine=1;store();
 }
+int App::targetFrames() const {
+    return higherRate(clip.fps,clipFps)?clipFps:suggestRate(clip.fps,opt.smoothFps);
+}
+void App::showRates(){
+    if(page!=Page::Settings && page!=Page::Studio && page!=Page::Convert)return;
+    if(page==Page::Studio){
+        if(desk.drag!=Drag::None || desk.mark){tell(L"请先完成当前编辑，或按 Esc 取消");return;}
+        stopPlay();
+    }
+    resetHits();toast.clear();
+    rates={};rates.open=true;rates.defaults=page==Page::Settings;
+    rates.value=to_wstring(rates.defaults?opt.smoothFps:targetFrames());
+    redraw();
+}
+void App::closeRates(bool accept) {
+    if(!rates.open)return;
+    if(accept){
+        auto fps=rates.number();
+        if(!higherRate(rates.defaults?0:clip.fps,fps))return;
+        if(!rates.defaults)clipFps=fps;
+        if(rates.defaults || rates.remember){opt.smoothFps=fps;store();}
+    }
+    rates={};resetHits();redraw();
+}
+void App::shiftRate(int delta){
+    int floor=minOutputFps;
+    if(!rates.defaults)while(floor<maxOutputFps && !higherRate(clip.fps,floor))++floor;
+    rates.value=to_wstring(std::clamp(rates.number()+delta,floor,maxOutputFps));
+    rates.overwrite=true;redraw();
+}
+void App::typeRate(int key) {
+    if(key==VK_ESCAPE){closeRates(false);return;}
+    if(key==VK_TAB && !hits.empty()){
+        const auto size=int(hits.size());
+        int dir=(GetKeyState(VK_SHIFT)&0x8000)?-1:1;
+        focus=focus<0?(dir>0?0:size-1):(focus+dir+size)%size;
+        keyboardNav=true;bubble=false;redraw();return;
+    }
+    if(key==VK_RETURN || key==VK_SPACE){
+        if(keyboardNav && focus>=0 && focus<int(hits.size())){
+            auto action=hits[focus].call;if(action)action();
+        } else if(key==VK_RETURN)closeRates(true);
+        redraw();return;
+    }
+    focus=-1;keyboardNav=bubble=false;
+    if(key==VK_UP || key==VK_RIGHT){shiftRate(1);return;}
+    if(key==VK_DOWN || key==VK_LEFT){shiftRate(-1);return;}
+    auto& value=rates.value;
+    if(key==VK_DELETE || key==VK_BACK){
+        if(rates.overwrite || key==VK_DELETE)value.clear();
+        else if(!value.empty())value.pop_back();
+    } else {
+        if(key>=VK_NUMPAD0 && key<=VK_NUMPAD9)key='0'+key-VK_NUMPAD0;
+        if(key<'0' || key>'9')return;
+        if(rates.overwrite || value==L"0")value.clear();
+        if(value.size()<3)value+=wchar_t(key);
+    }
+    rates.overwrite=false;redraw();
+}
+
+void App::reportProgress() {
+    if(!hwnd || !IsWindow(hwnd))return;
+    if(page!=Page::Exporting||!job){
+        if(taskbar)taskbar->SetProgressState(hwnd,TBPF_NOPROGRESS);
+        if(lastProgress!=-1)SetWindowTextW(hwnd,L"轻帧录屏");
+        taskbar=nullptr;lastProgress=-1;return;
+    }
+    const int done=std::clamp(job->progress.load(),0,100);
+    const bool paused=job->paused,canceled=job->cancel;
+    const int current=done+(canceled?300:paused?150:0);
+    if(lastProgress==current)return;
+    if(lastProgress<0 && !taskbar) {
+        if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(taskbar.put()))) &&
+            FAILED(taskbar->HrInit()))taskbar=nullptr;
+    }
+    lastProgress=current;
+    wstring title=canceled?L"正在取消":paused?L"已暂停":interpolating?L"正在补帧":L"正在导出";
+    title+=L"  "+to_wstring(done)+L"%  ·  轻帧录屏";
+    SetWindowTextW(hwnd,title.c_str());
+    if(taskbar) {
+        if(canceled)taskbar->SetProgressState(hwnd,TBPF_NOPROGRESS);
+        else {
+            if(done || paused)taskbar->SetProgressValue(hwnd,done,100);
+            taskbar->SetProgressState(hwnd,paused?TBPF_PAUSED:done?TBPF_NORMAL:TBPF_INDETERMINATE);
+        }
+    }
+}
+
 void App::smooth() {
     if (clip.still()) return;
-    if (clip.fps>=59.9) {tell(L"视频已经达到 60 帧/秒");return;}
+    if (!targetFrames()) {tell(L"视频已达到 240 帧/秒，暂不需要补帧");return;}
     // Projects may contain a privacy mask. Route direct conversions through
     // the editor so the user can see every effect before exporting.
     if(clip.hasProject) {setupStudio();return;}
@@ -211,17 +318,19 @@ void App::pauseExport() {
         pauseStarted=time;
         job->paused=true;
     }
-    redraw();
+    reportProgress();redraw();
 }
 void App::process(bool interpolate) {newExport(interpolate,false);}
 void App::newExport(bool interpolate,bool studioJob) {
     if (worker.joinable()) return;
+    if(interpolate && !targetFrames()){tell(L"请选择高于原片的目标帧率");return;}
     if(studioJob && !mediaAvailable(desk.data.edits.backdrop)){
         tell(L"背景素材缺失，请打开「背景」重新选择后再导出");return;
     }
     exportGif=page==Page::Gif;
     exportStudio=studioJob;
-    output60=interpolate;
+    interpolating=interpolate;
+    exportFps=interpolate?targetFrames():0;
     exportSmooth=interpolate||studioJob||exportGif;
     job=std::make_unique<Export>();
     job->begin=begin;job->end=end;job->mute=muting;
@@ -231,7 +340,10 @@ void App::newExport(bool interpolate,bool studioJob) {
     startExport=clockNow();pauseStarted=0;
     enter(Page::Exporting);
     SetTimer(hwnd,1,140,nullptr);
-    worker=std::thread([window=hwnd,input=clip,o=opt,exportJob=job.get(),useVideo=exportSmooth]{
+    reportProgress();
+    auto output=opt;
+    if(interpolate)output.smoothFps=exportFps;
+    worker=std::thread([window=hwnd,input=clip,o=std::move(output),exportJob=job.get(),useVideo=exportSmooth]{
         if(useVideo) smoothVideo(input,o,*exportJob); else trimVideo(input,*exportJob,o.folder);
         PostMessageW(window,wmFinished,0,0);
     });
@@ -240,12 +352,12 @@ void App::onFinish() {
     if (worker.joinable()) worker.join();
     KillTimer(hwnd,1);
     if (page==Page::Exporting) {
-        auto done=std::move(job);
+        auto done=std::move(job);reportProgress();
         if (exiting) {DestroyWindow(hwnd);return;}
         if (!done->error.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:Page::Result);showError(done->error);return;}
         if (done->result.file.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:exportSmooth?Page::Convert:Page::Trim);tell(L"已取消，原片未改动");return;}
         present(done->result,true);
-        tell(exportGif?L"GIF 动图已保存":output60?L"60 帧副本已保存":exportStudio?L"镜头副本已保存":L"剪辑副本已保存");
+        tell(exportGif?L"GIF 动图已保存":interpolating?to_wstring(exportFps)+L" 帧副本已保存":exportStudio?L"镜头副本已保存":L"剪辑副本已保存");
         if (IsIconic(hwnd)) FlashWindow(hwnd,TRUE);
         return;
     }
@@ -255,7 +367,7 @@ void App::onFinish() {
     present(control.result,true);
     if(!clip.png && clip.warning.empty() && clip.duration>=minShot) {
         if(opt.studio) setupStudio(true);
-        else if(opt.autoSmooth && opt.fps<60)process(true);
+        else if(opt.autoSmooth && higherRate(clip.fps,opt.smoothFps))process(true);
     }
 }
 void App::enter(Page next) {
@@ -272,12 +384,14 @@ void App::enter(Page next) {
         stopPlay();token++;pendingPreview=false;desk.drag=Drag::None;
     }
     if (next==Page::Home) {
-        preview={};clip={};choices.clear();history.clear();inputs.clear();outputs.clear();cams.clear();
+        preview={};clip={};choices.clear();history.clear();visibleFiles.clear();fileKinds.clear();filter=libraryScroll=0;
+        inputs.clear();outputs.clear();cams.clear();
     }
-    page=next;
-    hits.clear();pop={};
-    scroll=maximum=0;focus=hover=pressed=requestKey=-1;
-    keyboardNav=bubble=dragStart=dragEnd=false;
+    if(next!=Page::Studio)desk.cinema=false;
+    page=next;rates={};
+    resetHits();
+    scroll=maximum=0;requestKey=-1;
+    dragStart=dragEnd=false;
     toast.clear();
     if(layoutChanged)expandStudio(wide(next));
     if(next==Page::Home)desk={};
@@ -296,6 +410,7 @@ void App::back() {
         else finishDecor(false);
         return;
     case Page::Studio:
+        if(desk.cinema){toggleCinema();return;}
         if(desk.mark){desk.mark=false;redraw();return;}
         if(desk.cursorPanel){desk.cursorPanel=false;redraw();return;}
         if(desk.reviewPanel){desk.reviewPanel=false;redraw();return;}
@@ -347,6 +462,9 @@ void App::move(Pt pt) {
     }
     int index=hit(pt);
     bool change=keyboardNav || index!=hover;
+    // A guide follows the pointer without seeking or waking the video decoder.
+    if(!change && pt.x!=cursor.x && !guidePending && onRuler(pt))
+        guidePending=SetTimer(hwnd,6,32,nullptr)!=0;
     cursor=pt;keyboardNav=false;
     if (change) {
         hover=index;bubble=false;
@@ -359,14 +477,19 @@ void App::press(Pt pt) {
     cursor=pt; keyboardNav=bubble=false;
     KillTimer(hwnd,3);
     pressed=hit(pt);
+    if(rates.open){
+        if(pressed>=0)SetCapture(hwnd);
+        else if(pt.y<57 && !wide(page))SendMessageW(hwnd,WM_NCLBUTTONDOWN,HTCAPTION,GetMessagePos());
+        redraw();return;
+    }
     if (pressed<0 && !pop.items.empty()) {hideMenu();return;}
     if(page==Page::TipImage && draftPointer.art && pointerBounds.contains(pt)) {
         pressed=-1;movingAnchor=true;SetCapture(hwnd);placeAnchor(pt);return;
     }
     if(pop.items.empty() && page==Page::Decor && decorPress(pt))return;
     if(pop.items.empty() && page==Page::Studio && studioPress(pt))return;
-    if (pop.items.empty() && ((page==Page::Trim && Box{22,289,410,51}.contains(pt))
-         || (page==Page::Gif && Box{22,212,410,50}.contains(pt)))) {
+    if (pop.items.empty() && ((page==Page::Trim && trimRange.contains(pt))
+         || (page==Page::Gif && gifRange.contains(pt)))) {
         auto t=Tick((pt.x-34)*clip.duration/386);
         dragStart=abs(t-begin)<=abs(t-end);dragEnd=!dragStart;
         SetCapture(hwnd);drag(pt);return;
@@ -398,6 +521,7 @@ void App::release(Pt pt) {
     redraw();
 }
 void App::wheel(int d) {
+    if(rates.open || !d)return;
     if(desk.drag!=Drag::None || movingAnchor || decor.drag>=0)return;
     if (!pop.items.empty()) pop.first=std::clamp(pop.first-d,0,std::max(0,int(pop.items.size())-9));
     else if(page==Page::Decor){
@@ -409,13 +533,14 @@ void App::wheel(int d) {
         }
         return;
     }
-    else if(page==Page::Studio){adjustRange(d);return;}
+    else if(page==Page::Studio){if(!desk.cinema)adjustRange(d);return;}
     else if (page==Page::Library || page==Page::Windows) scroll=std::clamp(scroll-d,0,maximum);
     else return;
     pressed=hover=focus=-1;bubble=false;redraw();
 }
 
 void App::onKey(int k) {
+    if(rates.open){typeRate(k);return;}
     if(k==VK_ESCAPE && (desk.drag!=Drag::None || movingAnchor || decor.drag>=0)) {
         desk.drag=Drag::None;movingAnchor=false;decor.drag=-1;pressed=-1;
         if(GetCapture()==hwnd)ReleaseCapture();
@@ -442,6 +567,7 @@ void App::onKey(int k) {
         } else if (k==VK_RETURN || k==VK_SPACE) select(pop.active);
         return;
     }
+    if(k==VK_F11 && wide(page) && !movingAnchor && desk.drag==Drag::None && decor.drag<0){maximize();return;}
     if (k==VK_TAB && !hits.empty()) {
         int n=int(hits.size()),dir=(GetKeyState(VK_SHIFT)&0x8000)?-1:1;
         focus=focus<0?(dir>0?0:n-1):(focus+dir+n)%n;
@@ -614,6 +740,6 @@ void App::tick() {
     } else if (page==Page::Recording) {
         if (trayVisible && now-lastUpdate>sec) {tray(true);lastUpdate=now;}
         if (IsWindowVisible(hwnd)) redraw();
-    } else if (page==Page::Exporting) redraw();
+    } else if (page==Page::Exporting){reportProgress();redraw();}
 }
 } // namespace qf

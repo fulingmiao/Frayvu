@@ -196,7 +196,6 @@ void animated(const Clip& original,const Options& o,Export& job) {
     if(!MoveFileExW(temp.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH))fail(L"GIF 保存失败。");
     job.result=result;job.progress=100;
 }
-Tick timeline(int frame) { return Tick(frame)*sec/60; }
 void process(const Clip& original, Options o, Export& job) {
     Video src(original.file);
     std::unique_ptr<Sound> audio;
@@ -205,7 +204,15 @@ void process(const Clip& original, Options o, Export& job) {
         audio=std::make_unique<Sound>(original.file);
     if (original.hasAudio && !audio) fail(L"原片的音轨无法读取，已取消补帧。");
     if (!src.next()) fail(L"此视频里没有可用画面。");
-    o.fps=job.interpolate?60:std::clamp(src.rate>0?int(std::lround(src.rate)):30,1,240);
+    if(job.interpolate && !higherRate(src.rate,o.smoothFps))
+        fail(L"目标帧率需要高于原视频，且在 24 到 240 帧/秒之间。");
+    o.fps=job.interpolate?o.smoothFps:std::clamp(src.rate>0?int(std::lround(src.rate)):30,1,240);
+    // Derive every timestamp from its absolute output index. Accumulating
+    // rounded frame durations causes drift at rates such as 144 and 165.
+    const auto timeline=[fps=o.fps](int frame){return Tick(frame)*sec/fps;};
+    const auto frameCount=[fps=o.fps](Tick duration){return std::max<Tick>(1,(duration*fps+sec/2)/sec);};
+    const Tick snap=std::min<Tick>(ms/2,sec/o.fps/32);
+    const Tick totalFrames=frameCount(src.total);
     o.maxSide=0; o.quality=std::max(1,o.quality);
     o.mic=false; o.loopback=bool(audio);
     fs::create_directories(o.folder);
@@ -217,7 +224,7 @@ void process(const Clip& original, Options o, Export& job) {
     auto name=newName(o.folder,false);
     fs::path part;
     for (int i=0;;i++) {
-        wstring base=name.stem().wstring()+(result.edited?L"_镜头":L"")+(job.interpolate?L"_60帧":L"")+(i?L"_"+to_wstring(i):L"");
+        wstring base=name.stem().wstring()+(result.edited?L"_镜头":L"")+(job.interpolate?L"_"+to_wstring(o.fps)+L"帧":L"")+(i?L"_"+to_wstring(i):L"");
         result.file=o.folder/(base+L".mp4");
         part=o.folder/(L"."+base+L".partial.mp4");
         if (!fs::exists(result.file) && !fs::exists(part)) break;
@@ -301,9 +308,9 @@ void process(const Clip& original, Options o, Export& job) {
             future=src.image(std::move(spare));
             motion->anticipate(future,prevGap,gap,(src.pts-epoch)-now);
         }
-        while (running() && timeline(count)<now-500 && timeline(count)<src.total-500) {
+        while (running() && timeline(count)<now-500 && count<totalFrames) {
             Tick delta=timeline(count)-previous;
-            float phase=gap>250*ms || delta<=ms/2?0.f:std::clamp(float(delta)/gap,0.f,1.f);
+            float phase=gap>250*ms || delta<=snap?0.f:std::clamp(float(delta)/gap,0.f,1.f);
             send(phase);
         }
         previous=now;lastDuration=duration;prevGap=gap;
@@ -312,7 +319,7 @@ void process(const Clip& original, Options o, Export& job) {
     if (lastDuration<=0) lastDuration=src.rate>0?Tick(sec/src.rate):sec/30;
     Tick end=std::min(src.total,previous+lastDuration);
     if (abs(src.total-end)>80*ms) end=src.total;
-    while (job.interpolate && running() && timeline(count)<end-sec/120) send(1.f);
+    while (job.interpolate && running() && count<frameCount(end)) send(1.f);
     if (!running()) return;
     if (audio) audio->through(src.total,film);
     film.close();
@@ -321,7 +328,7 @@ void process(const Clip& original, Options o, Export& job) {
     result.turnPairs=job.turns;result.localFrames=job.localFrames;
     Clip verified{};
     auto thumb=readVideo(part,0,256,&verified);
-    if (!thumb || (job.interpolate && abs(verified.fps-60.)>.1) || verified.hasAudio!=bool(audio) ||
+    if (!thumb || (job.interpolate && abs(verified.fps-o.fps)>.1) || verified.hasAudio!=bool(audio) ||
         abs(verified.duration-src.total)>std::max<Tick>(150*ms,src.total/1000))
         fail(L"成片校验未通过，已保留原视频。");
     if (job.cancel) return;

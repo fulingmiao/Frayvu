@@ -1,7 +1,8 @@
 #include "draw.hpp"
 namespace qf {
-namespace {
-auto color(Color c,float a=1.f) { return D2D1::ColorF(c,a); }
+void Canvas::translate(float x,float y) {
+    origin={x,y};
+    dc->SetTransform(D2D1::Matrix3x2F::Translation(x,y));
 }
 Canvas::Canvas() {
     check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.put()));
@@ -24,9 +25,9 @@ void Canvas::begin(HDC h,int w,int ht,float dpi) {
     check_hresult(dc->BindDC(h,&r));
     dc->SetDpi(dpi,dpi);
     dc->BeginDraw();
-    dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    translate();
     dc->Clear(color(ink::bg));
-    dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 }
 void Canvas::end() {
     HRESULT hr=dc->EndDraw();
@@ -55,6 +56,21 @@ void Canvas::dot(float x,float y,float radius,Color c,float alpha) {
 }
 void Canvas::ring(float x,float y,float radius,Color c,float thick,float alpha) {
     dc->DrawEllipse({{x,y},radius,radius},brush(c,alpha),thick);
+}
+void Canvas::arc(float cx,float cy,float radius,float progress,Color color,float thickness) {
+    if(progress<=0)return;
+    if(progress>=1){ring(cx,cy,radius,color,thickness);return;}
+    com_ptr<ID2D1PathGeometry> path;
+    com_ptr<ID2D1GeometrySink> sink;
+    check_hresult(factory->CreatePathGeometry(path.put()));
+    check_hresult(path->Open(sink.put()));
+    const auto angle=2.f*std::numbers::pi_v<float>*progress;
+    sink->BeginFigure({cx,cy-radius},D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc({{cx+radius*std::sin(angle),cy-radius*std::cos(angle)},{radius,radius},
+        0,D2D1_SWEEP_DIRECTION_CLOCKWISE,progress>.5f?D2D1_ARC_SIZE_LARGE:D2D1_ARC_SIZE_SMALL});
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    check_hresult(sink->Close());
+    dc->DrawGeometry(path.get(),brush(color),thickness,round.get());
 }
 void Canvas::line(Pt a,Pt b,Color c,float thick,float alpha) {
     dc->DrawLine(a,b,brush(c,alpha),thick,round.get());
@@ -106,13 +122,14 @@ float Canvas::measure(const wstring& s,float size,int weight) {
 void Canvas::clip(Box r) { dc->PushAxisAlignedClip(r.rect(),D2D1_ANTIALIAS_MODE_ALIASED); }
 void Canvas::unclip() { dc->PopAxisAlignedClip(); }
 void Canvas::toggle(Box b,bool on,bool hover) {
-    box(b,b.h*.5f,on?(hover?0x008072:0x0b9b80):(hover?0xa1afb1:0xc6d0d1));
+    const Color track=on?(hover?ink::primaryHot:ink::green):hover?Color{0x8da0ae,0x647c92}:Color{0xb4c2ca,0x495e70};
+    box(b,b.h*.5f,track);
     float x=on?b.right()-b.h*.5f:b.x+b.h*.5f;
     dot(x,b.cy()+.65f,b.h*.5f-2.4f,0x102e2d,.14f);
-    dot(x,b.cy(),b.h*.5f-2.6f,0xffffff);
+    dot(x,b.cy(),b.h*.5f-2.75f,on?ink::onPrimary:Color{0xffffff,0xe1eaf1});
 }
 void Canvas::card(Box b,float r,Color c) {
-    box(b.offset(0,2),r,0x153430,.025f);
+    box(b.offset(0,2),r,ink::shadow,dark?.12f:.035f);
     box(b,r,c);
     stroke(b.inset(.5f),r,ink::border,.85f);
 }
@@ -155,6 +172,42 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     };
     auto slash=[&]{bar(3,3,21,21);};
     switch (id) {
+    case Mark::Theme:
+        ring(12,12,9,c,s);
+        fill({{12,3.4f},{15.4f,4.1f},{18.2f,6},{20.1f,8.7f},{20.7f,12},{20.1f,15.4f},{18.1f,18.3f},{15.4f,20},{12,20.6f}});
+        break;
+    case Mark::Sun:
+        ring(12,12,4.6f,c,s);
+        for(int i=0;i<8;i++) {
+            float u=std::cos(i*.78539816f),v=std::sin(i*.78539816f);
+            bar(12+u*8,12+v*8,12+10*u,12+10*v);
+        }break;
+    case Mark::Moon:
+        wire({{10.1f,2.8f},{7.3f,4},{4.9f,6.1f},{3.2f,9},{2.8f,12.5f},{3.7f,15.9f},{5.8f,18.8f},{8.7f,20.6f},
+              {12,21.1f},{15.3f,20.5f},{18.2f,18.9f},{20.3f,16.4f},{21.3f,13.9f},{18.3f,15.1f},{14.4f,14.9f},
+              {11.4f,13.5f},{9.5f,10.8f},{8.8f,8},{9,5.1f},{10.1f,2.8f}});break;
+    case Mark::Expand: rect(4.4f,4.4f,15.2f,15.2f,1.9f);break;
+    case Mark::Restore:rect(3.4f,8,12.8f,12.8f,1.6f);wire({{8,5.2f},{8,3.4f},{20.6f,3.4f},{20.6f,16},{18.9f,16}});break;
+    case Mark::Undo:case Mark::Redo:{
+        float sign=id==Mark::Undo?1.f:-1.f;
+        auto at=[&](float a,float b)->Pt{return {12+sign*(a-12),b};};
+        wire({at(9,4),at(3,10),at(9,16)});
+        wire({at(3,10),at(13,10),at(16.7f,10.8f),at(19.1f,12.5f),at(20.6f,15.2f),at(21,19.6f)});break;
+    }
+    case Mark::Layers:wire({{12,3},{2,8},{12,13},{22,8},{12,3}});wire({{2,12},{12,17},{22,12}});wire({{2,16.5f},{12,21.5f},{22,16.5f}});break;
+    case Mark::Save:
+        wire({{4,3},{16,3},{21,8},{21,21},{3,21},{3,3},{4,3}});bar(8,7,14,7);
+        wire({{7,20},{7,13},{17,13},{17,20}});break;
+    case Mark::Hide:
+        rect(3.5f,5,17,14,2.5f);bar(5,13,11,6);bar(7,18,18,6);bar(14,18,20,11);break;
+    case Mark::Eye:
+        wire({{2,12},{4.5f,8.3f},{8,5.9f},{12,5.3f},{16,5.9f},{19.5f,8.3f},{22,12},{19.5f,15.7f},{16,18.1f},{12,18.7f},{8,18.1f},{4.5f,15.7f},{2,12}});
+        ring(12,12,3.1f,c,s);break;
+    case Mark::Build:
+        wire({{4,14.5f},{2.5f,13},{2.5f,5.5f},{4.5f,3.5f},{14.5f,3.5f},{16.5f,5.5f}});
+        rect(7,8.5f,14.5f,11.5f,2.4f);
+        fill({{12.2f,11.6f},{12.2f,17.1f},{17,14.3f}});break;
+    case Mark::ZoomOut:ring(10,10,7.1f,c,s);bar(15.5f,15.5f,21.5f,21.5f);bar(7,10,13,10);break;
     case Mark::Logo:
         gradient({0,0,24,24},6,0x17b595,0x007365,true);
         poly({{4.9f,10.8f},{4.9f,7.5f},{5.25f,6.3f},{6.4f,5.2f},{7.6f,4.9f},{12,4.9f}},0xffffff,false,1.7f);
@@ -221,7 +274,8 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
         wire({{21,4},{21,9.5f},{15.5f,9.5f}});break;
     case Mark::Copy:
         rect(8,8,13,13,2.5f);wire({{5,16},{3.2f,14.5f},{3.2f,5},{5,3.2f},{14.5f,3.2f},{16,5}});break;
-    case Mark::Edit:case Mark::Crop:
+    case Mark::Crop:wire({{6,2},{6,18},{22,18}});wire({{2,6},{18,6},{18,22}});break;
+    case Mark::Edit:
         ring(6,6,3.4f,c,s);ring(6,18,3.4f,c,s);bar(8.8f,8.3f,21,20.5f);bar(8.8f,15.7f,21,3.5f);break;
     case Mark::Grip: for (float u:{9.f,15.f}) for(float v:{6.f,12.f,18.f}) dot(u,v,1.4f,c);break;
     case Mark::Keyboard:
@@ -248,59 +302,76 @@ void Canvas::landscape(Box b,float radius) {
     com_ptr<ID2D1RoundedRectangleGeometry> mask;
     check_hresult(factory->CreateRoundedRectangleGeometry({full.rect(),radius<0?15.f:radius*410/b.w,radius<0?15.f:radius*116/b.h},mask.put()));
     dc->PushLayer(D2D1::LayerParameters(full.rect(),mask.get()),nullptr);
-    gradient(full,0,0xb8e7dc,0xffefd0,true);
-    dot(311,43,30,0xfff6c8,.18f);
-    dot(311,43,23.4f,0xfff9ca,.4f);
-    dot(311,43,18.4f,0xffcc89);
-    dot(311,41.6f,17.2f,0xffda96);
-    const Color haze=0xfffae6;
+    bool night=dark && radius<0;
+    gradient(full,0,night?0x122943:0xbbe4ea,night?0x4691a5:0xffedd0,true);
+    if(night) {
+        for(int i=0;i<30;++i) {
+            float x=217.f+(i*109)%193,y=6.f+(i*23)%48;
+            if(std::abs(x-311)>32)dot(x,y,.5f+.25f*(i%3),0xd1fbff,.4f+.18f*(i%4));
+        }
+        for(auto v:{Pt{259,28},Pt{368,16},Pt{394,28}}) {
+            line({v.x-1.8f,v.y},{v.x+1.8f,v.y},0xb4dceb,.8f);
+            line({v.x,v.y-2.3f},{v.x,v.y+2.3f},0xc2eff9,1.f);
+        }
+        dot(311,41,33,0x91eefa,.08f);
+        dot(311,41,24,0x91eefa,.12f);
+        dot(311,41,16,0xb9fbff);
+        dot(311,40,15.2f,0xfff6d2);
+        dot(305,45,2.8f,0xf6df9b,.75f);dot(313,36,4.4f,0xeadaaa,.38f);
+        dot(319,42,2.3f,0xeaca99,.34f);
+    } else {
+        dot(311,43,33,0xfff6c8,.20f);dot(311,43,24.5f,0xfffbd2,.43f);
+        dot(311,43,17.2f,0xffbb75);dot(311,41.6f,16.2f,0xffd483);
+    }
+    const Color haze=night?0x7dcddc:0xfffae6;
     box({268,36,32,1.6f},.8f,haze,.6f);
     box({287,40,22,1.4f},.7f,haze,.7f);
     box({348,22,29,1.4f},.7f,haze,.47f);
     box({352,25,13,1.2f},.6f,haze,.47f);
     poly({{158,77},{201,60},{219,62},{246,51},{252,52},{266,45},{281,48},{288,53},{298,54},{322,66},
-          {363,61},{370,54},{405,47},{412,49},{412,100},{166,100}},0xb3d6bf,true);
+          {363,61},{370,54},{405,47},{412,49},{412,100},{166,100}},(night?0x5886a3:0xb3d6bf),true);
     poly({{227,88},{258,72},{272,69},{296,55},{306,57},{316,52},{323,54},{339,44},{348,41},{360,33},
-          {367,35},{376,42},{389,46},{410,40},{410,96},{227,96}},0x82bdad,true);
-    poly({{318,64},{342,45},{349,41},{360,33},{356,40},{355,45},{350,50},{346,51},{343,55},{339,54},{334,59}},0xd7e6cc,true);
-    poly({{360,33},{366,34},{378,43},{391,47},{412,54},{412,68},{378,64},{375,56},{369,54},{365,48},{361,43}},0x609f97,true);
+          {367,35},{376,42},{389,46},{410,40},{410,96},{227,96}},(night?0x467291:0x82bdad),true);
+    poly({{318,64},{342,45},{349,41},{360,33},{356,40},{355,45},{350,50},{346,51},{343,55},{339,54},{334,59}},(night?0xa7d2de:0xd7e6cc),true);
+    poly({{360,33},{366,34},{378,43},{391,47},{412,54},{412,68},{378,64},{375,56},{369,54},{365,48},{361,43}},(night?0x385877:0x609f97),true);
     poly({{120,83},{205,55},{228,58},{247,63},{251,62},{270,69},{282,71},{297,77},{314,81},{325,91},{120,98}},
-          0x88bfaa,true);
-    poly({{185,78},{201,71},{218,68},{231,70},{240,74},{258,76},{282,81},{295,89},{305,93},{175,97}},0x4b9a8c,true);
+          (night?0x396488:0x88bfaa),true);
+    poly({{185,78},{201,71},{218,68},{231,70},{240,74},{258,76},{282,81},{295,89},{305,93},{175,97}},(night?0x2d5677:0x4b9a8c),true);
     poly({{275,89},{300,79},{321,72},{333,72},{345,68},{364,62},{379,52},{392,48},{410,45},{410,101},{283,98}},
-          0x428f84,true);
-    gradient({130,85,280,32},0,0xb8dfc6,0x60b5a8,true);
+          (night?0x23536d:0x428f84),true);
+    gradient({130,85,280,32},0,(night?0x4e9eaf:0xb8dfc6),(night?0x20435e:0x60b5a8),true);
     for(int i=0;i<25;i++) {
         float x=float(224+(i*43)%152), y=float(87+(i*11)%29), w=float(4+(i*5)%29);
-        line({x,y},{x+w,y},i%3?0xf9f8d0:0x1d8e81,.9f,i%3?.46f:.32f);
+        line({x,y},{x+w,y},i%3?(night?0xb8f7f0:0xf9f8d0):(night?0x24638a:0x1d8e81),.9f,i%3?.46f:.32f);
     }
-    poly({{181,74},{211,78},{223,80},{238,84},{251,85},{268,89},{281,95},{188,96}},0x397f73,true);
-    poly({{301,86},{321,82},{343,80},{365,73},{393,65},{410,57},{410,90},{330,87}},0x1a6b65,true);
-    poly({{312,117},{333,107},{348,102},{363,94},{374,94},{395,82},{410,78},{410,117}},0x104e4e,true);
+    poly({{181,74},{211,78},{223,80},{238,84},{251,85},{268,89},{281,95},{188,96}},(night?0x254667:0x397f73),true);
+    poly({{301,86},{321,82},{343,80},{365,73},{393,65},{410,57},{410,90},{330,87}},(night?0x193a50:0x1a6b65),true);
+    poly({{312,117},{333,107},{348,102},{363,94},{374,94},{395,82},{410,78},{410,117}},(night?0x102a3b:0x104e4e),true);
     auto tree=[&](float x,float y,float h,Color tint) {
         const float d=h*.167f;
         poly({{x,y-h},{x-d*.61f,y-h*.56f},{x-d*.28f,y-h*.61f},{x-d*.85f,y-h*.29f},{x-d*.51f,y-h*.34f},
               {x-d,y-h*.08f},{x-d*.18f,y-h*.09f},{x,y},{x+d*.14f,y-h*.1f},{x+d,y-h*.07f},
               {x+d*.52f,y-h*.36f},{x+d*.88f,y-h*.27f},{x+d*.3f,y-h*.62f},{x+d*.59f,y-h*.56f}},tint,true);
     };
-    for(int i=0;i<21;i++) tree(321+i*4.5f,86.f-i*.59f,6.f+(i*17)%13+i*.47f,0x1a6b65);
-    tree(364,109,36,0x125b54); tree(377,105,56,0x125b54);
-    tree(391,97,64,0x104e4e); tree(404,100,75,0x174c48);
-    for(int i=0;i<14;i++) tree(335+i*5.9f,120.f-i*1.6f,10.f+(i*17)%13+i*1.9f,0x0d4a49);
-    for(int i=0;i<11;i++) tree(197+i*5.f,87.f+i*.45f,8.f+((i*23)%13),0x397f73);
+    for(int i=0;i<21;i++) tree(321+i*4.5f,86.f-i*.59f,6.f+(i*17)%13+i*.47f,(night?0x193a50:0x1a6b65));
+    tree(364,109,36,(night?0x143344:0x125b54)); tree(377,105,56,(night?0x143344:0x125b54));
+    tree(391,97,64,(night?0x102a3b:0x104e4e)); tree(404,100,75,(night?0x12334a:0x174c48));
+    for(int i=0;i<14;i++) tree(335+i*5.9f,120.f-i*1.6f,10.f+(i*17)%13+i*1.9f,(night?0x0b2130:0x0d4a49));
+    for(int i=0;i<11;i++) tree(197+i*5.f,87.f+i*.45f,8.f+((i*23)%13),(night?0x254667:0x397f73));
     const auto bird=[&](float x,float y,float scale) {
         poly({{x-4*scale,y-1.5f*scale},{x-1*scale,y-.6f*scale},{x,y+1.2f*scale},{x+1*scale,y-.7f*scale},{x+4*scale,y-2.5f*scale}},
              0x286e65,false,1.15f);
     };
-    bird(268,24,1.02f);bird(255,31,.66f);bird(277,32,.58f);
-    D2D1_GRADIENT_STOP veil[]={{0,color(0xe2f5ee)},{.35f,color(0xe2f5ee,.99f)},{.48f,color(0xe2f5ee,.85f)},{.69f,color(0xe2f5ee,0)}};
+    if(!night){bird(268,24,1.02f);bird(255,31,.66f);bird(277,32,.58f);}
+    const Color fogTint=night?0x1b3548:0xe0f4ee;
+    D2D1_GRADIENT_STOP veil[]={{0,color(fogTint)},{.38f,color(fogTint,.99f)},{.48f,color(fogTint,.88f)},{.68f,color(fogTint,0)}};
     com_ptr<ID2D1GradientStopCollection> collection;
     check_hresult(dc->CreateGradientStopCollection(veil,4,collection.put()));
     com_ptr<ID2D1LinearGradientBrush> fog;
     check_hresult(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{410,0}),collection.get(),fog.put()));
     dc->FillRectangle(full.rect(),fog.get());
     dc->PopLayer();
-    stroke(full.inset(.5f),15,0x126953,.8f,.11f);
+    if(radius<0)stroke(full.inset(.5f),15,night?0x76cee0:0x126953,.8f,.14f);
     dc->SetTransform(old);
 }
 } // namespace qf
