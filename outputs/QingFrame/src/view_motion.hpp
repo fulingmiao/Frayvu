@@ -58,12 +58,23 @@ struct Feature {
     P point;
     int strength{};
     alignas(16) BYTE pattern[48]{};
-    int distance(const Feature& other) const {
+    __m128i halves(const Feature& other) const {
         auto* a=reinterpret_cast<const __m128i*>(pattern);
         auto* b=reinterpret_cast<const __m128i*>(other.pattern);
         auto sum=_mm_sad_epu8(a[0],b[0]);
-        sum=_mm_add_epi32(sum,_mm_sad_epu8(a[1],b[1]));
-        sum=_mm_add_epi32(sum,_mm_sad_epu8(a[2],b[2]));
+        sum=_mm_add_epi16(sum,_mm_sad_epu8(a[1],b[1]));
+        return _mm_add_epi16(sum,_mm_sad_epu8(a[2],b[2]));
+    }
+    __m128i four(const Feature* group) const {
+        auto x=halves(group[0]),y=halves(group[1]);
+        auto u=halves(group[2]),v=halves(group[3]);
+        auto front=_mm_unpacklo_epi16(x,y);
+        auto back=_mm_unpackhi_epi16(x,y);
+        return _mm_add_epi16(_mm_unpacklo_epi32(front,_mm_unpacklo_epi16(u,v)),
+                             _mm_unpacklo_epi32(back,_mm_unpackhi_epi16(u,v)));
+    }
+    int distance(const Feature& other) const {
+        auto sum=halves(other);
         return _mm_cvtsi128_si32(sum)+_mm_cvtsi128_si32(_mm_srli_si128(sum,8));
     }
 };
@@ -111,8 +122,9 @@ struct Grid {
                     int dx=int(a[1])-a[-1],dy=int(a[w])-a[-w];
                     xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;
                 }
-                int response=int((int64_t(xx)*yy-int64_t(xy)*xy)/(xx+yy+1));
-                if(response>best){best=response;x=i;z=j;}
+                int64_t det=int64_t(xx)*yy-int64_t(xy)*xy;
+                int trace=xx+yy+1;
+                if(det>=int64_t(best+1)*trace){best=int(det/trace);x=i;z=j;}
             }
             if (!x)continue;
             Feature key;
@@ -144,10 +156,45 @@ inline vector<Match> pairs(const Grid& first,const Grid& second) {
         }
     };
     vector<Result> forward(a.size()),backward(b.size());
-    for(int i=0;i<int(a.size());i++) for(int j=0;j<int(b.size());j++) {
-        int score=a[i].distance(b[j]);
-        forward[i].accept(score,j);
-        backward[j].accept(score,i);
+    // 48 bytes give a maximum cost of 12240. Eight comparisons and
+    // both reverse minima therefore fit in 16-bit SSE2 lanes.
+    struct alignas(16) Batch {
+        __m128i best=_mm_set1_epi16(1720),other=_mm_set1_epi16(1800),index=_mm_set1_epi16(-1);
+    };
+    vector<Batch> groups(b.size()/8);
+    int tail=int(groups.size())*8;
+    for(int i=0;i<int(a.size());++i) {
+        auto& row=forward[i];
+        auto index=_mm_set1_epi16(short(i));
+        for(int j=0;j<tail;j+=8) {
+            auto* ptr=b.data()+j;
+            auto scores=_mm_unpacklo_epi64(a[i].four(ptr),a[i].four(ptr+4));
+            auto& group=groups[j/8];
+            auto better=_mm_cmpgt_epi16(group.best,scores);
+            group.index=_mm_or_si128(_mm_and_si128(better,index),_mm_andnot_si128(better,group.index));
+            group.other=_mm_min_epi16(group.other,_mm_max_epi16(scores,group.best));
+            group.best=_mm_min_epi16(group.best,scores);
+            auto low=_mm_cmpgt_epi16(_mm_set1_epi16(short(row.other)),scores);
+            if(_mm_movemask_epi8(low)){
+                alignas(16) short cost[8];
+                _mm_store_si128(reinterpret_cast<__m128i*>(cost),scores);
+                for(int k=0;k<8;++k)row.accept(cost[k],j+k);
+            }
+        }
+        for(int j=tail;j<int(b.size());++j) {
+            int score=a[i].distance(b[j]);
+            row.accept(score,j);backward[j].accept(score,i);
+        }
+    }
+    for(int j=0;j<tail;j+=8) {
+        auto& g=groups[j/8];
+        alignas(16) short reverse[8],secondBest[8];
+        _mm_store_si128(reinterpret_cast<__m128i*>(reverse),g.index);
+        _mm_store_si128(reinterpret_cast<__m128i*>(secondBest),g.other);
+        for(int k=0;k<8;++k) {
+            backward[j+k].index=reverse[k];
+            backward[j+k].other=secondBest[k];
+        }
     }
     vector<Match> matches;
     for(int i=0;i<int(a.size());i++) {
@@ -176,10 +223,18 @@ inline float residual(const Model& m,const Match& p) {
 struct System {
     double eq[5][6]{};
     void add(const float g[5],float residual,float weight) {
+        // One row has five Jacobian terms and the residual. Keep the
+        // normal equations in double precision and accumulate in pairs.
+        const auto gradient=_mm_loadu_ps(g);
+        const auto g01=_mm_cvtps_pd(gradient);
+        const auto g23=_mm_cvtps_pd(_mm_movehl_ps(gradient,gradient));
+        const auto g4r=_mm_set_pd(residual,g[4]);
         for(int i=0;i<5;i++) {
-            double value=g[i]*weight;
-            for(int j=0;j<5;j++)eq[i][j]+=value*g[j];
-            eq[i][5]+=value*residual;
+            const auto value=_mm_set1_pd(double(g[i]*weight));
+            auto* row=eq[i];
+            _mm_storeu_pd(row,_mm_add_pd(_mm_loadu_pd(row),_mm_mul_pd(value,g01)));
+            _mm_storeu_pd(row+2,_mm_add_pd(_mm_loadu_pd(row+2),_mm_mul_pd(value,g23)));
+            _mm_storeu_pd(row+4,_mm_add_pd(_mm_loadu_pd(row+4),_mm_mul_pd(value,g4r)));
         }
     }
     bool solve(Model& m,float maxShift) {
@@ -221,7 +276,7 @@ struct Estimate {
     Model model{};
     float score{},improvement{},coverage{};
     int votes{},found{};
-    bool valid{};
+    bool valid{},layered{};
 };
 inline float agreement(const Model& m,const vector<Match>& data,float width,int* hits=nullptr) {
     float s=0,limit=width*width;
@@ -356,7 +411,33 @@ inline Estimate fit(Grid& a,Grid& b,const Model* previous) {
         auto lens=solvePair(a,b,matches,previous,true);
         if(lens.valid && lens.improvement>std::max(.61f,rigid.improvement+.052f) &&
             lens.coverage>.69f && std::abs(lens.model.zoom-1.f)>.009f && lens.votes>=10)
-            return lens;
+            rigid=lens;
+    }
+    // Detect mixed displacements across the screen. Uniform translation
+    // remains on the desktop path so that the offsets of scrolling text are
+    // preserved exactly. A tight cluster on one moving object also abstains.
+    if(matches.size()>=40) {
+        std::array<float,235> horizontal{},vertical{};
+        unsigned cells=0;
+        int n=0;
+        for(auto& p:matches) {
+            int x=std::clamp(int((p.a.x+.5f)*4),0,3);
+            int y=std::clamp(int((p.a.y/a.aspect+.5f)*4),0,3);
+            cells|=1u<<(y*4+x);
+            horizontal[n]=p.b.x-p.a.x;
+            vertical[n++]=p.b.y-p.a.y;
+        }
+        int occupied=0;
+        while(cells){cells&=cells-1;++occupied;}
+        auto median=[&](auto& values){
+            std::nth_element(values.begin(),values.begin()+n/2,values.begin()+n);
+            return values[n/2];
+        };
+        float dx=median(horizontal),dy=median(vertical);
+        int aligned=0;
+        for(auto& p:matches)
+            if(sq(p.b.x-p.a.x-dx)+sq(p.b.y-p.a.y-dy)<sq(2.5f/a.scale))++aligned;
+        rigid.layered=occupied>=8 && aligned*5<n*3;
     }
     return rigid;
 }

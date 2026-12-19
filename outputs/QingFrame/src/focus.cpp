@@ -1,4 +1,6 @@
 #include "focus.hpp"
+#include "wallpaper.hpp"
+#include <bcrypt.h>
 #include <fstream>
 #include <limits>
 
@@ -68,9 +70,10 @@ void pointerFrame(const Project& p,Tick t,FocusFrame& out) {
                 pos.y=std::lerp(pos.y,sy/total,amount);
             }
         }
-        if(style.shape && pos.inside) {
+        if(style.shown() && pos.inside) {
             out.tip=pos;
             out.shape=style.shape;
+            if(style.shape==5){out.art=style.art;out.hotX=style.hotX;out.hotY=style.hotY;}
             float bounce=1.f;
             if(style.pulse && elapsed<225*ms) {
                 float u=float(elapsed)/(225*ms);
@@ -128,7 +131,7 @@ void sampleCursor(Project& p,Pointer m,Tick at,bool manual) {
     track.push_back({at,std::clamp(m.x,0.f,1.f),std::clamp(m.y,0.f,1.f),manual?2u:m.clicked?1u:0u});
 }
 void generateShots(Project& p,Tick duration,int percent) {
-    auto& timeline=p.edits.shots;timeline.clear();
+    auto& timeline=p.edits.shots;timeline.clear();p.edits.zoomMuted=false;
     if(duration<minShot)return;
     for(auto& c:p.cues) {
         if((c.action!=1 && c.action!=2) || c.time>=duration)continue;
@@ -141,6 +144,37 @@ void generateShots(Project& p,Tick duration,int percent) {
         }
     }
 }
+// Review mode starts with only deliberate shortcut marks. Sparse generation
+// avoids extending a shot on every click. Reserve a clean gap around a manual
+// mark, drop repeated clicks in one region and leave room between two zooms.
+void chooseShots(Project& p,Tick duration,int percent,bool marksOnly) {
+    auto& timeline=p.edits.shots;timeline.clear();p.edits.zoomMuted=false;
+    if(duration<minShot)return;
+    auto next=p.cues.begin();
+    Tick last=-20*sec;
+    float x=0,y=0;
+    for(auto it=p.cues.begin();it!=p.cues.end() && timeline.size()<maxShots;++it){
+        auto& c=*it;
+        if(c.time>=duration)break;
+        bool manual=c.action==2;
+        if(!manual && (marksOnly || c.action!=1))continue;
+        if(!manual) {
+            if(c.time-last<6*sec)continue;
+            if(c.time-last<12*sec && abs(c.x-x)+abs(c.y-y)<.12f)continue;
+            if(next<it)next=it;
+            while(next!=p.cues.end() && next->action!=2)++next;
+            if(next!=p.cues.end() && next->time<duration && next->time-c.time<3*sec)continue;
+        }
+        Tick a=std::max<Tick>(0,c.time-280*ms);
+        Tick b=std::min(duration,c.time+(manual?2300:1720)*ms);
+        if(!timeline.empty() && a<=timeline.back().end+160*ms) {
+            if(manual)timeline.back().end=std::max(timeline.back().end,b);
+        } else if(b-a>=minShot) {
+            timeline.push_back({a,b,c.x,c.y,std::clamp(percent,110,450),manual});
+        }
+        last=c.time;x=c.x;y=c.y;
+    }
+}
 int shotAt(const Project& p,Tick at) {
     auto& shots=p.edits.shots;
     auto it=std::upper_bound(shots.begin(),shots.end(),at,[](Tick t,const Shot& s){return t<s.begin;});
@@ -149,8 +183,9 @@ int shotAt(const Project& p,Tick at) {
 }
 FocusFrame viewAt(const Project& p,Tick t) {
     FocusFrame out;
+    out.backdrop=p.edits.backdrop;out.time=t;
     int i=shotAt(p,t);
-    if(i>=0) {
+    if(i>=0 && !p.edits.zoomMuted) {
         auto& s=p.edits.shots[i];
         auto c=aim(p,s,t);
         Tick ramp=std::min<Tick>(p.edits.easing*ms,(s.end-s.begin)*2/5);
@@ -174,6 +209,25 @@ FocusFrame viewAt(const Project& p,Tick t) {
 
 namespace {
 constexpr uint64_t magic=0x0131465a46475151ull;
+// New choices are encoded only when present. A 1.1/1.2 project without
+// optional data retains the original on-disk layout. A custom cursor is a
+// bounded, premultiplied bitmap in the project, never an external path.
+constexpr auto choicesMagic=magic+0x0200000000000000ull;
+struct TipRecord {uint32_t width{},height{};float hotX{},hotY{};};
+static_assert(sizeof(TipRecord)==16);
+bool validTip(const TipRecord& t){
+    return t.width>0 && t.height>0 && t.width<=256 && t.height<=256 &&
+           t.hotX>=0 && t.hotX<=1 && t.hotY>=0 && t.hotY<=1;
+}
+bool validPixels(const Image& im){
+    bool seen=false;
+    for(size_t i=0;i<im.bgra.size();i+=4){
+        auto alpha=im.bgra[i+3];
+        if(im.bgra[i]>alpha || im.bgra[i+1]>alpha || im.bgra[i+2]>alpha)return false;
+        seen|=alpha!=0;
+    }
+    return seen;
+}
 struct FileHeader {
     uint64_t code{},bytes{},stamp{};
     Tick duration{};
@@ -188,7 +242,7 @@ constexpr auto problem=L"镜头文件损坏、版本过旧或与视频不匹配�
 // acquires an extra arrow when opened in a newer version.
 uint32_t encodeCursor(const CursorStyle& c) {
     if(!c.separate)return 0;
-    if(c.scale<75 || c.scale>250 || c.scale%25 || c.scale==225 || c.shape<0 || c.shape>4 || c.color<0 || c.color>3 ||
+    if(c.scale<75 || c.scale>250 || c.scale%25 || c.scale==225 || c.shape<0 || c.shape>5 || c.color<0 || c.color>3 ||
         c.smooth<0 || c.smooth>2)fail(problem);
     return 0x51000000u|unsigned(c.shape)|(unsigned(c.smooth)<<3)|(unsigned(c.pulse)<<5)|
         (unsigned(c.color)<<6)|(unsigned(c.scale)<<8);
@@ -213,8 +267,141 @@ uint64_t fingerprint(const fs::path& path,uint64_t bytes) {
     }
     return k;
 }
+// No paths from a .qfz are ever opened. The optional record identifies a
+// companion file by content in a single directory next to the source movie.
+// A missing companion does not discard cursor tracks or privacy masks.
+struct CanvasRecord {
+    int style{},video{},zoom{},x{},y{},bx{},by{},radius{};
+    Tick offset{};
+    uint32_t format{},dimensions{};
+    uint64_t bytes{},stamp{};
+    std::array<BYTE,32> id{};
+};
+static_assert(sizeof(CanvasRecord)==96);
+constexpr auto framed=magic+0x0100000000000000ull;
+constexpr const wchar_t* formats[]{L"",L".png",L".jpg",L".jpeg",L".bmp",L".gif",L".webp",L".jfif",L".tif",L".tiff",L".mp4",L".m4v"};
+constexpr auto mediaProblem=L"背景素材缺失、已被替换或无法复制。请重新选择素材并检查原片文件夹。";
+std::array<BYTE,32> digest(const fs::path& p) {
+    BCRYPT_HASH_HANDLE hash{};
+    if(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&hash,nullptr,0,nullptr,0,0)<0)fail(mediaProblem);
+    Finally cleanup([&]{BCryptDestroyHash(hash);});
+    std::ifstream file(p,std::ios::binary);
+    if(!file)fail(mediaProblem);
+    vector<BYTE> buffer(512*1024);
+    while(file) {
+        file.read((char*)buffer.data(),std::streamsize(buffer.size()));
+        auto n=ULONG(file.gcount());
+        if(n && BCryptHashData(hash,buffer.data(),n,0)<0)fail(mediaProblem);
+    }
+    std::array<BYTE,32> result;
+    if(!file.eof() || BCryptFinishHash(hash,result.data(),ULONG(result.size()),0)<0)fail(mediaProblem);
+    return result;
+}
+fs::path canvasPath(const fs::path& movie,const CanvasRecord& rec) {
+    constexpr auto hex=L"0123456789abcdef";
+    wstring name=L"bg-";
+    for(BYTE n:rec.id){name+=hex[n>>4];name+=hex[n&15];}
+    return movie.parent_path()/L"轻帧素材"/(name+formats[rec.format]);
+}
+bool ordinaryDirectory(const fs::path& folder) {
+    auto attr=GetFileAttributesW(folder.c_str());
+    return attr!=INVALID_FILE_ATTRIBUTES && (attr&FILE_ATTRIBUTE_DIRECTORY) && !(attr&FILE_ATTRIBUTE_REPARSE_POINT);
+}
+CanvasRecord archiveCanvas(const fs::path& movie,const Backdrop& b) {
+    if(!b.valid() || !b.style)fail(problem);
+    CanvasRecord r{b.style,b.video,b.zoom,b.x,b.y,b.bx,b.by,b.radius,b.offset};
+    r.dimensions=unsigned(b.width)|(unsigned(b.height)<<16);
+    if(!b.external())return r;
+    if(!mediaAvailable(b))fail(mediaProblem);
+    for(unsigned i=1;i<std::size(formats);++i)
+        if(!_wcsicmp(formats[i],b.file.extension().c_str()))r.format=i;
+    if(!r.format)fail(mediaProblem);
+    r.bytes=fs::file_size(b.file);r.stamp=fingerprint(b.file,r.bytes);r.id=digest(b.file);
+    auto dest=canvasPath(movie,r),folder=dest.parent_path();
+    fs::create_directories(folder);
+    if(!ordinaryDirectory(folder))fail(mediaProblem);
+    if(fs::exists(dest)) {
+        if((GetFileAttributesW(dest.c_str())&FILE_ATTRIBUTE_REPARSE_POINT) ||
+           fs::file_size(dest)!=r.bytes || (!fs::equivalent(b.file,dest) && digest(dest)!=r.id))fail(mediaProblem);
+        return r;
+    }
+    ensureSpace(folder,r.bytes+1024*1024);
+    auto temp=folder/(L".bg-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(clockNow())+L".tmp");
+    if(!CopyFileW(b.file.c_str(),temp.c_str(),TRUE))fail(mediaProblem);
+    Finally remove([&]{DeleteFileW(temp.c_str());});
+    SetFileAttributesW(temp.c_str(),FILE_ATTRIBUTE_NORMAL);
+    if(fs::file_size(temp)!=r.bytes || digest(temp)!=r.id ||
+       !MoveFileExW(temp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH))fail(mediaProblem);
+    return r;
+}
+Backdrop restoreCanvas(const fs::path& movie,const CanvasRecord& r) {
+    Backdrop b{r.style,r.video,r.zoom,r.x,r.y,r.bx,r.by,r.radius,r.offset,{}};
+    b.width=int(r.dimensions&65535);b.height=int(r.dimensions>>16);
+    if(!b.valid() || !b.style || r.format>=std::size(formats) ||
+       b.external()!=bool(r.format) || (b.style!=4 && r.offset))fail(problem);
+    if(!b.external())return b;
+    if(!r.bytes || (r.format>=10)!=(b.style==4))fail(problem);
+    auto path=canvasPath(movie,r);
+    b.file=path;
+    // A quick stamp (start/middle/end) avoids hashing a large movie on every
+    // open. The complete SHA-256 is checked during archival and deduplication.
+    try {
+        if(!ordinaryDirectory(path.parent_path()) || !mediaAvailable(b) || fs::file_size(path)!=r.bytes ||
+           r.stamp!=fingerprint(path,r.bytes))b.file.clear();
+    } catch(...) {b.file.clear();}
+    return b;
+}
 bool unit(float t) {return t>=0.f && t<=1.f;}
 bool validRange(Tick a,Tick b,Tick duration) {return a>=0 && b<=duration && a<b;}
+}
+// A default is opt-in. It contains just the scaled, premultiplied bitmap,
+// size and hotspot. Never remember which file or project supplied it.
+namespace {
+struct DefaultTip { uint32_t tag{},scale{};TipRecord info{}; };
+constexpr auto defaultTag=0x31544651u;
+fs::path defaultTipFile(){return configPath().parent_path()/L"pointer.qfp";}
+}
+CursorStyle preferredPointer() noexcept {
+    try {
+        auto path=defaultTipFile();
+        auto flags=GetFileAttributesW(path.c_str());
+        if(flags==INVALID_FILE_ATTRIBUTES || flags&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))return {};
+        std::ifstream in(path,std::ios::binary);
+        DefaultTip h;
+        if(!in.read((char*)&h,sizeof h) || h.tag!=defaultTag || !validTip(h.info))return {};
+        auto size=h.info.width*h.info.height*4;
+        if(fs::file_size(path)!=sizeof h+size)return {};
+        CursorStyle style;
+        style.separate=true;style.shape=5;style.scale=int(h.scale);
+        encodeCursor(style);
+        style.hotX=h.info.hotX;style.hotY=h.info.hotY;
+        auto image=std::make_shared<Image>();
+        image->w=int(h.info.width);image->h=int(h.info.height);image->bgra.resize(size);
+        if(!in.read((char*)image->bgra.data(),size) || !validPixels(*image))return {};
+        style.art=std::move(image);
+        return style;
+    } catch (...) {return {};}
+}
+void saveDefaultPointer(const CursorStyle& s) {
+    auto path=defaultTipFile();
+    constexpr auto error=L"无法保存默认图案，请检查轻帧设置目录的写入权限。";
+    if(!s.art) {
+        if(!DeleteFileW(path.c_str()) && GetLastError()!=ERROR_FILE_NOT_FOUND && GetLastError()!=ERROR_PATH_NOT_FOUND)fail(error);
+        return;
+    }
+    const auto& im=*s.art;
+    DefaultTip h{defaultTag,unsigned(s.scale),{unsigned(im.w),unsigned(im.h),s.hotX,s.hotY}};
+    if(!s.separate || !encodeCursor(s) || !validTip(h.info) || im.bgra.size()!=size_t(im.w)*im.h*4 || !validPixels(im))fail(error);
+    fs::create_directories(path.parent_path());
+    auto temp=path;temp+=L"."+to_wstring(GetCurrentProcessId())+L"."+to_wstring(clockNow());
+    HANDLE out=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(out==INVALID_HANDLE_VALUE)fail(error);
+    Finally cleanup([&]{if(out!=INVALID_HANDLE_VALUE)CloseHandle(out);DeleteFileW(temp.c_str());});
+    DWORD sent=0;
+    if(!WriteFile(out,&h,sizeof h,&sent,nullptr) || sent!=sizeof h ||
+       !WriteFile(out,im.bgra.data(),DWORD(im.bgra.size()),&sent,nullptr) || sent!=im.bgra.size() || !FlushFileBuffers(out))fail(error);
+    CloseHandle(out);out=INVALID_HANDLE_VALUE;
+    if(!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_WRITE_THROUGH|MOVEFILE_REPLACE_EXISTING))fail(error);
 }
 fs::path focusPath(const fs::path& movie) {
     fs::path path=movie;path+=L".qfz";
@@ -227,14 +414,22 @@ bool loadProject(const Clip& clip,Project& dst) {
     std::ifstream f(path,std::ios::binary);
     auto read=[&](auto& x){if(!f.read((char*)&x,sizeof x))fail(problem);};
     FileHeader h;read(h);
-    if(h.code!=magic || h.cues>maxCues || h.shots>maxShots || h.areas>maxCovers ||
+    bool extended=h.code==choicesMagic;
+    bool canvas=h.code==framed || (extended && (h.halo&8));
+    bool art=extended && (h.halo&16);
+    uint64_t body=sizeof h+h.cues*sizeof(Sample)+h.shots*sizeof(Segment)+h.areas*sizeof(Cover)+(canvas?sizeof(CanvasRecord):0);
+    uint64_t bytes=fs::file_size(path);
+    if((h.code!=magic && h.code!=framed && !extended) || h.cues>maxCues || h.shots>maxShots || h.areas>maxCovers ||
        h.duration<=0 || h.duration>72*3600*sec || abs(h.duration-clip.duration)>2*sec ||
-       h.halo>1 || h.easing>1200 ||
-       fs::file_size(path)!=sizeof h+h.cues*sizeof(Sample)+h.shots*sizeof(Segment)+h.areas*sizeof(Cover) ||
+       h.halo>(extended?31u:1u) || h.easing>1200 ||
+       (art?(bytes<body+sizeof(TipRecord)+4 || bytes>body+sizeof(TipRecord)+256*256*4):bytes!=body) ||
        fs::file_size(clip.file)!=h.bytes || h.stamp!=fingerprint(clip.file,h.bytes))fail(problem);
     Project next;
-    next.edits.cursor=decodeCursor(h.reserved);
-    next.edits.easing=int(h.easing);next.edits.halo=h.halo!=0;
+    auto& style=next.edits.cursor;
+    style=decodeCursor(h.reserved);style.hidden=(h.halo&4)!=0;
+    if((style.shape==5 && !art) || (!style.separate && (art || style.hidden)))fail(problem);
+    next.edits.zoomMuted=(h.halo&2)!=0;
+    next.edits.easing=int(h.easing);next.edits.halo=(h.halo&1)!=0;
     next.cues.reserve(h.cues);
     Tick last=0;
     for(uint32_t i=0;i<h.cues;i++) {
@@ -260,6 +455,19 @@ bool loadProject(const Clip& clip,Project& dst) {
         c.end=std::min(clip.duration,c.end);
         if(c.begin<c.end)next.edits.covers.push_back(c);
     }
+    if(canvas) {
+        CanvasRecord layout;read(layout);
+        next.edits.backdrop=restoreCanvas(clip.file,layout);
+    }
+    if(art){
+        TipRecord info;read(info);
+        if(!validTip(info) || bytes!=body+sizeof info+info.width*info.height*4)fail(problem);
+        auto im=std::make_shared<Image>();
+        im->w=int(info.width);im->h=int(info.height);
+        im->bgra.resize(info.width*info.height*4);
+        if(!f.read((char*)im->bgra.data(),std::streamsize(im->bgra.size())) || !validPixels(*im))fail(problem);
+        style.hotX=info.hotX;style.hotY=info.hotY;style.art=std::move(im);
+    }
     dst=std::move(next);return true;
 }
 
@@ -272,7 +480,9 @@ void trimProject(const Clip& source,Tick start,Clip& excerpt) {
         Tick end=start+excerpt.duration;
         Project kept;
         auto& e=kept.edits;
-        e.halo=p.edits.halo;e.easing=p.edits.easing;e.cursor=p.edits.cursor;
+        e.halo=p.edits.halo;e.zoomMuted=p.edits.zoomMuted;e.easing=p.edits.easing;e.cursor=p.edits.cursor;
+        e.backdrop=p.edits.backdrop;
+        if(e.backdrop.style==4)e.backdrop.offset+=start;
         auto cursor=cursorAt(p.cues,start);
         if(cursor.inside)sampleCursor(kept,cursor,0,false);
         for(auto sample:p.cues)if(sample.time>=start && sample.time<end && kept.cues.size()<maxCues) {
@@ -291,13 +501,13 @@ void trimProject(const Clip& source,Tick start,Clip& excerpt) {
             area.end=std::min(excerpt.duration,area.end-start);
             if(area.begin<area.end)e.covers.push_back(area);
         }
-        if(!kept.cues.empty() || !e.shots.empty() || !e.covers.empty()) {
+        if(!kept.cues.empty() || !e.shots.empty() || !e.covers.empty() || e.backdrop.style || e.cursor.separate) {
             saveProject(excerpt,kept);
             excerpt.hasProject=true;
         }
     } catch (...) {excerpt.warning=L"剪辑已保存，但未能复制镜头轨道。"+describe();}
 }
-void saveProject(const Clip& clip,const Project& p,bool replace) {
+fs::path saveProject(const Clip& clip,const Project& p,bool replace) {
     auto path=focusPath(clip.file);
     if(p.cues.size()>maxCues || p.edits.shots.size()>maxShots || p.edits.covers.size()>maxCovers ||
         clip.duration<=0)fail(problem);
@@ -310,6 +520,23 @@ void saveProject(const Clip& clip,const Project& p,bool replace) {
     auto bytes=fs::file_size(clip.file);
     FileHeader h{magic,bytes,fingerprint(clip.file,bytes),clip.duration,uint32_t(p.cues.size()),
         uint32_t(p.edits.shots.size()),uint32_t(p.edits.covers.size()),uint32_t(p.edits.easing),p.edits.halo,encodeCursor(p.edits.cursor)};
+    const auto& style=p.edits.cursor;
+    if((style.shape==5 && !style.art) || (!style.separate && (style.art || style.hidden)))fail(problem);
+    TipRecord tip;
+    if(style.art){
+        auto& im=*style.art;
+        tip={unsigned(im.w),unsigned(im.h),style.hotX,style.hotY};
+        if(!validTip(tip) || im.bgra.size()!=size_t(im.w)*im.h*4 || !validPixels(im))fail(problem);
+    }
+    CanvasRecord layout;
+    if(p.edits.backdrop.style) {
+        layout=archiveCanvas(clip.file,p.edits.backdrop);
+        h.code=framed;
+    }
+    if(p.edits.zoomMuted || style.hidden || style.art) {
+        h.code=choicesMagic;
+        h.halo|=(p.edits.zoomMuted?2u:0u)|(style.hidden?4u:0u)|(p.edits.backdrop.style?8u:0u)|(style.art?16u:0u);
+    }
     auto temp=path;temp+=L"."+to_wstring(clockNow())+L".tmp";
     constexpr auto error=L"没有保存镜头设置。请检查原片文件夹的写入权限和可用空间。";
     HANDLE out=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -333,9 +560,17 @@ void saveProject(const Clip& clip,const Project& p,bool replace) {
         write(Sample{c.time,uint16_t(std::lround(c.x*65535)),uint16_t(std::lround(c.y*65535)),c.action});
     for(auto& s:p.edits.shots)write(Segment{s.begin,s.end,s.x,s.y,s.percent,s.follow});
     for(auto& c:p.edits.covers)write(c);
+    if(p.edits.backdrop.style)write(layout);
+    if(style.art){
+        write(tip);flush();
+        DWORD n=0;
+        auto& data=style.art->bgra;
+        if(!WriteFile(out,data.data(),DWORD(data.size()),&n,nullptr) || n!=data.size())fail(error);
+    }
     flush();
     if(!FlushFileBuffers(out))fail(error);
     CloseHandle(out);out=INVALID_HANDLE_VALUE;
     if(!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_WRITE_THROUGH|(exists?MOVEFILE_REPLACE_EXISTING:0)))fail(error);
+    return layout.format?canvasPath(clip.file,layout):fs::path{};
 }
 } // namespace qf

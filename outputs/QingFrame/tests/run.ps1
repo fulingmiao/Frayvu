@@ -11,7 +11,7 @@ $BuildFolder = [IO.Path]::GetFullPath($BuildFolder)
 & (Join-Path $source 'build.cmd') $BuildFolder test
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 $binary = Join-Path $BuildFolder 'QingFrameTests.exe'
-$tasks = @('basic','workflow','studio','ui')
+$tasks = @('basic','workflow','studio','layout','pointer','ui')
 if ($Endurance) { $tasks += 'endurance' }
 if ($Offline) { $tasks += 'offline' }
 foreach ($task in $tasks) {
@@ -31,4 +31,3 @@ foreach ($task in $tasks) {
     if ($process.ExitCode -ne 0) { throw "Test $task exited with $($process.ExitCode)" }
 }
 Write-Host "Passed $($tasks.Count) checks. Files in $BuildFolder"
-

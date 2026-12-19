@@ -10,7 +10,7 @@ UINT useDpi(UINT dpi,HMONITOR monitor,bool normal,Box size={0,0,W,H}) {
     return std::min({dpi,UINT((width(mi.rcWork)-8)*96/size.w),UINT((height(mi.rcWork)-8)*96/size.h)});
 }
 }
-App::App(HINSTANCE module) :instance(module),opt(loadOptions()) {
+App::App(HINSTANCE module) :instance(module),opt(loadOptions()),defaultPointer(preferredPointer()) {
     auto ds=displays();
     if (!ds.empty()) target=ds[0];
 }
@@ -39,7 +39,7 @@ void App::layout(bool floating) {
     MONITORINFO mi{};mi.cbSize=sizeof mi;
     GetMonitorInfoW(mon,&mi);
     auto r=mi.rcWork;
-    if(!floating) frame=page==Page::Studio?studioSize:Box{0,0,W,H};
+    if(!floating) frame=wide(page)?studioSize:Box{0,0,W,H};
     else frame=page==Page::Countdown?Box{0,0,252,77}:Box{0,0,372,54};
     dpi=float(useDpi(GetDpiForWindow(hwnd),mon,!floating,frame));scale=dpi/96;
     int w=int(std::lround(frame.w*scale)),h=int(std::lround(frame.h*scale));
@@ -169,7 +169,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_LBUTTONUP:release(p);return 0;
     case WM_RBUTTONDOWN:if(!pop.items.empty()) hideMenu();else if(page==Page::Recording)trayMenu();return 0;
     case WM_MOUSEWHEEL:wheel(GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);return 0;
-    case WM_CAPTURECHANGED:pressed=-1;dragStart=dragEnd=false;desk.drag=Drag::None;return 0;
+    case WM_CAPTURECHANGED:movingAnchor=false;decor.drag=-1;pressed=-1;dragStart=dragEnd=false;desk.drag=Drag::None;return 0;
     case WM_ACTIVATE:
         if(LOWORD(wp)==WA_INACTIVE) {bubble=false;if(!pop.items.empty())hideMenu();}
         break;
@@ -181,6 +181,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if (wp==1) tick();
         else if (wp==2) {KillTimer(hwnd,2);toast.clear();redraw();}
         else if (wp==3) {KillTimer(hwnd,3);bubble=true;redraw();}
+        else if (wp==5 && page==Page::Decor)pollWalls();
         else if (wp==4) {
             KillTimer(hwnd,4);
             try {saveOptions(opt);savePending=false;} catch (...) {tell(L"无法保存偏好设置");}
@@ -191,7 +192,23 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         wchar_t path[32768]{};
         DragQueryFileW(h,0,path,UINT(std::size(path)));DragFinish(h);
         if (active || page==Page::Exporting || chooseActive || blocked) return 0;
+        if(page==Page::Decor) {
+            if(decor.sizing)return 0;
+            try{importBackdrop(path);}catch(...){tell(describe());}
+            return 0;
+        }
         auto extension=fs::path(path).extension();
+        auto cursorFile=!_wcsicmp(extension.c_str(),L".cur") || !_wcsicmp(extension.c_str(),L".ico");
+        if(page==Page::TipImage || (page==Page::Effects && opt.separateCursor() && cursorFile) ||
+           (page==Page::Studio && desk.data.edits.cursor.separate &&
+            (cursorFile || ((desk.cursorPanel || desk.reviewPanel) && stillFormat(path))))) {
+            openPointer(path);return 0;
+        }
+        if(stillFormat(path) && (page==Page::Effects || page==Page::Studio)){
+            openDecor();
+            if(page==Page::Decor){try{importBackdrop(path);}catch(...){tell(describe());}}
+            return 0;
+        }
         if(_wcsicmp(extension.c_str(),L".mp4") && _wcsicmp(extension.c_str(),L".qfz")) {
             tell(L"请拖入 MP4 视频或 .mp4.qfz 工程");return 0;
         }
@@ -242,6 +259,8 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         break;
     case WM_CLOSE:
         if(chooseActive || blocked) return 0;
+        if(page==Page::TipImage){back();return 0;}
+        if(page==Page::Decor){finishDecor(false);return 0;}
         if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
            (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
         if(active) {stop();return 0;}
@@ -287,13 +306,14 @@ void App::snapshots(const fs::path& dir) {
         SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
         savePng(dir/(wstring(name)+L".png"),im);
     };
-    opt=Options{};
+    opt=Options{};opt.studio=true;opt.editCursor=true;opt.ripple=false;
     opt.folder=L"C:\\Videos\\轻帧录屏";
     keys.fill(true);
     enter(Page::Home);
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
-    opt.autoSmooth=true;
-    render(L"auto");
+    opt.studio=false;opt.autoSmooth=true;
+    render(L"auto");render(L"direct",1);
+    press({108,209});release({108,209});render(L"modes",1);hideMenu();
     enter(Page::Settings);render(L"autoSettings");
     opt.autoSmooth=false;
     enter(Page::Home);
@@ -304,7 +324,26 @@ void App::snapshots(const fs::path& dir) {
     press({301,90});release({301,90});render(L"choices");hideMenu();
     enter(Page::More);render(L"more");
     enter(Page::Keys);render(L"keys");
-    opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");opt.editCursor=false;
+    opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");
+    openPointer();render(L"newPointer",1);back();opt.editCursor=false;
+    openDecor();decorPreset(1);decor.choice.video=76;decor.choice.zoom=122;decor.choice.radius=34;
+    target.screen={0,0,1920,1080};
+    render(L"layout",1);render(L"layout150");
+    decor.sizing=true;decor.input={L"1080",L"1920"};render(L"canvas",1);
+    chooseCanvas({1080,1920});render(L"vertical",1);
+    chooseCanvas({});
+    auto art=dir.parent_path()/L"test-clips"/L"art";
+    if(fs::exists(art/L"sample.png")){
+        importBackdrop(art/L"sample.png");decor.choice.zoom=124;
+        render(L"picture",1.25f);
+        decor.gallery=true;opt.wallFolder.clear();
+        decor.walls=wallpapers(art/L"library");
+        for(size_t i=0;i<std::min<size_t>(decor.walls.size(),6);i++)
+            decor.thumbs[i]=readPng(decor.walls[i].thumb,480);
+        render(L"gallery",1.25f);
+        decor.gallery=false;
+    }
+    finishDecor(false);toast.clear();
     enter(Page::Engine);render(L"engine");
     detected={{},false,L"未找到安装目录"};lookedUp=true;
     render(L"missing");
@@ -359,9 +398,24 @@ void App::snapshots(const fs::path& dir) {
         opt.folder=L"C:\\Videos\\轻帧录屏";
         previewTime=1250*ms;
         preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
-        desk.selected=0;canRegenerate=true;enter(Page::Studio);cursor={-100,-100};
+        desk.selected=0;indexEvents();enter(Page::Studio);cursor={-100,-100};
         render(L"showcase",1.5f);
         desk.cursorPanel=true;render(L"pointer",1.5f);render(L"pointer100",1.f);desk.cursorPanel=false;
+        if(fs::exists(art/L"sample.png") && fs::exists(art/L"pointer.png")){
+            auto& e=desk.data.edits;
+            e.shots.clear();e.halo=false;desk.selected=-1;desk.reviewPanel=true;
+            e.cursor.pulse=false;
+            render(L"review",1.5f);render(L"review100",1.f);
+            openPointer(art/L"pointer.png");artName=L"琥珀指针.png";
+            render(L"importCursor",1.25f);render(L"importCursor100",1);
+            commitPointer();toast.clear();e.cursor.pulse=true;
+            openDecor();importBackdrop(art/L"sample.png",L"潮汐");
+            decor.choice.video=81;decor.choice.zoom=126;decor.choice.radius=30;
+            render(L"studioBackdrop",1.25f);render(L"studioBackdrop100",1);
+            finishDecor(true);toast.clear();
+            desk.dirty=false;
+            render(L"combined",1.25f);
+        }
         enter(Page::Result);render(L"demoResult");
     }
     enter(Page::Countdown);counter=3;frame={0,0,252,77};render(L"countdown");
@@ -374,4 +428,3 @@ void App::snapshots(const fs::path& dir) {
 }
 #endif
 } // namespace qf
-

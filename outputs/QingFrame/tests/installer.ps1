@@ -39,6 +39,7 @@ public static class InspectQfMsi
        Verify(MsiDoAction(h,op),op);
      }
      Console.Write(" OS "+Read(h,"OSBUILD")+" x64 "+Read(h,"VersionNT64")+"  v"+Read(h,"ProductVersion")+" ");
+     if(Read(h,"ProductVersion")!="1.3.0")throw new Exception("Product version mismatch");
      if(!Read(h,"INSTALLFOLDER").EndsWith(@"\QingFrame\") || Read(h,"INSTALLFOLDER")!=Read(h,"ARPINSTALLLOCATION"))throw new Exception("Unexpected path");
      if(!String.IsNullOrEmpty(Read(h,"ALLUSERS")))throw new Exception("User scope expected");
      foreach(var key in new[]{"App","StartEntry","DeskEntry"}) {
@@ -48,6 +49,18 @@ public static class InspectQfMsi
        Console.Write(key+" = "+action+"  ");
      }
      Console.WriteLine();
+     // Validate preference initialization without invoking any executable or writing to the registry.
+     Verify(MsiSetProperty(h,"DESKTOPLINK",""),"clear selection");
+     Verify(MsiSetProperty(h,"PREVIOUSDESKTOP","#1"),"simulate prior desktop shortcut");
+     Verify(MsiSetProperty(h,"WIX_UPGRADE_DETECTED","{00000000-0000-0000-0000-000000000001}"),"simulate upgrade");
+     if(String.IsNullOrEmpty(Read(h,"Installed"))) {
+       string condition="NOT Installed AND WIX_UPGRADE_DETECTED AND PREVIOUSDESKTOP=\"#1\" AND NOT DESKTOPLINK";
+       if(MsiEvaluateCondition(h,condition)!=1)throw new Exception("No previous desktop selection");
+       Verify(MsiDoAction(h,"RestoreDesktopChoice"),"upgrade default");
+       if(Read(h,"DESKTOPLINK")!="1")throw new Exception("Desktop shortcut not restored");
+       Verify(MsiSetProperty(h,"DESKTOPLINK","0"),"explicit opt-out");
+       if(MsiEvaluateCondition(h,condition)!=0)throw new Exception("Desktop opt-out would be ignored");
+     }
      foreach(var v in new[]{"19040","19041","22621","26100","9999",""}) {
        Verify(MsiSetProperty(h,"OSBUILD",v),"mock build");
        var test=MsiEvaluateCondition(h,"VersionNT64 AND (19041 <= OSBUILD)");
@@ -76,4 +89,25 @@ $names=@()
 while($row=$files.Fetch()){ $names+=$row.StringData(1) }
 $files.Close()
 if($names.Count -ne 1 -or $names[0] -ne 'Recorder') {throw 'Unexpected package payload'}
-Write-Host 'Passed restricted MSI checks.'
+if(!$sequence.RestoreDesktopChoice -or $sequence.RestoreDesktopChoice -ge $sequence.QFStart -or
+   $sequence.RestoreDesktopChoice -le $sequence.AppSearch -or $sequence.RestoreDesktopChoice -le $sequence.FindRelatedProducts){
+    throw 'Desktop upgrade preference must load before the user sees the choice'
+}
+$actions=$database.OpenView("SELECT Type, Source FROM CustomAction WHERE Action='OpenRecorder'")
+$actions.Execute()
+$action=$actions.Fetch()
+if(!$action -or $action.IntegerData(1) -ne 210 -or $action.StringData(2) -ne 'Recorder'){throw 'Launch action must target the installed recorder'}
+$actions.Close()
+$launch=$database.OpenView("SELECT Dialog_,Control_,Condition FROM ControlEvent WHERE Argument='OpenRecorder'")
+$launch.Execute()
+$event=$launch.Fetch()
+if(!$event -or $event.StringData(1) -ne 'QFDone' -or $event.StringData(2) -ne 'Open' -or
+   $event.StringData(3) -notmatch 'NOT REMOVE' -or $launch.Fetch()){throw 'The app must launch only on explicit user choice'}
+$launch.Close()
+foreach($table in @('InstallExecuteSequence','InstallUISequence','AdminUISequence','AdminExecuteSequence')){
+    $look=$database.OpenView("SELECT Action FROM $table WHERE Action='OpenRecorder'")
+    $look.Execute()
+    if($look.Fetch()){throw "Unexpected automatic launch in $table"}
+    $look.Close()
+}
+Write-Host 'Passed restricted MSI checks, upgrade shortcut preference and explicit launch only.'

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{E0B31814-D5B1-449A-9E60-F2690F796E8D}" Name="轻帧录屏" Language="2052" Codepage="936" Version="$(var.Version)"
+  <Product Id="{A7A90B4D-394A-4DD9-80E5-F9452CF83491}" Name="轻帧录屏" Language="2052" Codepage="936" Version="$(var.Version)"
            Manufacturer="QingFrame" UpgradeCode="{9AD1FDE2-F93F-4D55-81F7-167E98E8D51B}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
              Platform="x64" SummaryCodepage="936" Description="轻帧录屏 Windows x64" />
@@ -18,6 +18,14 @@
     <Property Id="ARPINSTALLLOCATION" Secure="yes" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="DESKTOPLINK" Secure="yes" />
+    <Property Id="PREVIOUSDESKTOP">
+      <RegistrySearch Id="SavedDesktopShortcut" Root="HKCU" Key="Software\QingFrame\Installer"
+                      Name="Desktop" Type="raw" Win64="yes" />
+    </Property>
+    <CustomAction Id="RestoreDesktopChoice" Property="DESKTOPLINK" Value="1" />
+    <!-- Triggered only by an explicit button on the successful setup dialog. -->
+    <CustomAction Id="OpenRecorder" FileKey="Recorder" ExeCommand="" Execute="immediate"
+                  Return="asyncNoWait" Impersonate="yes" />
     <Icon Id="Frame.ico" SourceFile="$(var.Icon)" />
     <Binary Id="QFLogo" SourceFile="$(var.Icon)" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
@@ -71,11 +79,11 @@
       <Dialog Id="QFStart" Width="344" Height="201" Title="[ProductName] 安装">
         <Control Id="Logo" Type="Icon" IconSize="32" X="16" Y="13" Width="28" Height="28" Text="QFLogo" />
         <Control Id="Heading" Type="Text" X="50" Y="13" Width="278" Height="24" Text="{\QFTitle}轻帧录屏   [ProductVersion]" />
-        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="全屏、窗口与区域录制，录后自动放大，离线补至 60 帧。内置引擎可独立使用。" />
+        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="录完再选放大时间、鼠标图案和点击特效。支持自定义背景和离线补帧，最高可导出 60 帧/秒。" />
         <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]QingFrame\" />
         <Control Id="Desktop" Type="CheckBox" X="17" Y="111" Width="310" Height="17"
                  Property="DESKTOPLINK" CheckBoxValue="1" Text="在桌面创建快捷方式" />
-        <Control Id="Note" Type="Text" X="17" Y="134" Width="310" Height="18" Text="安装包不包含 Lossless Scaling。可在应用内选择本机引擎。" />
+        <Control Id="Note" Type="Text" X="17" Y="134" Width="310" Height="18" Text="内置补帧可直接使用。无需安装其他录屏或补帧软件。" />
         <Control Id="Line" Type="Line" X="0" Y="157" Width="344" Height="1" />
         <Control Id="Install" Type="PushButton" X="172" Y="169" Width="76" Height="21" Text="安装" Default="yes">
           <Publish Event="EndDialog" Value="Return">1</Publish>
@@ -86,7 +94,7 @@
       </Dialog>
       <Dialog Id="QFManage" Width="344" Height="140" Title="管理 [ProductName]">
         <Control Id="Heading" Type="Text" X="17" Y="14" Width="312" Height="26" Text="{\QFTitle}管理轻帧录屏" />
-        <Control Id="Note" Type="Text" X="17" Y="48" Width="310" Height="38" Text="修复会重新安装缺失的应用文件。卸载会移除程序和快捷方式，保留录屏、截图、镜头文件和偏好设置。" />
+        <Control Id="Note" Type="Text" X="17" Y="48" Width="310" Height="38" Text="修复会恢复缺失的程序文件。卸载会移除应用和快捷方式，保留视频、工程、素材、默认鼠标图案和偏好设置。" />
         <Control Id="Repair" Type="PushButton" X="84" Y="102" Width="76" Height="22" Text="修复" Default="yes">
           <Publish Property="REINSTALL" Value="ALL" Order="1">1</Publish>
           <Publish Property="REINSTALLMODE" Value="amus" Order="2">1</Publish>
@@ -111,11 +119,16 @@
       </Dialog>
       <Dialog Id="QFDone" Width="344" Height="136" Title="[ProductName]">
         <Control Id="Heading" Type="Text" X="17" Y="14" Width="310" Height="28" Text="{\QFTitle}操作已完成" />
-        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="打开开始菜单，搜索“轻帧录屏”即可开始使用。默认使用内置补帧。">
+        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开轻帧录屏。在首页选择「录后选择」，录完再决定是否放大或显示鼠标。">
           <Condition Action="hide">REMOVE="ALL"</Condition>
         </Control>
         <Control Id="Gone" Type="Text" X="17" Y="46" Width="310" Height="38" Text="轻帧录屏已卸载。你的录制文件和偏好设置已保留。">
           <Condition Action="hide">NOT (REMOVE="ALL")</Condition>
+        </Control>
+        <Control Id="Open" Type="PushButton" X="139" Y="99" Width="102" Height="22" Text="打开轻帧录屏">
+          <Condition Action="hide">Installed OR REMOVE OR REINSTALL OR (ACTION="ADMIN")</Condition>
+          <Publish Event="DoAction" Value="OpenRecorder" Order="1">NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT (ACTION="ADMIN")</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
         </Control>
         <Control Id="Finish" Type="PushButton" X="251" Y="99" Width="76" Height="22" Text="完成" Default="yes" Cancel="yes">
           <Publish Event="EndDialog" Value="Return">1</Publish>
@@ -126,6 +139,7 @@
       </AdminUISequence>
       <InstallUISequence>
         <!-- Record the shortcut choice before CostFinalize evaluates DeskEntry. -->
+        <Custom Action="RestoreDesktopChoice" Sequence="940">NOT Installed AND WIX_UPGRADE_DETECTED AND PREVIOUSDESKTOP="#1" AND NOT DESKTOPLINK</Custom>
         <Show Dialog="QFStart" Sequence="950">NOT Installed</Show>
         <Show Dialog="QFManage" Sequence="1291">Installed AND NOT REMOVE AND NOT REINSTALL</Show>
         <Show Dialog="QFProgress" Sequence="1299">1</Show>

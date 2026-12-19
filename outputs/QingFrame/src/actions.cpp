@@ -216,6 +216,9 @@ void App::pauseExport() {
 void App::process(bool interpolate) {newExport(interpolate,false);}
 void App::newExport(bool interpolate,bool studioJob) {
     if (worker.joinable()) return;
+    if(studioJob && !mediaAvailable(desk.data.edits.backdrop)){
+        tell(L"背景素材缺失，请打开「背景」重新选择后再导出");return;
+    }
     exportGif=page==Page::Gif;
     exportStudio=studioJob;
     output60=interpolate;
@@ -256,7 +259,15 @@ void App::onFinish() {
     }
 }
 void App::enter(Page next) {
-    bool layoutChanged=(page==Page::Studio)!=(next==Page::Studio);
+    bool layoutChanged=wide(page)!=wide(next);
+    if(page==Page::TipImage && next!=page){movingAnchor=false;draftPointer={};artName.clear();}
+    if(page==Page::Decor && next!=page) {
+        KillTimer(hwnd,5);
+        decor.reader.request_stop();decor.loading.reset();
+        decor.walls.clear();decor.thumbs={};decor.drag=-1;
+        decor.playing=decor.gallery=false;
+    }
+    if(!wide(next) && next!=Page::Gif)decor.clearFrame();
     if ((page==Page::Trim || page==Page::Studio || page==Page::Gif) && next!=page) {
         stopPlay();token++;pendingPreview=false;desk.drag=Drag::None;
     }
@@ -268,7 +279,7 @@ void App::enter(Page next) {
     scroll=maximum=0;focus=hover=pressed=requestKey=-1;
     keyboardNav=bubble=dragStart=dragEnd=false;
     toast.clear();
-    if(layoutChanged)expandStudio(next==Page::Studio);
+    if(layoutChanged)expandStudio(wide(next));
     if(next==Page::Home)desk={};
     redraw();
 }
@@ -278,9 +289,16 @@ void App::back() {
     switch(page) {
     case Page::Countdown:stop();return;
     case Page::Recording:case Page::Exporting:return;
+    case Page::TipImage:enter(pointerGlobal?Page::Effects:Page::Studio);return;
+    case Page::Decor:
+        if(decor.sizing){decor.sizing=false;focus=hover=pressed=-1;keyboardNav=false;redraw();return;}
+        if(decor.gallery){decor.gallery=false;decor.reader.request_stop();decor.loading.reset();KillTimer(hwnd,5);redraw();}
+        else finishDecor(false);
+        return;
     case Page::Studio:
         if(desk.mark){desk.mark=false;redraw();return;}
         if(desk.cursorPanel){desk.cursorPanel=false;redraw();return;}
+        if(desk.reviewPanel){desk.reviewPanel=false;redraw();return;}
         if(confirmLeave())enter(Page::Result);
         return;
     case Page::Gif:enter(gifBack);return;
@@ -319,6 +337,8 @@ int App::hit(Pt p) const {
     return -1;
 }
 void App::move(Pt pt) {
+    if(page==Page::TipImage && movingAnchor){placeAnchor(pt);return;}
+    if(page==Page::Decor && decor.drag>=0){decorDrag(pt);return;}
     if (desk.drag!=Drag::None) {studioDrag(pt);return;}
     if (dragStart||dragEnd) {drag(pt);return;}
     if (!tracking) {
@@ -340,6 +360,10 @@ void App::press(Pt pt) {
     KillTimer(hwnd,3);
     pressed=hit(pt);
     if (pressed<0 && !pop.items.empty()) {hideMenu();return;}
+    if(page==Page::TipImage && draftPointer.art && pointerBounds.contains(pt)) {
+        pressed=-1;movingAnchor=true;SetCapture(hwnd);placeAnchor(pt);return;
+    }
+    if(pop.items.empty() && page==Page::Decor && decorPress(pt))return;
     if(pop.items.empty() && page==Page::Studio && studioPress(pt))return;
     if (pop.items.empty() && ((page==Page::Trim && Box{22,289,410,51}.contains(pt))
          || (page==Page::Gif && Box{22,212,410,50}.contains(pt)))) {
@@ -361,7 +385,9 @@ void App::drag(Pt pt) {
 }
 void App::release(Pt pt) {
     int index=pressed;
-    bool dragging=dragStart||dragEnd||desk.drag!=Drag::None;
+    bool dragging=dragStart||dragEnd||desk.drag!=Drag::None||decor.drag>=0||movingAnchor;
+    if(movingAnchor){placeAnchor(pt);movingAnchor=false;}
+    if(page==Page::Decor && decor.drag>=0){decorDrag(pt);decor.drag=-1;}
     if(desk.drag!=Drag::None)studioDrag(pt,true);
     pressed=-1; dragStart=dragEnd=false;
     if (GetCapture()==hwnd) ReleaseCapture();
@@ -372,7 +398,17 @@ void App::release(Pt pt) {
     redraw();
 }
 void App::wheel(int d) {
+    if(desk.drag!=Drag::None || movingAnchor || decor.drag>=0)return;
     if (!pop.items.empty()) pop.first=std::clamp(pop.first-d,0,std::max(0,int(pop.items.size())-9));
+    else if(page==Page::Decor){
+        if(decor.sizing)return;
+        if(decor.gallery)loadThumbs(decor.first-d*6);
+        else {
+            for(int i=0;i<7;++i)if(decor.rails[i].contains(cursor)){decorNudge(i,d);return;}
+            if(decor.surface.contains(cursor))decorNudge((GetKeyState(VK_CONTROL)&0x8000)?4:0,d*2);
+        }
+        return;
+    }
     else if(page==Page::Studio){adjustRange(d);return;}
     else if (page==Page::Library || page==Page::Windows) scroll=std::clamp(scroll-d,0,maximum);
     else return;
@@ -380,7 +416,16 @@ void App::wheel(int d) {
 }
 
 void App::onKey(int k) {
+    if(k==VK_ESCAPE && (desk.drag!=Drag::None || movingAnchor || decor.drag>=0)) {
+        desk.drag=Drag::None;movingAnchor=false;decor.drag=-1;pressed=-1;
+        if(GetCapture()==hwnd)ReleaseCapture();
+        redraw();return;
+    }
     if (k==VK_ESCAPE) {back();return;}
+    if(page==Page::Decor && decor.sizing &&
+       (k==VK_TAB || k==VK_RETURN || k==VK_BACK || k==VK_DELETE || (k>='0' && k<='9') || (k>=VK_NUMPAD0&&k<=VK_NUMPAD9))) {
+        canvasSizeKey(k);return;
+    }
     if (requestKey>=0 && page==Page::Keys) {
         if (k>='A' && k<='Z') {
             for(int i=0;i<4;i++) if (i!=requestKey && opt.keys[i]==UINT(k)) {tell(L"这个字母已用于其他操作");return;}
@@ -407,6 +452,17 @@ void App::onKey(int k) {
     else if ((k==VK_UP || k==VK_DOWN) && (page==Page::Windows || page==Page::Library)) wheel(k==VK_UP?1:-1);
     else if (k==VK_SPACE && page==Page::Recording) hotkey(1);
     else if (k==VK_SPACE && page==Page::Exporting) pauseExport();
+    else if(page==Page::TipImage) {
+        if(k==VK_RETURN && draftPointer.art)commitPointer();
+        else if(k=='O')pickArt();
+        else if(draftPointer.art && (k==VK_LEFT || k==VK_RIGHT || k==VK_UP || k==VK_DOWN)){
+            auto& s=draftPointer;
+            s.hotX=std::clamp(s.hotX+((k==VK_RIGHT)-(k==VK_LEFT))/float(s.art->w),0.f,1.f);
+            s.hotY=std::clamp(s.hotY+((k==VK_DOWN)-(k==VK_UP))/float(s.art->h),0.f,1.f);
+            redraw();
+        }
+    }
+    else if(page==Page::Decor)decorKey(k);
     else if(page==Page::Studio) studioKey(k);
 }
 void App::shortcut(int i) {
@@ -438,6 +494,9 @@ void App::hotkey(int n) {
 }
 void App::request(bool png) {
     if (worker.joinable() || chooseActive || page!=Page::Home) return;
+    if(!png && !mediaAvailable(opt.backdrop)){
+        enter(Page::Effects);openDecor();tell(L"背景文件已移动，请重新选择或关闭背景");return;
+    }
     if (!validate(target)) {
         if (target.mode==Mode::Window) {listWindows();tell(L"窗口已关闭或最小化，请重新选择");}
         else {
@@ -558,4 +617,3 @@ void App::tick() {
     } else if (page==Page::Exporting) redraw();
 }
 } // namespace qf
-

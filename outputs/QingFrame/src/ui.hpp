@@ -1,6 +1,7 @@
 #pragma once
 #include "draw.hpp"
 #include "ls_local.hpp"
+#include "wallpaper.hpp"
 namespace qf {
 constexpr UINT wmTray=WM_APP+11, wmFinished=WM_APP+12, wmFrame=WM_APP+13, wmRestore=WM_APP+14;
 #ifdef QF_TEST
@@ -11,7 +12,7 @@ constexpr wchar_t className[]=L"QingFrame.Native.Main.1";
 constexpr float W=454,H=516;
 constexpr Box studioSize{0,0,920,654};
 enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
-                  Convert, Engine, Studio, Gif, Exporting, Countdown, Recording, Error };
+                  Convert, Engine, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error };
 using Action=std::function<void()>;
 struct Hit {Box bounds; wstring hint; Action call;};
 struct Choice {wstring label; bool selected{};};
@@ -21,18 +22,50 @@ struct Menu {
     Box anchor{};
     std::function<void(int)> pick;
 };
-enum class Drag { None,Seek,Shift,Start,End,Focus,Region };
+enum class Drag { None,Seek,Shift,Start,End,Focus,Region,Insert };
 struct StudioState {
     Project data;
     fs::path source;
     std::deque<Edits> undo,redo;
-    bool dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{},cursorPanel{};
-    int selected{-1};
+    bool dirty{},mark{},area{},raw{},playing{},backed{},dragMoved{},cursorPanel{},reviewPanel{};
+    vector<uint32_t> events;
+    int selected{-1},pinnedEvent{-1};
     Tick start{},range{},grab{},oldBegin{},oldEnd{};
     Pt anchor{},corner{};
     Drag drag{};
     RECT previous{};
 };
+struct GalleryLoad {
+    vector<Wallpaper> entries;
+    std::array<Image,6> thumbnails;
+    std::atomic<bool> ready{};
+};
+struct DecorState {
+    Page from=Page::Effects;
+    Backdrop choice;
+    bool gallery{},scanning{},playing{},broken{},sizing{},overwrite{};
+    int field{};
+    std::array<wstring,2> input;
+    Dims dimensions() const {
+        return {int(wcstol(input[0].c_str(),nullptr,10)),int(wcstol(input[1].c_str(),nullptr,10))};
+    }
+    int first{},drag{-1};
+    Tick began{},at{};
+    Pt anchor{};
+    int posX{},posY{};
+    Box subject{},paper{},surface{};
+    std::array<Box,7> rails{};
+    vector<Wallpaper> walls;
+    std::array<Image,6> thumbs;
+    std::shared_ptr<GalleryLoad> loading;
+    std::jthread reader;
+    BackdropSource display;
+    const Image* background{};
+    fs::path failed;
+    wstring label;
+    void clearFrame() {display.reset();background=nullptr;broken=false;failed.clear();}
+};
+inline bool wide(Page page){return page==Page::Studio || page==Page::Decor || page==Page::TipImage;}
 struct App {
     HWND hwnd{};
     HINSTANCE instance{};
@@ -52,6 +85,44 @@ struct App {
     EngineInfo detected;
     bool lookedUp{};
     StudioState desk;
+    CursorStyle draftPointer,defaultPointer;
+    bool pointerGlobal{},rememberPointer{};
+    Box pointerBounds{};
+    bool movingAnchor{};
+    wstring artName;
+    void pointerPage();
+    void openPointer(const fs::path& file={});
+    void pickArt();
+    void commitPointer();
+    void clearPointerDefault();
+    void placeAnchor(Pt);
+    void reviewOptions();
+    void indexEvents();
+    int nearestEvent(Tick) const;
+    void jumpEvent(int);
+    void addEventShot();
+    void switchZoom();
+    void switchPointer();
+    DecorState decor;
+    void openDecor();
+    void finishDecor(bool apply);
+    void importBackdrop(const fs::path&,const wstring& label={});
+    void chooseBackdrop(int source);
+    void scanWalls(bool manual=false);
+    void loadThumbs(int start);
+    void pollWalls();
+    void galleryPage();
+    void decorPage();
+    void canvasSizePage();
+    void chooseCanvas(Dims);
+    void canvasSizeKey(int);
+    Dims layoutSource() const;
+    void decorNudge(int id,int dir);
+    void decorPreset(int style);
+    void decorKey(int key);
+    bool decorPress(Pt);
+    void decorDrag(Pt);
+    Box drawBackdrop(Box area,const Backdrop&,const Image*,Effects,Tick);
     bool exportStudio{},output60{},canRegenerate{},exportGif{};
     Page gifBack=Page::Trim;
     GifOptions gifSettings;
@@ -123,8 +194,9 @@ struct App {
     void stopPlay();
     void play();
     void seek(Tick,bool sync=true);
-    void regenerate();
-    void addShot();
+    void generateMenu(Box);
+    void addShot(const Cue* click=nullptr);
+    void insertShot(Tick begin,Tick end,const Cue* click=nullptr);
     void maskMode();
     void cutSelection();
     void changed();
@@ -180,6 +252,7 @@ struct App {
     void advanced();
     void sound();
     void webcam();
+    void recordingModes(Box);
     void effects();
     void shortcuts();
     void sources();
@@ -199,4 +272,3 @@ struct App {
 };
 std::optional<Target> pickArea(HWND,HINSTANCE);
 } // namespace qf
-

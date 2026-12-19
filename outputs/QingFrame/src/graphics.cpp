@@ -1,4 +1,5 @@
 #include "media.hpp"
+#include "wallpaper.hpp"
 #include <d3d11_4.h>
 #include <dxgi1_2.h>
 #include <winrt/Windows.Foundation.h>
@@ -24,8 +25,8 @@ using Shader = com_ptr<ID3D11PixelShader>;
 constexpr auto wgcFormat = dx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
 constexpr auto bgra = DXGI_FORMAT_B8G8R8A8_UNORM;
 struct Float4 { float x{}, y{}, z{}, w{}; };
-struct Layout { Float4 canvas, crop, view, pulse, webcam, misc, safe; };
-static_assert(sizeof(Layout) == 112);
+struct Layout { Float4 canvas, crop, view, pulse, webcam, misc, center, paper, safe; };
+static_assert(sizeof(Layout) == 144);
 
 struct CaptureGraph::Impl {
     Target target;
@@ -49,8 +50,12 @@ struct CaptureGraph::Impl {
     Tex intermediate;
     View back;
     Tex screen, cam, composed, planes, readable, stillPixels;
-    View source, pip, finished;
-    RT colorTarget, packedTarget;
+    View source, pip, finished,wall,tipTexture;
+    std::shared_ptr<const Image> loadedIcon;
+    Tex paper;
+    Dims paperSize{};
+    BackdropSource reader;
+    RT colorTarget, packedTarget, sourceTarget;
     std::unique_ptr<Camera> camera;
 
     ~Impl() {
@@ -68,6 +73,32 @@ struct CaptureGraph::Impl {
 #endif
             // Devices below shader model 5 should use the software path too.
             constexpr D3D_FEATURE_LEVEL supported[]{D3D_FEATURE_LEVEL_11_1,D3D_FEATURE_LEVEL_11_0};
+#ifdef QF_TEST
+            wchar_t selector[12]{};
+            if(GetEnvironmentVariableW(L"QF_TEST_ADAPTER",selector,12)){
+                if(type==D3D_DRIVER_TYPE_WARP)fail(L"Test adapter unavailable.");
+                com_ptr<IDXGIFactory1> factory;
+                check_hresult(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.put_void()));
+                auto id=std::wcstoul(selector,nullptr,16);
+                com_ptr<IDXGIAdapter1> adapter;
+                for(UINT index=0;SUCCEEDED(factory->EnumAdapters1(index,adapter.put()));++index) {
+                    DXGI_ADAPTER_DESC1 desc{};
+                    check_hresult(adapter->GetDesc1(&desc));
+                    if(desc.VendorId!=id){adapter=nullptr;continue;}
+                    HRESULT hr=D3D11CreateDevice(adapter.get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,f,supported,UINT(std::size(supported)),
+                                                D3D11_SDK_VERSION,dev.put(),&level,dc.put());
+                    if (SUCCEEDED(hr)) {
+                        FILE* log{};
+                        if(!_wfopen_s(&log,L"renderer.txt",L"at, ccs=UTF-8")){
+                            fwprintf(log,L"%04x %ls\n",id,desc.Description);
+                            fclose(log);
+                        }
+                    }
+                    return hr;
+                }
+                fail(L"No such test adapter.");
+            }
+#endif
             return D3D11CreateDevice(nullptr,type,nullptr,f,supported,UINT(std::size(supported)),
                                       D3D11_SDK_VERSION,dev.put(),&level,dc.put());
         };
@@ -93,7 +124,7 @@ struct CaptureGraph::Impl {
         poolSize = item.Size();
         if (poolSize.Width < 2 || poolSize.Height < 2) fail(L"录制对象没有可见画面，请先还原窗口。");
         Dims original = target.mode == Mode::Area ? target.size() : Dims{poolSize.Width,poolSize.Height};
-        out = still ? original : fit(original, opt.maxSide);
+        out = still ? original : opt.backdrop.output(fit(original, opt.maxSide));
         if (!still && (out.w < 64 || out.h < 64)) fail(L"画面太小，请选择更大的窗口或区域。");
         if (target.mode != Mode::Window && (poolSize.Width != width(target.screen) || poolSize.Height != height(target.screen)))
             fail(L"屏幕分辨率已经变化，请重新选择范围。");
@@ -151,11 +182,11 @@ struct CaptureGraph::Impl {
         dc->PSSetSamplers(0,1,&s);
         ID3D11RenderTargetView* rt = dest.get();
         dc->OMSetRenderTargets(1,&rt,nullptr);
-        ID3D11ShaderResourceView* views[] = {src.get(),pip.get()};
-        dc->PSSetShaderResources(0,2,views);
+        ID3D11ShaderResourceView* views[] = {src.get(),pip.get(),wall.get(),tipTexture.get()};
+        dc->PSSetShaderResources(0,4,views);
         dc->Draw(3,0);
-        views[0] = views[1] = nullptr;
-        dc->PSSetShaderResources(0,2,views);
+        views[0] = views[1] = views[2] = views[3] = nullptr;
+        dc->PSSetShaderResources(0,4,views);
         dc->OMSetRenderTargets(0,nullptr,nullptr);
     }
     void updateCamera() {
@@ -203,6 +234,47 @@ struct CaptureGraph::Impl {
         return true;
     }
 
+    void bindPointer(const std::shared_ptr<const Image>& icon) {
+        if(loadedIcon==icon)return;
+        loadedIcon.reset();tipTexture=nullptr;
+        if(!icon)return;
+        if(!*icon || icon->w>256 || icon->h>256 || icon->bgra.size()!=size_t(icon->w)*icon->h*4)
+            fail(L"鼠标图片无效。");
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=icon->w;desc.Height=icon->h;desc.ArraySize=1;
+        desc.Format=bgra;desc.SampleDesc.Count=1;
+        desc.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
+        desc.MiscFlags=D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        Tex cursor;
+        check_hresult(dev->CreateTexture2D(&desc,nullptr,cursor.put()));
+        dc->UpdateSubresource(cursor.get(),0,nullptr,icon->bgra.data(),icon->w*4,0);
+        check_hresult(dev->CreateShaderResourceView(cursor.get(),nullptr,tipTexture.put()));
+        dc->GenerateMips(tipTexture.get());loadedIcon=icon;
+    }
+    void loadBackdrop(const Backdrop& b,Tick at) {
+        if(!b.external()) {
+            if(wall){wall=nullptr;paper=nullptr;paperSize={};reader.reset();}
+            return;
+        }
+        // Upload still images only once, even when the movie is 60 fps.
+        auto frame=reader.frame(b,at,4096);
+        if(!frame)return;
+        if(frame->w!=paperSize.w || frame->h!=paperSize.h) {
+            wall=nullptr;paperSize={frame->w,frame->h};
+            paper=texture(paperSize,bgra,D3D11_BIND_SHADER_RESOURCE);
+            check_hresult(dev->CreateShaderResourceView(paper.get(),nullptr,wall.put()));
+        }
+        dc->UpdateSubresource(paper.get(),0,nullptr,frame->bgra.data(),frame->w*4,0);
+    }
+    void arrange(Layout& u,const Backdrop& b,float fx=1,float fy=1) const {
+        auto box=place(b,out,paperSize,fx,fy);
+        auto& f=box.front;auto& r=box.back;
+        u.canvas={float(out.w),float(out.h),f.w,f.h};
+        u.misc.z=float(b.style);
+        u.view.w=box.radius*std::min(out.w,out.h);
+        u.center={f.x+.5f*f.w,f.y+.5f*f.h,0,0};
+        u.paper={r.x,r.y,r.w,r.h};
+    }
     Layout layout(Effects fx) const {
         const float w = float(out.w), h = float(out.h), side = std::min(w,h);
         const float tw = float(input.w), th = float(input.h);
@@ -214,17 +286,14 @@ struct CaptureGraph::Impl {
         Layout u{};
         u.crop = {x/tw,y/th,sw/tw,sh/th};
         u.safe = {(x+.5f)/tw,(y+.5f)/th,(x+sw-.5f)/tw,(y+sh-.5f)/th};
-        int style = still ? 0 : opt.frameStyle;
         float fitX = 1, fitY = 1;
         if (std::abs(sw/sh-w/h) > .004f) {
             const float ratio = (sw/sh) / (w/h);
             fitX = std::min(1.f,ratio); fitY = std::min(1.f,1.f/ratio);
         }
-        if (style) { fitX *= .90f; fitY *= .90f; }
-        u.canvas = {w,h,fitX,fitY};
-        u.view = {fx.originX,fx.originY,fx.span,style ? .019f*side : 0};
+        u.view = {fx.originX,fx.originY,fx.span,0};
         u.pulse = {fx.pulseX,fx.pulseY,fx.phase,std::max(13.f,.027f*side)};
-        u.misc.z = float(style);
+        arrange(u,still?Backdrop{}:opt.backdrop,fitX,fitY);
         if (pip) {
             float radius = (.083f + opt.cameraSize*.029f)*side, gap = .03f*side + radius;
             u.webcam = {(opt.corner&1) ? w-gap : gap,(opt.corner&2) ? h-gap : gap,radius,opt.mirror ? -1.f:1.f};
@@ -248,16 +317,27 @@ CaptureGraph::CaptureGraph(const Target& t, const Options& opt, bool still) : g(
     g->start();
     g->shaders();
 }
-CaptureGraph::CaptureGraph(Dims size) : g(std::make_unique<Impl>()) {
-    g->out=size;
+CaptureGraph::CaptureGraph(Dims source,Dims output) : g(std::make_unique<Impl>()) {
+    const auto size=output.w&&output.h?output:source;
+    g->input=source;g->out=size;
     g->device();
     g->shaders();
+    // Interpolation always runs in original pixels, independent of the
+    // destination's aspect ratio. Reuse the studio texture for its output.
+    if(source.w!=size.w || source.h!=size.h) {
+        g->intermediate=g->texture(source,bgra,D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE);
+        check_hresult(g->dev->CreateRenderTargetView(g->intermediate.get(),nullptr,g->sourceTarget.put()));
+        check_hresult(g->dev->CreateShaderResourceView(g->intermediate.get(),nullptr,g->back.put()));
+    }
     Layout u{};
     u.canvas={float(size.w),float(size.h),1,1};
     g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&u,0,0);
 }
 CaptureGraph::~CaptureGraph() = default;
-ID3D11RenderTargetView* CaptureGraph::destination() const { return g->colorTarget.get(); }
+ID3D11RenderTargetView* CaptureGraph::destination() const {
+    return g->sourceTarget?g->sourceTarget.get():g->colorTarget.get();
+}
+Dims CaptureGraph::sourceSize() const {return g->sourceTarget?g->input:g->out;}
 ID3D11Device* CaptureGraph::device() const { return g->dev.get(); }
 Dims CaptureGraph::size() const { return g->out; }
 bool CaptureGraph::update(bool start, State& state) {
@@ -282,38 +362,53 @@ void CaptureGraph::refreshFirstFrame() {
 }
 Pointer CaptureGraph::mapPointer(Pointer p) const {
     if (!p.inside)return p;
-    auto fit=g->layout({}).canvas;
-    p.x=(p.x-.5f)*fit.z+.5f;p.y=(p.y-.5f)*fit.w+.5f;
+    auto layout=g->layout({});
+    p.x=(p.x-.5f)*layout.canvas.z+layout.center.x;p.y=(p.y-.5f)*layout.canvas.w+layout.center.y;
     return p;
 }
 void CaptureGraph::upload(const Image& frame) {
-    if(frame.w!=g->out.w || frame.h!=g->out.h || frame.bgra.size()!=size_t(frame.w)*frame.h*4)
+    auto source=sourceSize();
+    if(frame.w!=source.w || frame.h!=source.h || frame.bgra.size()!=size_t(frame.w)*frame.h*4)
         fail(L"视频的画面尺寸已改变。");
-    g->dc->UpdateSubresource(g->composed.get(),0,nullptr,frame.bgra.data(),frame.w*4,0);
+    g->dc->UpdateSubresource(g->sourceTarget?g->intermediate.get():g->composed.get(),0,nullptr,frame.bgra.data(),frame.w*4,0);
 }
 void CaptureGraph::apply(const FocusFrame& look) {
-    if(!look.active())return;
+    if(!look.active() && !g->sourceTarget)return;
+    if(look.shape==5 && look.tip.inside && !look.art)fail(L"缺少自定义鼠标图片。");
+    if(look.art)g->bindPointer(look.art);
+    g->loadBackdrop(look.backdrop,look.time);
+    Layout layout{};
+    auto src=sourceSize();
+    auto fit=letterbox(src,g->out);
+    g->arrange(layout,look.backdrop,fit.w,fit.h);
+    // In the studio shader these are the sample dimensions. The capture
+    // shader uses the same pair of constants for the webcam shape.
+    layout.misc.x=float(src.w);layout.misc.y=float(src.h);
+    g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&layout,0,0);
     struct Overlay {
         float x,y,span; UINT count;
-        Float4 pointer,tip,pulse,tint;
+        Float4 pointer,tip,pulse,tint,art;
         std::array<std::array<float,4>,maxCovers> covers;
     };
-    static_assert(sizeof(Overlay)==592);
+    static_assert(sizeof(Overlay)==608);
     if(!g->studio) {
-        g->intermediate=g->texture(g->out,bgra,D3D11_BIND_SHADER_RESOURCE);
-        check_hresult(g->dev->CreateShaderResourceView(g->intermediate.get(),nullptr,g->back.put()));
+        if(!g->intermediate){
+            g->intermediate=g->texture(src,bgra,D3D11_BIND_SHADER_RESOURCE);
+            check_hresult(g->dev->CreateShaderResourceView(g->intermediate.get(),nullptr,g->back.put()));
+        }
         D3D11_BUFFER_DESC bd{};bd.ByteWidth=sizeof(Overlay);bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         check_hresult(g->dev->CreateBuffer(&bd,nullptr,g->overlay.put()));
         check_hresult(g->dev->CreatePixelShader(qf_studioFrame,sizeof qf_studioFrame,nullptr,g->studio.put()));
     }
-    g->dc->CopyResource(g->intermediate.get(),g->composed.get());
-    float side=float(std::min(g->out.w,g->out.h));
+    if(!g->sourceTarget)g->dc->CopyResource(g->intermediate.get(),g->composed.get());
+    float side=float(std::min(src.w,src.h));
     unsigned color=FocusFrame::colors[look.tint];
     Overlay cb{look.view.originX,look.view.originY,look.view.span,look.count,
         {look.halo.x,look.halo.y,look.halo.inside?.033f*side:0.f,float(look.shape)},
         {look.tip.x,look.tip.y,look.tipSize(side),look.click.inside?look.pulse:-1.f},
         {look.click.x,look.click.y,0,0},
-        {float(color>>16)/255.f,float((color>>8)&255)/255.f,float(color&255)/255.f,0},look.areas};
+        {float(color>>16)/255.f,float((color>>8)&255)/255.f,float(color&255)/255.f,0},
+        {float(look.artSize().w),float(look.artSize().h),look.hotX,look.hotY},look.areas};
     ID3D11Buffer* settings=g->overlay.get();
     g->dc->UpdateSubresource(settings,0,nullptr,&cb,0,0);
     g->dc->PSSetConstantBuffers(1,1,&settings);
@@ -321,7 +416,8 @@ void CaptureGraph::apply(const FocusFrame& look) {
     settings=nullptr;
     g->dc->PSSetConstantBuffers(1,1,&settings);
 }
-void CaptureGraph::render(Effects fx) {
+void CaptureGraph::render(Effects fx,Tick at) {
+    if(!g->still)g->loadBackdrop(g->opt.backdrop,at);
     auto cb = g->layout(fx);
     g->dc->UpdateSubresource(g->constant.get(),0,nullptr,&cb,0,0);
     g->draw(g->colorTarget,g->mix,g->source,g->out);

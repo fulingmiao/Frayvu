@@ -29,9 +29,16 @@ void publish(fs::path partial, Clip& out) {
 void run(const Target& target, Options o, State& st, bool still) {
     // Post-recording pointer graphics must not be burned into the source.
     Project studio;
+    // A studio recording keeps a clean source. Its layout is composed after
+    // interpolation so a moving wallpaper cannot confuse motion estimation.
+    if(!still && o.studio) {
+        studio.edits.backdrop=o.backdrop;
+        o.backdrop={};
+    }
     if(!still && o.separateCursor()) {
         auto& cursor=studio.edits.cursor;
-        cursor.separate=true;cursor.pulse=o.ripple;
+        cursor=preferredPointer();
+        cursor.separate=true;cursor.pulse=o.ripple;cursor.hidden=!o.cursor;
         o.cursor=false;o.ripple=false;
     }
     Target t=target;
@@ -134,7 +141,7 @@ void run(const Target& target, Options o, State& st, bool still) {
                 Pointer pos=mousePosition(t,down&&!held);
 #endif
                 if(o.studio) {
-                    if(o.separateCursor() && pos.inside && !action && !pos.clicked) {
+                    if(o.separateCursor() && pos.inside && !action) {
 #ifdef QF_TEST
                         if(!st.pointerFixture)
 #endif
@@ -157,7 +164,7 @@ void run(const Target& target, Options o, State& st, bool still) {
                 Tick timestamp=videoIndex*sec/o.fps;
                 Pointer pos{};
                 if (o.follow || at-movement.lastZoom<4*sec) pos=mousePosition(t,false);
-                graph.render(movement.evaluate(o,pos,at,false));
+                graph.render(movement.evaluate(o,pos,at,false),timestamp);
                 film.video(graph,timestamp,(videoIndex+1)*sec/o.fps-timestamp);
                 st.frames=++frames;
                 videoIndex++;
@@ -177,10 +184,18 @@ void run(const Target& target, Options o, State& st, bool still) {
     auto bytes=fs::file_size(part,ec);
     if (ec || bytes<256) fail(L"未能生成有效 MP4，请检查磁盘或关闭硬件加速。");
     publish(part,clip);
-    if(o.studio && !studio.cues.empty()) {
+    if(o.studio && (!studio.cues.empty() || studio.edits.backdrop.style || o.separateCursor())) {
         try {
-            generateShots(studio,clip.duration,o.zoomPercent);
-            saveProject(clip,studio);
+            chooseShots(studio,clip.duration,o.zoomPercent,o.reviewFirst());
+            try {saveProject(clip,studio);}
+            catch (...) {
+                // Wallpaper libraries can disappear during capture. The
+                // pointer track and edit decisions cannot be recovered later.
+                if(!studio.edits.backdrop.external())throw;
+                studio.edits.backdrop={};
+                saveProject(clip,studio);
+                clip.warning+=L"已保留指针轨迹和镜头，背景未能保存，请重新选择。";
+            }
             clip.hasProject=true;
             if(studio.cues.size()==maxCues) clip.warning+=L"录制过长，后段鼠标轨迹未保存。";
         } catch (...) {clip.warning+=L"原片已保存。"+describe();}
@@ -190,7 +205,8 @@ void run(const Target& target, Options o, State& st, bool still) {
 } // namespace
 Effects Director::evaluate(const Options& o, Pointer p, Tick t, bool manual) {
     if (p.inside && p.clicked && o.ripple) { lastClick=t; px=p.x; py=p.y; }
-    bool focus=!o.studio && p.inside && (manual || (o.follow && p.clicked));
+    // Repeated clicks should never keep a live recording zoomed indefinitely.
+    bool focus=!o.studio && p.inside && (manual || (o.follow && p.clicked && t-lastZoom>=5*sec));
     if (focus) { if (scale<1.01f) {cx=p.x; cy=p.y;} lastZoom=t; }
     const float dt=std::clamp(float(t-previous)/sec,0.f,.20f);
     previous=t;
@@ -219,4 +235,3 @@ void capture(const Target& t,const Options& o,State& st,bool png) {
     } catch (...) { st.error=describe(); }
 }
 } // namespace qf
-

@@ -46,6 +46,12 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     RECT client{};GetClientRect(app.hwnd,&client);
     logLine(L"Native window client "+dimsText(sizeOf(client))+L" DPI "+to_wstring(GetDpiForWindow(app.hwnd)));
     expect(abs(width(client)-app.scale*W)<=1 && abs(height(client)-app.scale*H)<=1,L"layout DPI");
+    click(99,209);
+    expect(app.pop.items.size()==4 && app.pop.active==2,L"home shows direct mode");
+    app.select(0);
+    expect(app.opt.reviewFirst() && app.opt.separateCursor(),L"home enables post-record decisions");
+    click(99,209);app.select(2);
+    expect(!app.opt.studio && !app.opt.follow,L"home restores no-track recording");
     click(330,29);
     expect(app.page==Page::Settings,L"settings opened");
     click(309,130);
@@ -120,7 +126,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
         expect(p.path().wstring().find(L".partial.")==wstring::npos,L"cancel removed its temporary file");
     app.enter(Page::Home);
     app.opt.folder=dir/L"capture-project";
-    app.opt.autoSmooth=false;app.opt.studio=true;app.opt.zoomPercent=175;app.opt.frameStyle=2;
+    app.opt.autoSmooth=false;app.opt.studio=true;app.opt.review=false;app.opt.zoomPercent=175;app.opt.backdrop.style=2;
     app.opt.editCursor=true;app.opt.cursor=true;app.opt.ripple=true;
     app.opt.toolbar=true;
     int emitted=0;
@@ -136,10 +142,53 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     expect(app.clip.hasProject && app.desk.data.edits.shots.size()==1 && emitted==2,L"real studio capture and project");
     expect(app.desk.data.edits.cursor.separate && app.desk.data.edits.cursor.pulse,L"recorded independent cursor");
     auto& s=app.desk.data.edits.shots.front();
-    expect(s.percent==175 && abs(s.x-.23f)<.002 && abs(s.y-.392f)<.002,L"padded frame focus");
+    expect(s.percent==175 && abs(s.x-.20f)<.002 && abs(s.y-.38f)<.002 && app.desk.data.edits.backdrop.style==2,L"clean focus with editable frame");
     note(app.clip);
     logLine(L"Real window, synthetic in-bounds clicks, saved cursor samples "+to_wstring(app.desk.data.cues.size()));
+    app.back();app.back();
+    emitted=0;app.opt.review=true;app.opt.autoSmooth=true;
+    app.opt.backdrop.style=0;app.opt.ripple=false;app.opt.cursor=false;
+    app.request(false);
+    pump([&]{return app.control.ready.load();},20000);
+    wait(1510);app.stop();
+    pump([&]{return app.page==Page::Studio;},30000);
+    expect(app.desk.reviewPanel && app.desk.events.size()==2 && app.desk.data.edits.shots.empty(),
+        L"only markers, no automatic zoom in review mode");
+    expect(app.desk.data.edits.cursor.hidden && !app.desk.data.edits.cursor.pulse,L"initial hidden pointer, no click effect");
+    click(850,264);click(852,302);
+    expect(app.desk.data.edits.cursor.shown() && app.desk.data.edits.cursor.pulse,L"independent cursor and pulse switches");
+    click(868,166);click(680,209);
+    expect(!app.desk.reviewPanel && app.desk.data.edits.shots.size()==1 && app.desk.data.edits.shots[0].x>.70f,
+        L"pick exactly the second recorded click from the UI");
+    click(730,123);expect(app.desk.data.edits.zoomMuted,L"one click to disable zoom without erasing it");
+    app.saveEdits();
+    Project fromRecording;
+    expect(loadProject(app.clip,fromRecording) && fromRecording.edits.zoomMuted &&
+        fromRecording.edits.shots.size()==1 && fromRecording.edits.shots.front().begin>650*ms &&
+        fromRecording.edits.shots.front().x>.70f && fromRecording.edits.cursor.shown() && fromRecording.edits.cursor.pulse,
+        L"saved only the second click, no back-fill to first click");
+    logLine(L"Review, two recorded clicks, manual choice of second position, toggles, mute and reload passed");
+    app.back();app.back();
+    auto art=app.opt.folder/L"test-art.png";
+    Image pixels{24,32,vector<BYTE>(24*32*4,255)};
+    savePng(art,pixels);
+    click(246,370);expect(app.page==Page::Effects,L"post-record setup");
+    click(282,136);expect(app.page==Page::TipImage && app.pointerGlobal,L"set default picture before recording");
+    app.openPointer(art);app.draftPointer.hotX=.125f;app.draftPointer.scale=175;
+    click(809,610);
+    expect(app.page==Page::Effects && preferredPointer().art,L"save default picture");
+    app.back();emitted=0;
+    app.opt.backdrop.style=3;app.opt.backdrop.file=art;app.opt.cursor=true;
+    app.request(false);pump([&]{return app.control.ready.load();},20000);
+    fs::remove(art);wait(670);app.stop();pump([&]{return app.page==Page::Result;},30000);
+    expect(!app.clip.warning.empty() && app.clip.hasProject && loadProject(app.clip,fromRecording) &&
+        !fromRecording.edits.backdrop.style && !fromRecording.cues.empty() && fromRecording.edits.cursor.art &&
+        fromRecording.edits.cursor.shown() && fromRecording.edits.cursor.scale==175 &&
+        fromRecording.edits.cursor.hotX==.125f,L"default pointer and cues survive missing wallpaper source");
+    saveDefaultPointer({});
+    app.setupStudio();
+    expect(app.desk.reviewPanel && app.desk.events.size()==1,L"reopen pending review");
+    logLine(L"Pre-recording pointer preference, loss of background during capture and delayed review passed");
     app.control.pointerFixture={};
     DestroyWindow(app.hwnd);
 }
-

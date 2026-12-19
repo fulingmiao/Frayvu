@@ -91,6 +91,30 @@ struct Target {
     Dims size() const { return sizeOf(mode == Mode::Area ? area : screen); }
 };
 struct Device { wstring name, id; };
+// Canvas size follows the movie. Each layer has its own aspect-preserving
+// scale and an alignment within the remaining space (or within the crop).
+struct Backdrop {
+    int style{}; // 0 off, 1 & 2 gradients, 3 still, 4 silent movie, 5 charcoal
+    int video{90}, zoom{100}, x{50}, y{50}, bx{50}, by{50}, radius{19};
+    Tick offset{};
+    fs::path file;
+    int width{},height{};
+    static bool canvasValid(int w,int h) {
+        return w>=64 && h>=64 && w<=4096 && h<=4096 && !(w&1) && !(h&1) && int64_t(w)*h<=4096LL*2160;
+    }
+    Dims output(Dims source) const {
+        if(!style || (!width && !height))return source;
+        if(!canvasValid(width,height))fail(L"画布宽高需为 64 到 4096 的偶数，总像素不超过 4096 × 2160。");
+        return {width,height};
+    }
+    bool external() const { return style==3 || style==4; }
+    bool valid() const {
+        auto pos=[](int v){return v>=0 && v<=100;};
+        return ((!width && !height) || canvasValid(width,height)) && style>=0 && style<=5 && video>=20 && video<=100 && zoom>=20 && zoom<=300 &&
+               pos(x) && pos(y) && pos(bx) && pos(by) && radius>=0 && radius<=100 && offset>=0 && offset<3650LL*24*3600*sec;
+    }
+    bool operator==(const Backdrop&) const = default;
+};
 struct Options {
     fs::path folder;
     int fps{30}, maxSide{1920}, quality{1}, countdown{3}, limitMinutes{0};
@@ -99,9 +123,12 @@ struct Options {
     int corner{3}, cameraSize{1};
     bool mirror{true};
     bool cursor{true}, ripple{true}, follow{false}, studio{false}, editCursor{false};
+    bool review{true};
     bool separateCursor() const { return studio && editCursor; }
+    bool reviewFirst() const {return studio && review;}
     int zoomPercent{150};
-    int frameStyle{0};
+    Backdrop backdrop;
+    fs::path wallFolder;
     int systemLevel{85}, micLevel{100};
     bool toolbar{true}, shortcuts{true}, stopOnLock{true}, gpu{true}, autoSmooth{false};
     int engine{},flowScale{100};
@@ -206,13 +233,18 @@ struct Cover {
 struct CursorStyle {
     bool separate{}, pulse{};
     int shape{1}, scale{125}, smooth{1}, color{};
+    bool hidden{};
+    std::shared_ptr<const Image> art;
+    float hotX{},hotY{};
+    bool shown() const {return separate && shape!=0 && !hidden;}
 };
 struct Edits {
     vector<Shot> shots;
     vector<Cover> covers;
-    bool halo{};
+    bool halo{},zoomMuted{};
     int easing{360};
     CursorStyle cursor;
+    Backdrop backdrop;
 };
 struct Project {
     vector<Cue> cues;
@@ -240,4 +272,3 @@ void smoothVideo(const Clip&, const Options&, Export&);
 void playPreview(const fs::path&,Tick start,std::atomic<bool>& stop,std::function<void(Image&&,Tick)> display);
 void renderStill(const Clip&,const Project&,Tick,const fs::path& out);
 } // namespace qf
-

@@ -63,11 +63,14 @@ void colors(const Image& image) {
 }
 #include "workflow.hpp"
 #include "studio.hpp"
+#include "backdrops.hpp"
+#include "pointer.hpp"
+#include "artwork.hpp"
 #include "endurance.hpp"
 void encodeTone(const Target& target, Options o, bool gpu) {
     // Only synthesize the stereo waveform. No WASAPI endpoint is opened by this test.
     o.gpu=gpu; o.mic=true; o.loopback=false; o.follow=true;
-    o.frameStyle=1; o.fps=30;
+    o.backdrop.style=1; o.fps=30;
     Clip clip;
     clip.file=dir/(gpu?L"tone-device.mp4":L"tone-memory.mp4");
     CaptureGraph g(target,o,false);
@@ -224,6 +227,28 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     dir=fs::current_path()/L"test-clips";
     fs::create_directories(dir);
     logFile.open(dir/L"result.txt",std::ios::trunc);
+    if (wstring(args)==L"walls") {
+        int code=0;
+        try {
+            const auto walls=wallpapers();
+            size_t movies=0,previews=0,thumbs=0,playable=0;
+            for(auto& wall:walls) {
+                movies+=wall.movie;previews+=wall.previewOnly;
+                try {
+                    if(stillFormat(wall.thumb) && readPng(wall.thumb,220))thumbs++;
+                    if(wall.movie) {
+                        Backdrop b;b.style=4;b.file=wall.media;
+                        BackdropSource src;
+                        if(src.frame(b,0,320))playable++;
+                    }
+                }catch(...){ /* Report counts only, never write paths or personal wallpaper images. */ }
+            }
+            logLine(L"Wallpaper Engine total "+to_wstring(walls.size())+L" movies "+to_wstring(movies)+
+                L" previews "+to_wstring(previews)+L" thumbs "+to_wstring(thumbs)+L" playable "+to_wstring(playable));
+            logLine(L"PASS");
+        } catch(...) {logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"project") {
         int status=0;
         try {
@@ -241,6 +266,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                 auto& s=project.edits.cursor;
                 s.separate=true;s.pulse=true;s.smooth=1;s.scale=125;
             }
+            if(fs::exists(folder/L"personalize.txt")){
+                auto& e=project.edits;
+                e.cursor=importPointer(dir/L"art"/L"pointer.png");
+                e.cursor.pulse=true;e.cursor.smooth=1;e.cursor.scale=150;
+                e.backdrop.style=3;e.backdrop.file=dir/L"art"/L"sample.png";
+                e.backdrop.video=81;e.backdrop.zoom=126;e.backdrop.radius=30;
+                e.halo=false;
+                chooseShots(project,example.duration,175);
+            }
             saveProject(example,project,fs::exists(focusPath(example.file)));
             Project saved;expect(loadProject(example,saved),L"sample project");
             Options o;o.folder=folder;o.quality=2;
@@ -253,6 +287,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         } catch (...) {logLine(L"ERROR  "+describe());status=1;}
         MFShutdown();winrt::uninit_apartment();return status;
     }
+    if (wstring(args)==L"pointer") {
+        int code=0;
+        try{pointerTests(instance);logLine(L"PASS");}
+        catch(...){logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
+    if (wstring(args)==L"layout") {
+        int code=0;
+        try{backdropTests(instance);logLine(L"PASS");}
+        catch(...){logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"studio") {
         int code=0;
         try {testStudio(instance);logLine(L"PASS");}
@@ -262,13 +308,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     if (wstring(args)==L"ui") {
         int code=0;
         try {
+            if(fs::exists(dir/L"tone-device.mp4"))exampleArt();
             App app(instance);
             app.snapshots(fs::current_path()/L"ui");
             logLine(L"PASS");
         } catch (...) {logLine(L"ERROR  "+describe()); code=1;}
         MFShutdown(); winrt::uninit_apartment();return code;
     }
-    if (wstring(args)==L"flow" || wstring(args)==L"offline" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half" || wstring(args)==L"software") {
+    if (wstring(args)==L"flow" || wstring(args)==L"offline" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half" || wstring(args)==L"software" || wstring(args)==L"guarded") {
         int code=0;
         std::thread test([&]{
             try {
@@ -287,7 +334,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
                         logLine(L"Input "+c.file.filename().wstring());
                         Options o;o.folder=dir/L"converted"/c.file.stem();
                         const bool fallback=wstring(args)==L"software";
-                        o.engine=fallback || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half";
+                        if(GetEnvironmentVariableW(L"QF_TEST_HIGH_QUALITY",nullptr,0))o.quality=2;
+                        o.engine=fallback || wstring(args)==L"guarded" || wstring(args)==L"local" || wstring(args)==L"scaled" || wstring(args)==L"half";
                         if(GetEnvironmentVariableW(L"QF_TEST_FORCE_WARP",nullptr,0))o.gpu=false;
                         if(wstring(args)==L"scaled")o.flowScale=75;
                         if(wstring(args)==L"half"){o.flowScale=50;o.turnGuard=false;}
@@ -355,4 +403,3 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     return status;
 }
 #endif
-

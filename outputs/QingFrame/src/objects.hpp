@@ -1,12 +1,14 @@
 #pragma once
 #include "base.hpp"
+#include <cstring>
+#include <emmintrin.h>
 namespace qf::motion {
 // Fast isolated details can travel farther than their own width between samples.
 // A midpoint search sees only background there. Match the two changed silhouettes
 // on the real frames first, and pass high-confidence translations to the compositor.
 struct Move { float left,top,right,bottom,dx,dy,unused[2],color[4]{}; };
 struct Hints {
-    int count{},scrollX{},scrollY{},unused{};
+    int count{},scrollX{},scrollY{},layered{};
     std::array<Move,10> item{};
 };
 static_assert(sizeof(Hints)==496);
@@ -19,6 +21,15 @@ struct RGB {
 inline RGB read(const Image& im,int x,int y) {
     auto p=im.bgra.data()+(size_t(y)*im.w+x)*4;
     return {p[0],p[1],p[2]};
+}
+// The input is BGRA. Ignore alpha in every surface and scrolling test.
+inline unsigned colorAt(const BYTE* ptr) {
+    unsigned v;
+    std::memcpy(&v,ptr,4);
+    return v&0xffffffu;
+}
+inline int channelError(unsigned a,unsigned b) {
+    return _mm_cvtsi128_si32(_mm_sad_epu8(_mm_cvtsi32_si128(a),_mm_cvtsi32_si128(b)));
 }
 struct Region {
     RECT box{};
@@ -41,7 +52,7 @@ class Tracker {
     // high-contrast changed locations in both directions. A stationary toolbar
     // and the blank areas between lines do not get to vote for the displacement.
     bool scroll(Hints& result) const {
-        struct Probe { int x,y;RGB oldColor,newColor; };
+        struct Probe { int x,y; ptrdiff_t offset; unsigned oldColor,newColor; };
         std::array<Probe,768> samples{};
         int n=0,maxX=0,minX=w,maxY=0,minY=h;
         const int xStep=std::max(5,w/78), yStep=std::max(4,h/54);
@@ -55,7 +66,8 @@ class Tracker {
                 if (contrast<104) continue;
                 maxX=std::max(maxX,x);minX=std::min(minX,x);
                 maxY=std::max(maxY,y);minY=std::min(minY,y);
-                samples[n++]={x,y,u,v};
+                ptrdiff_t offset=ptrdiff_t(y*w+x)*4;
+                samples[n++]={x,y,offset,colorAt(a->bgra.data()+offset),colorAt(b->bgra.data()+offset)};
                 if(n==int(samples.size())) break;
             }
             if(n==int(samples.size())) break;
@@ -63,21 +75,23 @@ class Tracker {
         if (n<18 || (maxY-minY<h/5 && maxX-minX<w/4)) return false;
         int best=2*n*47,bx=0,by=0;
         for(int axis=0;axis<2;axis++) {
-            const int radius=std::min(208,(axis?h:w)/3);
+            const int span=axis?h:w;
+            const int radius=std::min(208,span/3);
             for(int shift=-radius;shift<=radius;shift++) {
                 if (!shift) continue;
-                const int dx=axis?0:shift,dy=axis?shift:0;
+                const ptrdiff_t delta=ptrdiff_t(shift)*(axis?w:1)*4;
                 int error=std::abs(shift)*n/10,well=0;
                 for(int i=0;i<n && error<best;i++) {
                     auto& s=samples[i];
-                    int x=s.x+dx,y=s.y+dy;
-                    int fwd=x>=0 && y>=0 && x<w && y<h?s.oldColor.distance(read(*b,x,y)):65;
-                    x=s.x-dx; y=s.y-dy;
-                    int back=x>=0 && y>=0 && x<w && y<h?s.newColor.distance(read(*a,x,y)):65;
+                    int pos=axis?s.y:s.x;
+                    int fwd=unsigned(pos+shift)<unsigned(span)?
+                        channelError(s.oldColor,colorAt(b->bgra.data()+(s.offset+delta))):65;
+                    int back=unsigned(pos-shift)<unsigned(span)?
+                        channelError(s.newColor,colorAt(a->bgra.data()+(s.offset-delta))):65;
                     error+=std::min(138,fwd)+std::min(138,back);
                     if (fwd<46 && back<46) well++;
                 }
-                if(error<best && well>n*.47) {best=error;bx=dx;by=dy;}
+                if(error<best && well>n*.47) {best=error;bx=axis?0:shift;by=axis?shift:0;}
             }
         }
         result.scrollX=bx;result.scrollY=by;
@@ -191,12 +205,19 @@ class Tracker {
     }
 public:
     void reset() {surfaces.reset();}
-    Hints find(const Image& from,const Image& to) {
+    Hints find(const Image& from,const Image& to,bool layered=false) {
         Hints hints{};
         a=&from;b=&to;
         w=from.w;h=from.h;
         step=w*h>3000000?5:3;nx=w/step;ny=h/step;
-        if (scroll(hints) || !map()) {
+        bool scrolling=scroll(hints);
+        if(layered && !scrolling) {
+            // Repeated colours on a moving 3D background are poor evidence
+            // for a separate UI object. Retain real scrolling offsets.
+            surfaces.reset();
+            return hints;
+        }
+        if (scrolling || !map()) {
             // A moving backdrop can still contain coherent, independently moving
             // objects. Keep those transforms separate from the background prior.
             surfaces.add(from,to,hints,true);
@@ -224,4 +245,3 @@ public:
     }
 };
 } // namespace qf::motion
-

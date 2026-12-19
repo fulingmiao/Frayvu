@@ -1,4 +1,5 @@
 #include "media.hpp"
+#include "wallpaper.hpp"
 #include "gif.hpp"
 #include "audio_lead.hpp"
 namespace qf {
@@ -60,7 +61,7 @@ struct Video : Reader {
         PropVariantClear(&duration);
         if (total<sec/60 || total>72*3600*sec) fail(L"视频时长无效。");
     }
-    Image image() {
+    Image image(Image reuse={}) {
         if (changed) {
             com_ptr<IMFMediaType> format;
             check_hresult(reader->GetCurrentMediaType(index,format.put()));
@@ -69,7 +70,7 @@ struct Video : Reader {
                 fail(L"视频的有效画面尺寸改变了，无法继续补帧。");
             changed=false;
         }
-        return layout.image(current.get());
+        return sampleBgra(current.get(),layout.buffer,layout.stride,0,layout.crop,std::move(reuse));
     }
 };
 struct Sound : Reader {
@@ -121,7 +122,8 @@ void animated(const Clip& original,const Options& o,Export& job) {
     result.gif=true;
     result.fps=settings.fps;
     result.duration=end-begin;
-    result.size=fit(source.size,settings.maxSide,false);
+    auto canvas=job.project?job.project->edits.backdrop.output(source.size):source.size;
+    result.size=fit(canvas,settings.maxSide,false);
     auto stem=newName(o.folder,false).stem().wstring();
     fs::path temp;
     for(int i=0;;++i){
@@ -177,7 +179,7 @@ void animated(const Clip& original,const Options& o,Export& job) {
         auto view=job.project?viewAt(*job.project,t):FocusFrame{};
         int delay=int(centiseconds(i+1)-centiseconds(i));
         if(view.active()){
-            if(!graph)graph=std::make_unique<CaptureGraph>(source.size);
+            if(!graph)graph=std::make_unique<CaptureGraph>(source.size,canvas);
             graph->upload(image);graph->apply(view);
             auto edited=graph->pixels();
             writer.add(edited,delay);
@@ -210,7 +212,8 @@ void process(const Clip& original, Options o, Export& job) {
     ensureSpace(o.folder,128ull*1024*1024);
     Clip result;
     result.original=original.file;
-    result.edited=bool(job.project);result.size=src.size; result.fps=o.fps;
+    result.edited=bool(job.project);result.fps=o.fps;
+    result.size=job.project?job.project->edits.backdrop.output(src.size):src.size;
     auto name=newName(o.folder,false);
     fs::path part;
     for (int i=0;;i++) {
@@ -237,15 +240,16 @@ void process(const Clip& original, Options o, Export& job) {
         return !job.cancel;
     };
     if (!running()) return;
-    CaptureGraph graph(src.size);
+    CaptureGraph graph(src.size,result.size);
     std::unique_ptr<Flow> motion;
+    Image spare;
     if(job.interpolate) {
         motion=std::make_unique<Flow>(graph,&o,&job);
         result.interpolation=job.activeEngine;
         if (result.interpolation==3) result.warning=L"已改用内置补帧。"+job.fallback;
         motion->push(src.image());
         motion->render(1);
-    } else graph.upload(src.image());
+    } else {spare=src.image();graph.upload(spare);}
     auto composite=[&](Tick time) {
         if(job.project)graph.apply(viewAt(*job.project,time));
     };
@@ -277,7 +281,7 @@ void process(const Clip& original, Options o, Export& job) {
             // Editing alone keeps variable presentation times and never needs
             // a motion engine. Reuse the decoder and audio passthrough.
             if(now>=src.total)break;
-            graph.upload(src.image());composite(now);
+            spare=src.image(std::move(spare));graph.upload(spare);composite(now);
             Tick length=std::max<Tick>(1,std::min(src.len>0?src.len:sec/o.fps,src.total-now));
             film.video(graph,now,length);
             if(audio)audio->through(now+length,film);
@@ -286,13 +290,15 @@ void process(const Clip& original, Options o, Export& job) {
             previous=now;lastDuration=length;
             continue;
         }
-        if(future){motion->push(std::move(future));future={};}
-        else motion->push(src.image());
+        // Ping-pong two decoded pixel buffers. A look-ahead can use the old
+        // buffer as soon as push has finished tracking the current pair.
+        if(future){spare=motion->push(std::move(future),true);future={};}
+        else spare=motion->push(src.image(std::move(spare)));
         if (motion->cut()) job.cuts++;
         const Tick gap=now-previous;
         const Tick duration=src.len;
         if(motion->turning() && running() && src.next()) {
-            future=src.image();
+            future=src.image(std::move(spare));
             motion->anticipate(future,prevGap,gap,(src.pts-epoch)-now);
         }
         while (running() && timeline(count)<now-500 && timeline(count)<src.total-500) {
@@ -326,6 +332,82 @@ void process(const Clip& original, Options o, Export& job) {
     job.progress=100;
 }
 } // namespace
+// The wallpaper has its own clock, tied to recorded (pause-free) media time.
+// Media Foundation selects only the video stream. Never open an audio sink.
+// Keep one decoded image and one pending sample, including on long recordings.
+struct BackdropSource::State {
+    fs::path path;
+    int style{},cap{};
+    Image image;
+    std::unique_ptr<Video> movie;
+    Tick epoch{},last{-1};
+    State(const Backdrop& b,int limit):path(b.file),style(b.style),cap(limit) {
+        if(!mediaAvailable(b))fail(L"背景素材已移动或缺失，请重新选择图片或视频。");
+        if(style==3) {
+            image=readPng(path,cap);
+            // WIC returns premultiplied bytes. Flatten transparent areas onto
+            // the exact same charcoal matte as the export shader.
+            for(size_t i=0;i<image.bgra.size();i+=4) {
+                int a=255-image.bgra[i+3];
+                if(!a)continue;
+                image.bgra[i]+=BYTE((17*a+127)/255);image.bgra[i+1]+=BYTE((12*a+127)/255);
+                image.bgra[i+2]+=BYTE((9*a+127)/255);image.bgra[i+3]=255;
+            }
+        } else {
+            movie=std::make_unique<Video>(path);
+            if(!movie->next())fail(L"背景视频没有画面。");
+            epoch=movie->pts;
+        }
+    }
+    bool advance(Tick time) {
+        if(!movie)return false;
+        auto& v=*movie;
+        auto t=std::max<Tick>(0,time)%v.total;
+        if(last==t)return false;
+        if(t<last || t-last>sec) {
+            PROPVARIANT pos{};pos.vt=VT_I8;pos.hVal.QuadPart=t;
+            check_hresult(v.reader->SetCurrentPosition(GUID_NULL,pos));
+            v.ended=false;v.current=nullptr;
+            if(!v.next())fail(L"无法定位背景视频的帧。");
+            last=-1;
+        }
+        FrameFormat format=v.layout;
+        com_ptr<IMFSample> chosen;
+        unsigned guard=0;
+        while(v.current && (v.pts-epoch<=t+ms/10 || (last<0 && !chosen))) {
+            if(++guard>4096)fail(L"背景视频的时间戳异常。");
+            if(v.changed) {
+                com_ptr<IMFMediaType> fmt;
+                check_hresult(v.reader->GetCurrentMediaType(v.index,fmt.put()));
+                v.layout=displayLayout(fmt.get(),v.size);
+                v.changed=false;
+            }
+            chosen=v.current;
+            format=v.layout;
+            if(!v.next())break;
+        }
+        last=t;
+        if(!chosen)return false;
+        image=sampleBgra(chosen.get(),format.buffer,format.stride,cap,format.crop,std::move(image));
+        if(!image)fail(L"背景视频尺寸无效。");
+        return true;
+    }
+};
+BackdropSource::BackdropSource()=default;
+BackdropSource::~BackdropSource()=default;
+void BackdropSource::reset(){data.reset();}
+const Image* BackdropSource::frame(const Backdrop& b,Tick t,int cap) {
+    if(!b.external()){reset();return nullptr;}
+    try {
+        bool fresh=!data || data->path!=b.file || data->style!=b.style || data->cap!=cap;
+        if(fresh)data=std::make_unique<State>(b,cap);
+        bool update=data->advance(t+b.offset);
+        return (update || fresh)?&data->image:nullptr;
+    } catch (...) {
+        reset();
+        fail(L"读取背景失败。"+describe());
+    }
+}
 void playPreview(const fs::path& file,Tick start,std::atomic<bool>& stop,std::function<void(Image&&,Tick)> display) {
     Video src(file);
     if(stop || !src.next())return;
@@ -359,7 +441,8 @@ void playPreview(const fs::path& file,Tick start,std::atomic<bool>& stop,std::fu
 }
 void renderStill(const Clip& clip,const Project& project,Tick at,const fs::path& out) {
     auto image=readVideo(clip.file,at,4096);
-    CaptureGraph graph(Dims{image.w,image.h});
+    Dims input{image.w,image.h};
+    CaptureGraph graph(input,project.edits.backdrop.output(input));
     graph.upload(image);
     auto style=viewAt(project,at);
     graph.apply(style);
@@ -373,4 +456,3 @@ void smoothVideo(const Clip& in,const Options& o,Export& job) {
     } catch (...) { if(!job.cancel) job.error=describe(); }
 }
 } // namespace qf
-

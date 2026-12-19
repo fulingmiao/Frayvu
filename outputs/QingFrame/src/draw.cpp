@@ -116,6 +116,13 @@ void Canvas::card(Box b,float r,Color c) {
     box(b,r,c);
     stroke(b.inset(.5f),r,ink::border,.85f);
 }
+void Canvas::alphaImage(const Image& icon,Box dst) {
+    if(!icon || dst.w<=0 || dst.h<=0)return;
+    com_ptr<ID2D1Bitmap> bmp;
+    auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+    check_hresult(dc->CreateBitmap({UINT32(icon.w),UINT32(icon.h)},icon.bgra.data(),icon.w*4,props,bmp.put()));
+    dc->DrawBitmap(bmp.get(),dst.rect(),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+}
 void Canvas::image(const Image& im,Box r,float radius,bool cover,Effects crop) {
     if (!im) return;
     com_ptr<ID2D1Bitmap> bmp;
@@ -233,13 +240,13 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
 }
 
 // A small original landscape, drawn at the current DPI without shipping bitmap assets.
-void Canvas::landscape(Box b) {
+void Canvas::landscape(Box b,float radius) {
     D2D1_MATRIX_3X2_F old;
     dc->GetTransform(&old);
     dc->SetTransform(D2D1::Matrix3x2F::Scale(b.w/410,b.h/116)*D2D1::Matrix3x2F::Translation(b.x,b.y)*old);
     const Box full{0,0,410,116};
     com_ptr<ID2D1RoundedRectangleGeometry> mask;
-    check_hresult(factory->CreateRoundedRectangleGeometry({full.rect(),15,15},mask.put()));
+    check_hresult(factory->CreateRoundedRectangleGeometry({full.rect(),radius<0?15.f:radius*410/b.w,radius<0?15.f:radius*116/b.h},mask.put()));
     dc->PushLayer(D2D1::LayerParameters(full.rect(),mask.get()),nullptr);
     gradient(full,0,0xb8e7dc,0xffefd0,true);
     dot(311,43,30,0xfff6c8,.18f);
@@ -297,4 +304,3 @@ void Canvas::landscape(Box b) {
     dc->SetTransform(old);
 }
 } // namespace qf
-

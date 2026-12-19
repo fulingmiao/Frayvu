@@ -1,4 +1,5 @@
 #include "ls_local.hpp"
+#include "wallpaper.hpp"
 #include <fstream>
 #include <bcrypt.h>
 #include <dxgi1_2.h>
@@ -48,27 +49,7 @@ vector<fs::path> locations() {
     vector<fs::path> dirs;
     auto installed=registry(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App 993090",L"InstallLocation");
     if(!installed.empty())dirs.push_back(installed);
-    auto steam=registry(HKEY_CURRENT_USER,L"Software\\Valve\\Steam",L"SteamPath");
-    if(steam.empty())steam=registry(HKEY_LOCAL_MACHINE,L"SOFTWARE\\WOW6432Node\\Valve\\Steam",L"InstallPath");
-    if (!steam.is_absolute())return dirs;
-    auto add=[&](const fs::path& p){
-        if(p.is_absolute())dirs.push_back(p/L"steamapps"/L"common"/L"Lossless Scaling");
-    };
-    add(steam);
-    std::ifstream file(steam/L"steamapps"/L"libraryfolders.vdf",std::ios::binary);
-    std::string line;
-    for (int k=0;k<8192 && std::getline(file,line);k++) {
-        size_t key=line.find("\"path\"");
-        if(key==std::string::npos)continue;
-        size_t p=line.find('"',key+6),end=line.rfind('"');
-        if (p==std::string::npos || end<=p+1 || end-p>4096)continue;
-        std::string directory;
-        for(size_t i=p+1;i<end;i++){
-            directory+=line[i];
-            if(line[i]=='\\' && line[i+1]=='\\')i++;
-        }
-        try{add(fs::path(winrt::to_hstring(directory).c_str()));}catch(...){}
-    }
+    for(auto& library:steamLibraries())dirs.push_back(library/L"steamapps"/L"common"/L"Lossless Scaling");
     return dirs;
 }
 struct Plane {
@@ -313,4 +294,3 @@ ID3D11ShaderResourceView* LocalFlow::make(ID3D11ShaderResourceView* a,ID3D11Shad
     return driver->render(a,b,t);
 }
 } // namespace qf
-

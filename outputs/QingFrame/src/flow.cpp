@@ -99,7 +99,7 @@ struct Flow::Impl {
     std::array<Surface,3> nearField;
     bool turnGuard{true},steadyMask=false;
     motion::camera::Tracker camera;
-    motion::camera::Estimate estimate,lastPose,futurePose;
+    motion::camera::Estimate estimate,lastPose,olderPose,futurePose;
     bool futureKnown{},futureTiming{},pastTiming{true};
     Surface a,b;
     Surface older,newer;
@@ -112,7 +112,7 @@ struct Flow::Impl {
     Export* report{};
     motion::Hints hints{};
     int count=0;
-    bool scene{},prepared{},identical{};
+    bool scene{},prepared{},identical{},layeredScene{};
     Dims res{};
     void make(Surface& surface,Dims s,bool rgb) {
         D3D11_TEXTURE2D_DESC desc{};
@@ -175,7 +175,7 @@ struct Flow::Impl {
     void init(CaptureGraph& graph) {
         device=graph.device(); destination=graph.destination();
         device->GetImmediateContext(dc.put());
-        res=graph.size();
+        res=graph.sourceSize();
         levels.resize(std::min(res.w,res.h)<192?3:std::min(res.w,res.h)<480?4:5);
         for (int i=0;i<int(levels.size());i++) {
             const int spacing=tile<<i;
@@ -205,6 +205,7 @@ struct Flow::Impl {
         Dims grid=prior?prior->size:Dims{1,1};
         Parameters cb{float(res.w),float(res.h),float(mip),phase,float(grid.w),float(grid.h),prior?1.f:0.f,float(tile)};
         if(program.get()==blend.get()) cb.hints=hints;
+        cb.hints.layered=layeredScene && !reliableTurn()?1:0;
         dc->UpdateSubresource(uniform.get(),0,nullptr,&cb,0,0);
         D3D11_VIEWPORT vp{0,0,float(dim.w),float(dim.h),0,1};
         dc->RSSetViewports(1,&vp);
@@ -227,7 +228,27 @@ struct Flow::Impl {
         dc->PSSetShaderResources(0,10,input); dc->OMSetRenderTargets(0,nullptr,nullptr);
     }
     bool reliableTurn() const {
-        if(!estimate.valid || scene || identical)return false;
+        if(scene || identical)return false;
+        const auto& t=estimate;
+        // Impacts can reverse the apparent rotation at each sample. A weak
+        // camera fit then moves the player with a distant wall. Keep the
+        // screen-space search for this pair unless the fit is decisive.
+        if(layeredScene && t.improvement<.50f && t.coverage<.68f &&
+           lastPose.votes>=12 && lastPose.improvement>.20f) {
+            auto now=t.model.r.log(),before=lastPose.model.r.log();
+            float w=now.length(),z=before.length();
+            if(z>.007f && w>.009f && now.dot(before)<-.42f*w*z)return false;
+        }
+        // Translation and rotation together can hide the far plane at a
+        // foreground edge. Reserve the wider search for many distributed
+        // correspondences, even when fewer of them agree with one depth.
+        if(layeredScene && t.votes>=12 && t.votes*9>=t.found && t.model.focal<=1.45f &&
+           t.improvement>.235f && t.coverage>.42f && !t.model.variable) {
+            float displacement=t.model.r.log().length()*t.model.focal;
+            if(displacement>.036f || (displacement>.017f && t.improvement>.355f &&
+               t.votes*4>=t.found && t.model.focal>.33f))return true;
+        }
+        if(!estimate.valid)return false;
         // For short displacements ordinary block motion is a good alternative.
         // Require broader agreement before assuming a rotation. Large viewpoint
         // changes benefit even when some of the near scene has strong parallax.
@@ -262,6 +283,50 @@ struct Flow::Impl {
             if(change.length()<.105f && change.length()<.72f*total.length()+limit && discontinuity<.07f) {
                 float certainty=std::clamp((.07f-discontinuity)/.04f,0.f,1.f);
                 shift=shift-change*(certainty*.5f*phase*(1-phase));
+            }
+        }
+        // A sudden input change may occur anywhere between samples. If one
+        // neighbour is near rest and the other is already moving, infer the
+        // fraction spent at the newer angular velocity on the strongest axis.
+        // Do not bend a smooth flick at its apex or fit a cut to this model.
+        auto timed=[](const motion::camera::Estimate& pose) {
+            if(pose.model.variable || pose.model.focal>1.45f || pose.votes<7)return false;
+            // A nearly stationary interval can be too short to warrant
+            // reprojection but useful for finding a stop on another axis.
+            return usable(pose) || (pose.coverage>.70f &&
+                (pose.improvement>.55f || (pose.improvement>.22f &&
+                 pose.model.r.log().length()*pose.model.focal<.007f)));
+        };
+        if(pastTiming && futureTiming && timed(estimate) && timed(lastPose) && timed(futurePose) && timed(olderPose)) {
+            V v0=interval(lastPose),v2=interval(futurePose),span=v2-v0;
+            float high=std::max({abs(span.x),abs(span.y),abs(span.z)});
+            if(high>.064f) {
+                auto axis=[&](V w){return high==abs(span.y)?w.y:high==abs(span.x)?w.x:w.z;};
+                auto entering=axis(v0-interval(olderPose));
+                auto d0=total-v0,d2=v2-total;
+                float jumpStrength=std::max(abs(axis(d0)),abs(axis(d2)));
+                float mix=axis(d0)/axis(span);
+                bool switchDirection=axis(v0)*axis(v2)<0;
+                bool fromRest=std::min(abs(axis(v0)),abs(axis(v2)))<high*.16f;
+                bool edge=mix<.06f || mix>.94f;
+                bool stepped=abs(entering)<jumpStrength*(edge?.24f:.075f);
+                bool restarted=abs(axis(v0))<high*.04f && abs(entering)>.4f*high &&
+                               high>.21f && entering*axis(v2)>0.f;
+                if((fromRest || switchDirection) && (stepped || restarted) && mix>-.05f && mix<1.05f) {
+                    mix=std::clamp(mix,0.f,1.f);
+                    float dt=phase*(1.f-phase);
+                    float jump=-std::min(phase*mix,(1.f-phase)*(1.f-mix));
+                    auto correction=[&](float d,float first,float second) {
+                        float gain=std::clamp((abs(d)/high-.15f)*4.f,0.f,1.f);
+                        float actual=abs(d)>.006f?first/d:mix;
+                        if(actual>-.10f && actual<1.1f && abs(actual-mix)<.18f) {
+                            if(abs(d)>.01f && abs(first-second)>.008f)gain=1.f;
+                        } else gain=0.f;
+                        return d*(gain*jump-(1.f-gain)*.25f*dt);
+                    };
+                    shift=total*phase+V{correction(span.x,d0.x,d2.x),correction(span.y,d0.y,d2.y),
+                                        correction(span.z,d0.z,d2.z)};
+                }
             }
         }
         Matrix inv=Matrix::turn(shift*(-1.f));
@@ -381,7 +446,7 @@ Flow::Flow(CaptureGraph& graph,const Options* options,Export* report) : impl(std
     }
 }
 Flow::~Flow()=default;
-void Flow::push(Image im) {
+Image Flow::push(Image im,bool anticipated) {
     auto& f=*impl;
     if (im.w!=f.res.w || im.h!=f.res.h || im.bgra.size()<size_t(im.w)*im.h*4)
         fail(L"视频分辨率发生了变化，无法继续补帧。");
@@ -392,14 +457,18 @@ void Flow::push(Image im) {
         f.scene=f.prepared=false;
         f.futureKnown=false;f.futurePose={};
         f.tracker.reset();
-        f.estimate={};f.camera.reset();f.steadyMask=false;
+        f.olderPose=f.lastPose=f.estimate={};f.camera.reset();f.steadyMask=false;
         if(f.external)f.external->feed(f.b.read.get(),false);
-        return;
+        return im;
     }
+    // An anticipated full-size view is already in GPU memory. History
+    // above 2.3 MP only carries the lower mip, so upload the real pixels.
+    bool cached=anticipated && f.futureKnown && f.haveNewer && f.historyMip()==0;
     std::swap(f.a,f.b);
     f.previous=f.current;
     f.current.read(im);
     f.scene=f.count>0 && f.current.transition(f.previous);
+    f.olderPose=f.pastTiming?f.lastPose:motion::camera::Estimate{};
     f.lastPose=f.estimate;
     f.estimate={};
     if(f.turnGuard && f.count>0 && f.res.w>=300 && f.res.h>=180 && f.current.widespread(f.previous)) {
@@ -407,6 +476,7 @@ void Flow::push(Image im) {
         if(f.estimate.model.focal>1.45f)f.estimate.valid=false;
         if(f.estimate.valid && f.estimate.improvement>.54f)f.scene=false;
     } else f.camera.reset();
+    f.layeredScene=f.estimate.layered;
     f.futureKnown=f.futureTiming=false;f.futurePose={};f.pastTiming=true;
     f.haveOlder=f.haveNewer=false;
     if (!f.reliableTurn())f.steadyMask=false;
@@ -415,14 +485,16 @@ void Flow::push(Image im) {
         f.haveOlder=true;
     }
     if (f.scene) f.tracker.reset();
-    f.dc->UpdateSubresource(f.b.tex.get(),0,nullptr,im.bgra.data(),im.w*4,0);
+    if(cached) f.dc->CopySubresourceRegion(f.b.tex.get(),0,0,0,0,f.newer.tex.get(),0,nullptr);
+    else f.dc->UpdateSubresource(f.b.tex.get(),0,nullptr,im.bgra.data(),im.w*4,0);
     f.dc->GenerateMips(f.b.read.get());
     if(f.external)f.external->feed(f.b.read.get(),f.count==0||f.scene);
     else if(f.reliableTurn())f.tracker.reset();
-    else f.hints=(f.count>0 && !f.scene)?f.tracker.find(f.lastImage,im):motion::Hints{};
-    f.lastImage=std::move(im);
+    else f.hints=(f.count>0 && !f.scene)?f.tracker.find(f.lastImage,im,f.layeredScene):motion::Hints{};
+    std::swap(f.lastImage,im);
     f.prepared=false;
     ++f.count;
+    return im;
 }
 bool Flow::cut() const {return impl->scene;}
 bool Flow::turning() const {return impl->reliableTurn();}
@@ -471,4 +543,3 @@ bool Flow::render(float phase) {
     return true;
 }
 } // namespace qf
-

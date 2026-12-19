@@ -52,8 +52,9 @@ public:
     void text(const wstring&,Box,float,Color,int weight=400,Align align=Align::Left,bool wrap=false);
     float measure(const wstring&,float,int weight=400);
     void symbol(Mark,float x,float y,float size,Color);
-    void landscape(Box);
+    void landscape(Box,float radius=-1);
     void cursorArt(Box,const FocusFrame&);
+    void alphaImage(const Image&,Box);
     void image(const Image&,Box,float radius=0,bool cover=false,Effects crop={});
     void toggle(Box,bool on,bool hover=false);
     void card(Box,float rad=14,Color bg=ink::paper);
@@ -61,4 +62,3 @@ public:
     void unclip();
 };
 } // namespace qf
-

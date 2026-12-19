@@ -49,14 +49,15 @@ class CaptureGraph {
     std::unique_ptr<Impl> g;
 public:
     CaptureGraph(const Target&, const Options&, bool still);
-    explicit CaptureGraph(Dims); // File export. Does not create a graphics capture session.
+    explicit CaptureGraph(Dims source,Dims output={}); // File export. Does not create a graphics capture session.
     ~CaptureGraph();
     ID3D11Device* device() const;
     ID3D11RenderTargetView* destination() const;
     Dims size() const;
+    Dims sourceSize() const;
     bool update(bool start, State& control);
     void refreshFirstFrame();
-    void render(Effects);
+    void render(Effects, Tick at=0);
     Pointer mapPointer(Pointer) const;
     void upload(const Image&);
     void apply(const FocusFrame&);
@@ -95,7 +96,7 @@ public:
     void packet(IMFSample*,Tick t,Tick len);
     void close();
 };
-Image sampleBgra(IMFSample* smp, Dims size, int stride, int cap = 0, RECT visible={});
+Image sampleBgra(IMFSample* smp, Dims size, int stride, int cap = 0, RECT visible={},Image reuse={});
 struct FrameFormat {
     Dims buffer{};
     RECT crop{};
@@ -110,11 +111,11 @@ class Flow {
 public:
     explicit Flow(CaptureGraph&,const Options* options=nullptr,Export* report=nullptr);
     ~Flow();
-    void push(Image);
+    // Returns storage the decoder may reuse for the next sample.
+    Image push(Image,bool anticipated=false);
     bool turning() const;
     void anticipate(const Image&,Tick previous,Tick gap,Tick future);
     bool render(float phase);
     bool cut() const;
 };
 } // namespace qf
-

@@ -31,7 +31,7 @@ if /I "%~2"=="test" (
  set "bin=QingFrameTests"
  set "CFLAGS=%CFLAGS% /DQF_TEST"
 )
-cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\files.cpp src\draw.cpp src\ui.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
+cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\files.cpp src\draw.cpp src\ui.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp src\wallpaper.cpp src\decor.cpp src\pointer.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
 if errorlevel 1 goto :failed
 echo Built "%obj%\%bin%.exe"
 popd
@@ -41,4 +41,3 @@ echo Install Visual Studio 2022 Desktop development with C++ and Windows 11 SDK.
 :failed
 popd
 exit /b 1
-

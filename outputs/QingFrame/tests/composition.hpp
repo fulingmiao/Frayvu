@@ -54,5 +54,11 @@ void CaptureGraph::checkComposition() {
     if (changed<50 || changed>1600) fail(L"Invalid ripple footprint");
     effect=director.evaluate(p.opt,{},5*sec,false);
     if(effect.span!=1 || effect.phase>=0) fail(L"Effects did not return to normal");
+    p.opt.backdrop.style=5;p.opt.backdrop.video=50;p.opt.backdrop.x=100;p.opt.backdrop.y=0;p.opt.backdrop.radius=0;
+    graph.render({});
+    frame=graph.pixels();
+    if(at(30,120)!=0xff090c11u || at(510,80)!=inside || at(435,290)!=0xff090c11u)
+        fail(L"Captured layer scale or placement differs from the studio");
+    auto pos=graph.mapPointer({.5f,.5f,true});
+    if(abs(pos.x-.75f)>.0001f || abs(pos.y-.25f)>.0001f)fail(L"Pointer in resized source");
 }
-

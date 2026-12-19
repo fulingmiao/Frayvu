@@ -44,7 +44,7 @@ void testStudio(HINSTANCE instance) {
     style.shape=0;mouse.edits.halo=false;
     expect(!viewAt(mouse,33*ms).active(),L"hidden pointer and no other effects");
     logLine(L"Click anchor, cursor modes, smoothing, mask precedence and pause boundaries passed");
-    Options o;o.studio=true;o.editCursor=true;o.follow=true;o.ripple=false;o.engine=1;o.flowScale=50;o.turnGuard=false;
+    Options o;o.studio=true;o.review=false;o.editCursor=true;o.follow=true;o.ripple=false;o.engine=1;o.flowScale=50;o.turnGuard=false;
     o.lsFolder=(dir/L"未安装 LS").wstring();o.folder=dir/L"studio";
     fs::create_directories(o.folder);
     Director d;
@@ -194,7 +194,11 @@ void testStudio(HINSTANCE instance) {
     expect(!app.desk.data.edits.shots.front().follow && app.desk.dirty,L"pick preview focus");
     click(508,30);expect(app.desk.data.edits.shots.front().follow,L"undo");
     click(580,30);expect(!app.desk.data.edits.shots.front().follow,L"redo");
-    click(820,95);expect(app.desk.data.edits.shots.front().follow,L"regenerate from clicks");
+    click(820,95);expect(app.pop.items.size()==4,L"no regeneration without explicit choice");
+    app.select(1);expect(app.desk.data.edits.shots.front().follow,L"regenerate from clicks");
+    click(820,95);app.select(3);
+    expect(app.desk.data.edits.shots.empty() && app.desk.events.size()==3,L"clear just zooms");
+    app.undoEdit();expect(app.desk.data.edits.shots.front().follow,L"undo clearing zooms");
     click(544,408);
     draw();app.press({58,120});app.move({182,195});app.release({182,195});
     expect(app.desk.data.edits.covers.size()==2 && app.desk.area,L"drag new cover");
@@ -250,6 +254,19 @@ void testStudio(HINSTANCE instance) {
     expect(app.desk.data.edits.shots.empty(),L"one undo removes focus and the new shot");
     app.undoEdit(true);
     expect(app.desk.data.edits.shots.size()==1,L"redo restores focus and shot");
+    app.undoEdit();
+    auto& intervals=app.desk.data.edits.shots;
+    draw();app.press({550,486});app.move({350,486});draw();app.release({350,486});
+    expect(intervals.size()==1 && abs(intervals[0].begin-app.clip.duration*250/779)<ms &&
+        abs(intervals[0].end-app.clip.duration*450/779)<ms,L"drag a precise range right to left");
+    draw();app.press({160,486});app.move({400,486});app.release({400,486});
+    expect(intervals.size()==2 && intervals[0].end==intervals[1].begin,L"drag clamps at an existing lens");
+    draw();app.press({700,486});app.move({829,486});app.onKey(VK_ESCAPE);app.release({829,486});
+    expect(intervals.size()==2 && app.page==Page::Studio && app.desk.drag==Drag::None,L"cancel range drag");
+    app.undoEdit();app.undoEdit();
+    expect(intervals.empty(),L"one undo per dragged lens");
+    app.seek(620*ms);app.studioKey('Z');
+    expect(intervals.size()==1 && intervals.front().begin==620*ms,L"manual shot begins at the playhead");
     app.desk.dirty=false;
     app.back();app.back();
     app.file(dir/L"tone-device.mp4");app.edit();app.begin=0;app.end=sec;

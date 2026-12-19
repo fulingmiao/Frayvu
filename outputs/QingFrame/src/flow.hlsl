@@ -14,7 +14,7 @@ cbuffer Params : register(b0) {
     float tile;
     int tracked;
     int2 scroll;
-    int pad;
+    int layered; // Multi-depth movement without a reliable global camera model
     Displacement objects[10];
 }
 struct V { float4 p:SV_POSITION; float2 uv:TEXCOORD0; };
@@ -95,6 +95,13 @@ void testVector(float2 uv,float4 data,float weight,inout float4 outputValue) {
     float3 right=getB(uv+d*(1.-fraction),0);
     float mismatch=diff(left,right);
     float score=mismatch + .16*data.z + weight;
+    if(layered!=0) {
+        float2 qa=uv-d*fraction,qb=uv+d*(1.-fraction);
+        float2 margin=max(abs(qa-.5),abs(qb-.5));
+        float e=diff(getA(qa,1.6),getB(qb,1.6));
+        score=.64*mismatch+.36*e+.46*data.z+weight*1.28;
+        if(any(margin>.5))score+=.24;
+    }
     if (score<outputValue.w) {
         float use=fraction;
         // When a surface is only visible in one real frame, avoid a long cross-fade.
@@ -188,6 +195,11 @@ float4 interpolate(V v):SV_TARGET {
     }
     // Protect static lettering and HUDs from the motion in the surrounding tiles.
     if (provision.w>.1 && best.w>.054) return float4(provision.xyz,1.);
+    if(layered!=0) {
+        float stationary=diff(getA(uv,1.6),getB(uv,1.6));
+        if(base<.017 && stationary<.025)return float4(lerp(a,b,fraction),1.);
+        base=.64*base+.36*stationary;
+    }
     if (base<.009 || base+.012<best.w)
         return float4(lerp(a,b,fraction),1.);
     if (best.w>.085) {
@@ -202,4 +214,3 @@ float4 interpolate(V v):SV_TARGET {
     }
     return float4(best.xyz,1.);
 }
-

@@ -5,37 +5,62 @@
 namespace qf::motion {
 class RigidPatches {
     struct Patch { RECT r{}; RGB color{}; int area{},changes{}; bool matched{}; };
-    vector<BYTE> seen;
+    struct Sample {
+        unsigned rgb[2]{};
+        unsigned short x{},y{};
+        BYTE seen{3},changed{};
+    };
+    vector<Sample> grid;
     vector<int> work;
     vector<Patch> oldPatches,newPatches;
     Hints history{};
     int sx{},sy{},cols{},rows{},cell{};
-    void extract(const Image& a,const Image& b,vector<Patch>& out,bool busy) {
-        seen.assign(cols*rows,0);
+    // Build one packed grid for both searches. The one-cell rim is always
+    // marked visited, so the flood fill never needs to wrap an image edge.
+    void sample(const Image& a,const Image& b) {
+        int pitch=cols+2;
+        grid.assign(size_t(pitch)*(rows+2),Sample{});
+        for(int y=0;y<rows;y++) {
+            size_t offset=(size_t(y*cell+cell/2)*sx+cell/2)*4;
+            auto* line=&grid[(y+1)*pitch+1];
+            for(int x=0;x<cols;x++,offset+=cell*4) {
+                auto& s=line[x];
+                s.rgb[0]=colorAt(a.bgra.data()+offset);
+                s.rgb[1]=colorAt(b.bgra.data()+offset);
+                s.x=static_cast<unsigned short>(x*cell);
+                s.y=static_cast<unsigned short>(y*cell);
+                s.seen=0;
+                s.changed=channelError(s.rgb[0],s.rgb[1])>76;
+            }
+        }
+    }
+    void extract(int side,vector<Patch>& out,bool busy) {
+        const int pitch=cols+2;
+        const BYTE bit=BYTE(1u<<side);
         out.clear();
-        auto at=[&](int k){return read(a,k%cols*cell+cell/2,k/cols*cell+cell/2);};
-        for(int start=0;start<cols*rows;start++) {
-            if(seen[start]) continue;
-            const auto seed=at(start);
-            work.clear();work.push_back(start);seen[start]=1;
+        for(int start=pitch+1;start<(rows+1)*pitch;start++) {
+            if(grid[start].seen&bit)continue;
+            const auto seed=grid[start].rgb[side];
+            work.clear();work.push_back(start);grid[start].seen|=bit;
             RECT r{sx,sy,0,0};
             int changed=0;
             RGB sum{};
             for(size_t j=0;j<work.size();j++) {
-                const int n=work[j],u=n%cols,v=n/cols;
+                const int n=work[j];
                 auto visit=[&](int k) {
-                    if (!seen[k] && at(k).distance(seed)<45) {seen[k]=1;work.push_back(k);}
+                    auto& nearCell=grid[k];
+                    if (!(nearCell.seen&bit) && channelError(nearCell.rgb[side],seed)<45) {
+                        nearCell.seen|=bit;
+                        work.push_back(k);
+                    }
                 };
-                if(u)visit(n-1);
-                if(v)visit(n-cols);
-                if(u<cols-1)visit(n+1);
-                if(v<rows-1)visit(n+cols);
-                int x=u*cell,y=v*cell;
-                r.left=std::min(r.left,LONG(x));r.top=std::min(r.top,LONG(y));
-                r.right=std::max(r.right,LONG(x+cell));r.bottom=std::max(r.bottom,LONG(y+cell));
-                auto value=at(n);
-                sum=sum+value;
-                if(value.distance(read(b,x+cell/2,y+cell/2))>76)changed++;
+                visit(n-1);visit(n-pitch);visit(n+1);visit(n+pitch);
+                const auto& s=grid[n];
+                r.left=std::min(r.left,LONG(s.x));r.top=std::min(r.top,LONG(s.y));
+                r.right=std::max(r.right,LONG(s.x+cell));r.bottom=std::max(r.bottom,LONG(s.y+cell));
+                auto value=s.rgb[side];
+                sum.b+=int(value&255);sum.g+=int((value>>8)&255);sum.r+=int(value>>16);
+                changed+=s.changed;
             }
             const int area=int(work.size());
             if (busy && (area<42 || area*cell*cell<width(r)*height(r)*.53)) continue;
@@ -51,11 +76,11 @@ class RigidPatches {
         std::array<int,3> us{s.left-r.left,s.right-r.right,(s.left+s.right-r.left-r.right)/2};
         std::array<int,3> vs{s.top-r.top,s.bottom-r.bottom,(s.top+s.bottom-r.top-r.bottom)/2};
         int dx=0,dy=0,best=INT_MAX;
-        struct Point { int x,y; RGB color; };
+        struct Point { int x,y; unsigned color; };
         std::array<Point,420> samples{};
         int n=0;
         auto sample=[&](int u,int v){
-            if(u>=0&&v>=0&&u<sx&&v<sy) samples[n++]={u,v,read(a,u,v)};
+            if(u>=0&&v>=0&&u<sx&&v<sy) samples[n++]={u,v,colorAt(a.bgra.data()+size_t(v*sx+u)*4)};
         };
         for(int i=0;i<18;i++) {
             int u=r.left+(i*2+1)*width(r)/36,v=r.top+(i*2+1)*height(r)/36;
@@ -67,7 +92,8 @@ class RigidPatches {
             int cost=0;
             for (int i=0;i<n && cost<best;i++) {
                 auto& p=samples[i];int u=p.x+shiftX,v=p.y+shiftY;
-                int error=(u<0||v<0||u>=sx||v>=sy)?150:p.color.distance(read(b,u,v));
+                int error=(unsigned(u)>=unsigned(sx)||unsigned(v)>=unsigned(sy))?150:
+                    channelError(p.color,colorAt(b.bgra.data()+size_t(v*sx+u)*4));
                 cost+=std::min(140,error);
             }
             if (cost<best) {best=cost;dx=shiftX;dy=shiftY;}
@@ -139,8 +165,11 @@ public:
         sx=a.w;sy=a.h;
         cell=std::clamp(std::max(sx,sy)/290,4,10);
         cols=sx/cell;rows=sy/cell;
-        extract(a,b,oldPatches,busy);extract(b,a,newPatches,busy);
-        if (oldPatches.empty() || newPatches.empty() || oldPatches.size()>60 || newPatches.size()>60) {reset();return;}
+        sample(a,b);
+        extract(0,oldPatches,busy);
+        if(oldPatches.empty() || oldPatches.size()>60) {reset();return;}
+        extract(1,newPatches,busy);
+        if (newPatches.empty() || newPatches.size()>60) {reset();return;}
         for(const auto& x:oldPatches) {
             if(hints.count>=int(hints.item.size()))break;
             Patch* match=nullptr;int best=107;

@@ -6,8 +6,8 @@ constexpr Box ruler{100,442,779,109};
 constexpr Box zoomLane{100,475,779,30},coverLane{100,512,779,27};
 constexpr auto center=Align::Center;
 constexpr auto right=Align::Right;
-Box contained(const Image& im) {
-    if(!im)return picture;
+Box contained(Dims im) {
+    if(!im.w||!im.h)return picture;
     float r=std::min(picture.w/im.w,picture.h/im.h);
     return {picture.cx()-im.w*r*.5f,picture.cy()-im.h*r*.5f,im.w*r,im.h*r};
 }
@@ -56,10 +56,13 @@ void App::setupStudio(bool automatic) {
     bool loadedPlan=false;wstring issue;
     try {loadedPlan=prepareProject();}
     catch (...) {issue=L"无法加载镜头文件，已打开未遮挡的原片";}
-    canRegenerate=hasClicks(desk.data);
-    if(automatic && issue.empty() && opt.autoSmooth && clip.fps<59.9) {
+    indexEvents();
+    desk.reviewPanel=opt.reviewFirst() && (automatic || (loadedPlan && desk.data.edits.cursor.separate &&
+        desk.data.edits.shots.empty() && desk.data.edits.covers.empty()));
+    desk.cursorPanel=false;
+    if(automatic && !opt.reviewFirst() && issue.empty() && opt.autoSmooth && clip.fps<59.9) {
         auto& edits=desk.data.edits;
-        if(loadedPlan && (!edits.shots.empty() || !edits.covers.empty() || edits.halo || edits.cursor.separate))renderStudio(true);
+        if(loadedPlan && (!edits.shots.empty() || !edits.covers.empty() || edits.halo || edits.cursor.separate || edits.backdrop.style))renderStudio(true);
         else process(true);
         return;
     }
@@ -67,7 +70,9 @@ void App::setupStudio(bool automatic) {
     if(!desk.data.edits.shots.empty())selectShot(false,0);
     else if(!desk.data.edits.covers.empty())selectShot(true,0);
     else seek(0);
-    if(!issue.empty())tell(issue);
+    if(!mediaAvailable(desk.data.edits.backdrop))tell(L"缺少背景文件，请在「背景」中重新选择");
+    else if(!issue.empty())tell(issue);
+    else if(automatic && opt.reviewFirst())tell(L"原片已保存，可选择放大时间、鼠标图案和点击特效");
     else if(automatic)tell(desk.data.edits.shots.empty()?L"录制已保存，可手动添加镜头":
         L"录制已保存，已生成 "+countLabel(int(desk.data.edits.shots.size()),L" 个镜头"));
 }
@@ -131,32 +136,67 @@ void App::selectShot(bool area,int which,bool jump) {
     auto [a,b]=segment(desk,which);
     if(jump)seek(*a+std::min<Tick>(520*ms,(*b-*a)/2),false);
 }
-void App::regenerate() {
+void App::generateMenu(Box anchor) {
     if(!hasClicks(desk.data)){tell(L"没有录制点击信息，可手动添加镜头");return;}
-    changed();generateShots(desk.data,clip.duration,opt.zoomPercent);
-    selectShot(false,0);desk.raw=false;
-    tell(L"已按点击生成 "+countLabel(total(desk),L" 个镜头，可撤销"));
-}
-void App::addShot() {
     stopPlay();
+    beginMenu(anchor,{{L"精简 · 普通点击间隔 6 秒以上",false},{L"全部 · 合并相邻点击",false},
+        {L"只用快捷键标记",false},{L"清空放大，保留点击标记",false}},[this](int i){
+        if(i==2 && std::none_of(desk.events.begin(),desk.events.end(),[this](uint32_t id){
+            return desk.data.cues[id].action==2;
+        })){tell(L"没有快捷键标记，已保留原有镜头");return;}
+        changed();
+        if(i==3){desk.data.edits.shots.clear();desk.data.edits.zoomMuted=false;}
+        else if(i==1)generateShots(desk.data,clip.duration,opt.zoomPercent);
+        else chooseShots(desk.data,clip.duration,opt.zoomPercent,i==2);
+        desk.selected=-1;desk.area=desk.raw=false;
+        if(!desk.data.edits.shots.empty())selectShot(false,0);
+        tell(i==3?L"已清空放大，可撤销":L"已生成 "+countLabel(total(desk),L" 个镜头，可撤销"));
+    });
+}
+void App::insertShot(Tick a,Tick b,const Cue* click) {
     auto& shots=desk.data.edits.shots;
     if(shots.size()>=maxShots){tell(L"镜头数量已达上限");return;}
-    int here=shotAt(desk.data,previewTime);
-    if(here>=0){selectShot(false,here,false);tell(L"此处已有镜头，可直接调整");return;}
-    auto at=std::lower_bound(shots.begin(),shots.end(),previewTime,[](auto& s,Tick t){return s.begin<t;});
+    auto at=std::lower_bound(shots.begin(),shots.end(),a,[](auto& s,Tick t){return s.begin<t;});
+    if(at!=shots.begin())a=std::max(a,(at-1)->end);
+    b=std::min(b,at==shots.end()?clip.duration:at->begin);
+    if(a<0 || b-a<minShot){tell(L"请在空白处选择至少 0.2 秒");return;}
     int i=int(at-shots.begin());
-    Tick left=i?shots[i-1].end:0,rightEdge=at==shots.end()?clip.duration:at->begin;
+    changed();desk.data.edits.zoomMuted=false;
+    shots.insert(at,{a,b,click?click->x:.5f,click?click->y:.5f,opt.zoomPercent,false});
+    desk.reviewPanel=desk.raw=desk.cursorPanel=false;
+    selectShot(false,i,!click);
+    if(click)seek(click->time,false);
+}
+void App::addShot(const Cue* click) {
+    stopPlay();
+    int here=shotAt(desk.data,previewTime);
+    if(here>=0){
+        selectShot(false,here,false);desk.reviewPanel=false;
+        if(desk.data.edits.zoomMuted){changed();desk.data.edits.zoomMuted=false;}
+        tell(L"此处已有镜头，可直接调整");return;
+    }
+    auto& shots=desk.data.edits.shots;
+    auto at=std::lower_bound(shots.begin(),shots.end(),previewTime,[](auto& s,Tick t){return s.begin<t;});
+    Tick left=at==shots.begin()?0:(at-1)->end,rightEdge=at==shots.end()?clip.duration:at->begin;
     if(rightEdge-left<minShot){tell(L"此处空隙不足 0.2 秒");return;}
-    Tick a=std::max(left,std::min(previewTime-350*ms,rightEdge-1800*ms));
-    Tick b=std::min(rightEdge,a+2400*ms);
-    changed();
-    shots.insert(at,{a,b,.5f,.5f,opt.zoomPercent,false});
-    selectShot(false,i);
-    desk.raw=false;
+    // A manual lens begins at the playhead. A recorded click needs a short
+    // lead-in so it is legible even if the pointer moves on immediately.
+    Tick a=std::clamp(previewTime-(click?280*ms:0),left,rightEdge-minShot);
+    Tick b=std::min(rightEdge,click?previewTime+1720*ms:a+2400*ms);
+    if(click){
+        // Keep a distinct subsequent action selectable. Rapid double-clicks
+        // share one lens and never shorten it to just a few frames.
+        auto& events=desk.events;
+        auto next=std::upper_bound(events.begin(),events.end(),previewTime+400*ms,
+            [&](Tick t,uint32_t id){return t<desk.data.cues[id].time;});
+        if(next!=events.end())b=std::min(b,desk.data.cues[*next].time);
+    }
+    insertShot(a,b,click);
 }
 void App::maskMode() {
     stopPlay();
     if(desk.data.edits.covers.size()>=maxCovers){tell(L"最多添加 32 个遮挡区域");return;}
+    desk.reviewPanel=desk.cursorPanel=false;
     desk.mark=!desk.mark;
     if(desk.mark)tell(L"在原画面拖出矩形，默认遮挡整个片段");
     redraw();
@@ -175,14 +215,22 @@ void App::cutSelection() {
 }
 void App::saveEdits() {
     stopPlay();
-    saveProject(clip,desk.data,desk.backed);
+    auto asset=saveProject(clip,desk.data,desk.backed);
+    // Use the portable copy immediately, including after an undo/redo.
+    auto& active=desk.data.edits.backdrop;
+    if(!asset.empty() && asset!=active.file) {
+        for(auto* versions:{&desk.undo,&desk.redo})
+            for(auto& v:*versions)if(v.backdrop.file==active.file)v.backdrop.file=asset;
+        active.file=std::move(asset);
+        decor.clearFrame();
+    }
     clip.hasProject=desk.backed=true;desk.dirty=false;
-    tell(L"已在原片旁保存 .qfz 镜头文件");
+    tell(L"已保存工程和所用素材");
 }
 bool App::confirmLeave() {
     stopPlay();
     if(!desk.dirty)return true;
-    int vote=MessageBoxW(hwnd,L"将镜头和遮挡设置保存到原视频旁的 .qfz 文件吗？\n选择“否”会放弃未保存的更改。原片不会改变。",
+    int vote=MessageBoxW(hwnd,L"将镜头、遮挡和背景保存到原片旁的工程吗？\n选择“否”会放弃未保存的更改。原片不会改变。",
         L"保存镜头设置",MB_YESNOCANCEL|MB_ICONQUESTION);
     if(vote==IDCANCEL)return false;
     if(vote==IDYES)saveEdits();
@@ -221,12 +269,20 @@ void App::adjustBoundary(bool finish,Tick delta) {
     seek(finish?*b-1:*a,false);
 }
 bool App::studioPress(Pt pt) {
-    Box canvasBox=contained(preview);
+    Box canvasBox=contained(clip.size);
+    if(!desk.raw && !desk.mark && desk.data.edits.backdrop.style) {
+        auto output=desk.data.edits.backdrop.output(clip.size);
+        canvasBox=contained(output);
+        auto fit=letterbox(clip.size,output);
+        auto f=place(desk.data.edits.backdrop,output,{},fit.w,fit.h).front;
+        canvasBox={canvasBox.x+f.x*canvasBox.w,canvasBox.y+f.y*canvasBox.h,f.w*canvasBox.w,f.h*canvasBox.h};
+    }
     if(!canvasBox.contains(pt)&&!ruler.contains(pt))return false;
     stopPlay();keyboardNav=false;
     desk.anchor=desk.corner=pt;desk.dragMoved=false;
     pressed=-1;
     if(canvasBox.contains(pt)) {
+        desk.reviewPanel=false;
         if(desk.mark)desk.drag=Drag::Region;
         else {
             auto view=desk.raw?Effects{}:viewAt(desk.data,previewTime).view;
@@ -234,7 +290,7 @@ bool App::studioPress(Pt pt) {
                          view.originY+(pt.y-canvasBox.y)/canvasBox.h*view.span};
             int here=shotAt(desk.data,previewTime);
             if(here<0) {desk.selected=-1;addShot();}
-            else {selectShot(false,here,false);changed();}
+            else {selectShot(false,here,false);changed();desk.data.edits.zoomMuted=false;}
             if(!selected(desk))return true;
             auto& q=desk.data.edits.shots[desk.selected];
             q.x=desk.anchor.x;q.y=desk.anchor.y;q.follow=false;
@@ -243,6 +299,11 @@ bool App::studioPress(Pt pt) {
     } else {
         desk.mark=false;
         Tick at=std::min(timeAt(desk,pt.x),clip.duration-1);
+        if(pt.y>=459 && pt.y<475 && !desk.events.empty()){
+            auto index=nearestEvent(at);
+            auto t=desk.data.cues[desk.events[index]].time;
+            if(abs(timelineX(desk,t)-pt.x)<=8){jumpEvent(index);return true;}
+        }
         desk.grab=at;
         desk.drag=Drag::Seek;
         auto pick=[&](bool cover) {
@@ -255,6 +316,7 @@ bool App::studioPress(Pt pt) {
                 }
             } else found=shotAt(desk.data,at);
             if(found<0)return;
+            desk.reviewPanel=desk.cursorPanel=false;
             selectShot(cover,found,false);
             auto [a,b]=segment(desk,desk.selected);
             desk.oldBegin=*a;desk.oldEnd=*b;
@@ -262,9 +324,18 @@ bool App::studioPress(Pt pt) {
             float handle=std::min(9.f,(x2-x1)*.29f);
             desk.drag=pt.x<x1+handle?Drag::Start:pt.x>x2-handle?Drag::End:Drag::Shift;
         };
-        if(zoomLane.contains(pt))pick(false);
+        if(zoomLane.contains(pt)) {
+            pick(false);
+            if(desk.drag==Drag::Seek) {
+                desk.drag=Drag::Insert;
+                auto& shots=desk.data.edits.shots;
+                auto next=std::lower_bound(shots.begin(),shots.end(),at,[](auto& s,Tick t){return s.begin<t;});
+                desk.oldBegin=next==shots.begin()?0:(next-1)->end;
+                desk.oldEnd=next==shots.end()?clip.duration:next->begin;
+            }
+        }
         if(coverLane.contains(pt))pick(true);
-        seek(at,desk.drag==Drag::Seek);
+        seek(at,desk.drag==Drag::Seek || desk.drag==Drag::Insert);
     }
     SetCapture(hwnd);redraw();
     return true;
@@ -273,8 +344,17 @@ void App::studioDrag(Pt pt,bool finish) {
     auto kind=desk.drag;
     if(kind==Drag::None)return;
     if(kind==Drag::Seek)seek(timeAt(desk,pt.x));
+    else if(kind==Drag::Insert) {
+        if(abs(pt.x-desk.anchor.x)>=4 || desk.dragMoved) {
+            desk.dragMoved=true;
+            auto edge=std::clamp(timeAt(desk,pt.x),desk.oldBegin,desk.oldEnd);
+            desk.corner.x=timelineX(desk,edge);
+            if(finish)insertShot(std::min(desk.grab,edge),std::max(desk.grab,edge));
+            else seek(edge>desk.grab?edge-1:edge,false);
+        }
+    }
     else if(kind==Drag::Focus || kind==Drag::Region) {
-        auto box=contained(preview);
+        auto box=contained(clip.size);
         Pt at{std::clamp(pt.x,box.x,box.right()),std::clamp(pt.y,box.y,box.bottom())};
         if(kind==Drag::Region) {
             desk.corner=at;
@@ -319,6 +399,7 @@ void App::studioDrag(Pt pt,bool finish) {
 }
 void App::studioKey(int key) {
     if(desk.drag!=Drag::None)return;
+    if(key=='B'){openDecor();return;}
     bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     if(ctrl && key=='Z')undoEdit();
     else if(ctrl && key=='Y')undoEdit(true);
@@ -330,7 +411,10 @@ void App::studioKey(int key) {
     else if(key==VK_LEFT || key==VK_RIGHT) {
         Tick delta=ctrl?sec:std::max<Tick>(1,Tick(sec/std::clamp(clip.fps,1.,240.)));
         seek(previewTime+(key==VK_LEFT?-delta:delta));
-    } else if(key=='Z')addShot();
+    } else if(key=='Z'){addShot();desk.reviewPanel=desk.cursorPanel=false;}
+    else if(key==VK_OEM_4 || key==VK_OEM_6)jumpEvent(nearestEvent(previewTime)+(key==VK_OEM_4?-1:1));
+    else if(key=='R' && !ctrl){desk.reviewPanel=!desk.reviewPanel;desk.cursorPanel=desk.mark=false;redraw();}
+    else if(key=='I' && !ctrl)openPointer();
     else if(!ctrl && key=='C' && desk.data.edits.cursor.separate){
         desk.raw=false;desk.mark=false;desk.cursorPanel=!desk.cursorPanel;redraw();
     }
@@ -356,6 +440,12 @@ void Canvas::cursorArt(Box img,const FocusFrame& fx) {
     if(!fx.tip.inside)return;
     auto p=at(fx.tip);
     float z=fx.tipSize(side);
+    if(fx.shape==5 && fx.art) {
+        float factor=z/std::max(fx.art->w,fx.art->h);
+        float w=fx.art->w*factor,h=fx.art->h*factor;
+        alphaImage(*fx.art,{p.x-fx.hotX*w,p.y-fx.hotY*h,w,h});
+        return;
+    }
     auto point=[&](float x,float y){return Pt{p.x+x*z,p.y+y*z};};
     auto lineColor=fx.shape==1?0xffffffu:0x0e2428u;
     auto fill=fx.shape==1?0x0e2428u:fx.shape==2?0xffffffu:color;
@@ -381,13 +471,18 @@ void App::studio() {
     };
     icon(15,14,Mark::Back,L"返回原片",[this]{back();},21);
     c.text(L"镜头编辑",{55,10,107,41},18,ink::title,650);
-    c.text(clip.file.filename().wstring(),{161,12,243,38},12,ink::muted,450);
+    c.text(clip.file.stem().wstring(),{148,12,79,38},11.5f,ink::muted,450);
+    link({148,12,79,38},clip.file.filename().wstring(),[this]{reveal(clip.file,true);});
     auto tiny=[&](Box r,const wstring& label,const wstring& hint,Action fn,bool active=false,bool disabled=false) {
         bool hot=!disabled && link(r,hint,std::move(fn));
         c.box(r,8,active?ink::hint:hot?0xe9f4f1:ink::paper);
         c.stroke(r.inset(.5f),8,active?0xb3e4d5:ink::border,1);
         c.text(label,r,12.5f,disabled?ink::faint:active||hot?ink::accent:ink::text,550,center);
     };
+    tiny({232,15,93,32},L"录后选择",L"放大、鼠标图案与点击特效  R",[this]{
+        stopPlay();desk.reviewPanel=!desk.reviewPanel || desk.cursorPanel;desk.mark=desk.cursorPanel=desk.raw=false;
+    },s.reviewPanel&&!s.cursorPanel);
+    tiny({332,15,72,32},L"背景",L"更换背景和视频布局  B",[this]{openDecor();},edit.backdrop.style!=0);
     tiny({414,15,61,32},L"GIF",L"带镜头和遮挡导出为动图",[this]{gifStart();});
     tiny({486,15,58,32},L"撤销",L"撤销  Ctrl + Z",[this]{undoEdit();},false,s.undo.empty());
     tiny({551,15,58,32},L"重做",L"重做  Ctrl + Y",[this]{undoEdit(true);},false,s.redo.empty());
@@ -400,8 +495,8 @@ void App::studio() {
     c.box(picture,13,0x142326);
     auto effects=viewAt(s.data,previewTime);
     Effects view=raw?Effects{}:effects.view;
-    Box img=contained(preview);
-    if(preview)c.image(preview,picture,12,false,view);
+    Box img=picture;
+    if(preview)img=drawBackdrop(img,raw?Backdrop{}:edit.backdrop,&preview,view,previewTime);
     link(img,L"",[]{});
     auto at=[&](float x,float y) {
         return Pt{img.x+(x-view.originX)*img.w/view.span,img.y+(y-view.originY)*img.h/view.span};
@@ -419,7 +514,7 @@ void App::studio() {
         Box box{std::min(s.anchor.x,s.corner.x),std::min(s.anchor.y,s.corner.y),
             abs(s.anchor.x-s.corner.x),abs(s.anchor.y-s.corner.y)};
         c.box(box,2,0x0e1920,.83f);c.stroke(box,2,0xfbc27c,1.8f);
-    } else if(zoom && !s.playing && !s.mark && shotAt(s.data,previewTime)==s.selected) {
+    } else if(zoom && !s.playing && !s.mark && !edit.zoomMuted && !s.reviewPanel && shotAt(s.data,previewTime)==s.selected) {
         auto& lens=edit.shots[s.selected];
         if(raw) {
             float extent=100.f/lens.percent;
@@ -432,7 +527,7 @@ void App::studio() {
         }
     }
     c.unclip();
-    if(s.mark || !s.playing) {
+    if(s.mark || (!s.playing && (raw || (chosen && zoom && !s.reviewPanel && !s.cursorPanel)))) {
         wstring tip=s.mark?L"拖动框选遮挡区域，Esc 取消":raw?L"原画面 · 点击定焦":L"点击画面设置放大位置";
         float w=c.measure(tip,12,500)+24;
         c.box({34,346,w,26},6,0x0e2123,.78f);
@@ -449,11 +544,15 @@ void App::studio() {
         auto& style=edit.cursor;
         c.symbol(Mark::Cursor,621,81,20,ink::accent);
         c.text(L"指针效果",{649,73,115,35},15,ink::title,650);
-        tiny({779,76,102,32},L"返回镜头",L"返回放大和遮挡设置  C",[this]{desk.cursorPanel=false;});
-        c.text(L"记录的点击位置会保持准确。",{621,108,262,26},12,ink::muted);
+        tiny({779,76,102,32},s.reviewPanel?L"返回选择":L"返回镜头",L"返回放大和遮挡设置  C",[this]{desk.cursorPanel=false;});
+        tiny({621,110,260,30},style.art?L"更换图片与校准点击点":L"＋ 导入鼠标图片",L"支持透明 PNG、CUR 和 ICO  I",[this]{openPointer();},bool(style.art));
         c.line({621,139},{881,139},ink::border);
         auto picker=[&](float y,const wchar_t* label,vector<wstring> names,vector<int> numbers,int CursorStyle::*field) {
             int value=style.*field;
+            if(field==&CursorStyle::shape){
+                if(style.hidden)value=0;
+                if(style.art){names.push_back(L"自定义图片");numbers.push_back(5);}
+            }
             vector<Choice> choices;wstring current;
             for(size_t i=0;i<numbers.size();++i) {
                 choices.push_back({names[i],value==numbers[i]});
@@ -464,8 +563,15 @@ void App::studio() {
             tiny(anchor,current+L"   ▾",label,[this,anchor,choices,numbers,field]{
                 beginMenu(anchor,choices,[this,numbers,field](int i){
                     auto& setting=desk.data.edits.cursor.*field;
-                    if(setting==numbers.at(i))return;
-                    changed();desk.raw=false;setting=numbers.at(i);
+                    auto& cursorStyle=desk.data.edits.cursor;
+                    if(field==&CursorStyle::shape) {
+                        if((cursorStyle.hidden?0:setting)==numbers.at(i))return;
+                        changed();desk.raw=false;cursorStyle.hidden=numbers.at(i)==0;
+                        if(!cursorStyle.hidden)setting=numbers.at(i);
+                    } else {
+                        if(setting==numbers.at(i))return;
+                        changed();desk.raw=false;setting=numbers.at(i);
+                    }
                 });
             });
         };
@@ -496,12 +602,16 @@ void App::studio() {
         };
         toggle(325,L"鼠标高亮",edit.halo,false);
         toggle(366,L"点击涟漪与回弹",style.pulse,true);
+    } else if(s.reviewPanel) {
+        reviewOptions();
     } else {
         bool canGenerate=canRegenerate;
         c.symbol(Mark::Focus,621,80,21,ink::accent);
-        c.text(L"自动放大",{649,74,115,33},15,ink::title,650);
-        tiny({779,76,102,32},L"按点击生成",L"按点击重新生成镜头，可撤销",[this]{regenerate();},canGenerate,!canGenerate);
-        c.text(canGenerate?L"相邻点击会自动合并为一个镜头。":L"没有点击轨迹，点击预览可手动定焦。",
+        c.text(edit.zoomMuted?L"放大已关闭":L"放大镜头",{649,74,115,33},15,ink::title,650);
+        tiny({779,76,102,32},L"批量生成   ▾",L"手动选择按哪些点击生成镜头",[this]{generateMenu({651,76,230,32});},canGenerate,!canGenerate);
+        if(!edit.shots.empty()) {
+            tiny({621,111,260,28},edit.zoomMuted?L"恢复全部放大":L"关闭全部放大，保留时间段",L"不删除已设置镜头",[this]{switchZoom();},edit.zoomMuted);
+        } else c.text(canGenerate?L"点「录后选择」可只放大指定点击。":L"没有点击轨迹，点击预览可手动定焦。",
             {621,110,263,28},12,ink::muted);
         c.line({621,144},{880,144},ink::border);
         wstring selectedLabel=!chosen?L"镜头设置":wstring(s.area?L"遮挡  ":L"镜头  ")+to_wstring(s.selected+1)+L" / "+to_wstring(total(s));
@@ -572,26 +682,47 @@ void App::studio() {
         } else c.text(L"导出会另存副本，原片保持不变。",{621,384,261,27},12,ink::muted);
     }
     c.card({22,435,876,126},13);
-    c.text(L"放大",{39,474,60,32},13,ink::accent,600);
+    c.text(edit.zoomMuted?L"已关闭":L"放大",{39,474,60,32},13,edit.zoomMuted?ink::muted:ink::accent,600);
     c.text(L"遮挡",{39,510,60,32},13,warm,600);
     c.box(zoomLane,6,0xeff4f3);c.box(coverLane,6,0xf6f3f0);
-    for(int j=0;j<=8;j++) {
-        float x=ruler.x+ruler.w*j/8;
-        Tick t=s.start+s.range*j/8;
-        float left=j==0?x:j==8?x-83:x-41.5f;
-        c.text(timeText(t,s.range<10*sec),{left,441,83,24},11.5f,ink::muted,450,j==0?Align::Left:j==8?right:center);
-        c.line({x,465},{x,471},0xb9c9c6,1.2f);
-        if(j<8) for(int k=1;k<5;k++) {
-            float p=x+ruler.w*k/40;
-            c.line({p,467},{p,471},0xcbd7d4,1);
+    // Anchor ruler labels to real time rather than rounding equal-width
+    // subdivisions. They stay on the same ticks as the viewport moves.
+    static constexpr int steps[]{100,200,500,1000,2000,5000,10000,15000,30000,60000,
+        120000,300000,600000,900000,1800000,3600000,7200000,14400000,28800000};
+    Tick step=steps[std::size(steps)-1]*ms;
+    for(int n:steps)if(9*n*ms>=s.range){step=n*ms;break;}
+    Tick minor=step/5,first=(s.start+minor-1)/minor*minor;
+    for(Tick t=first;t<=s.start+s.range;t+=minor) {
+        float x=timelineX(s,t);
+        if(t%step==0) {
+            float left=std::clamp(x-41.5f,48.f,811.f);
+            c.text(timeText(t,step<sec),{left,441,83,24},11.5f,ink::muted,450,center);
+            c.line({x,465},{x,471},0xb9c9c6,1.2f);
+        } else c.line({x,467},{x,471},0xcbd7d4,1);
+    }
+    // Draw at most one event per four screen pixels. Dense typing/click
+    // sequences stay cheap, while the previous/next controls visit every cue.
+    if(!s.events.empty()) {
+        auto& list=s.events;
+        auto it=std::lower_bound(list.begin(),list.end(),s.start,[&](uint32_t id,Tick t){return s.data.cues[id].time<t;});
+        auto nearest=nearestEvent(previewTime);
+        while(it!=list.end()) {
+            auto& evt=s.data.cues[*it];if(evt.time>s.start+s.range)break;
+            float x=timelineX(s,evt.time);
+            bool on=s.reviewPanel && int(it-list.begin())==nearest;
+            c.dot(x,467,on?4.4f:3,evt.action==2?0x9276df:on?ink::accent:0xe09538);
+            auto next=evt.time+std::max<Tick>(ms,Tick(s.range*5/ruler.w));
+            ++it;
+            if(it!=list.end() && s.data.cues[*it].time<next)
+                it=std::lower_bound(it,list.end(),next,[&](uint32_t id,Tick t){return s.data.cues[id].time<t;});
         }
     }
     auto block=[&](Box lane,Tick from,Tick to,bool active,bool cover,const wstring& label) {
         if(to<=s.start || from>=s.start+s.range)return;
         float x=std::max(lane.x,timelineX(s,from)),end=std::min(lane.right(),timelineX(s,to));
         Box r{x,lane.y,std::max(2.f,end-x),lane.h};
-        auto tone=cover?warm:ink::accent;
-        c.box(r,4,active?tone:cover?0xf5d5ae:0xb3e6d8);
+        auto tone=cover?warm:edit.zoomMuted?ink::faint:ink::accent;
+        c.box(r,4,active?tone:cover?0xf5d5ae:edit.zoomMuted?0xdde4e5:0xb3e6d8);
         if(r.w>62)c.text(label,r.inset(4),11.5f,active?ink::paper:tone,600,center);
         if(active && r.w>16)for(float pos:{x+5,end-5})c.box({pos,r.cy()-7,2,14},1,0xffffff,.9f);
     };
@@ -608,7 +739,12 @@ void App::studio() {
         auto& a=edit.covers[j];
         block(coverLane,a.begin,a.end,active,true,L"遮挡 "+to_wstring(j+1));
     }
-    if(edit.shots.empty())c.text(L"点击预览画面或按 Z 添加放大镜头",zoomLane,11.5f,ink::muted,400,center);
+    bool inserting=s.drag==Drag::Insert && s.dragMoved;
+    if(inserting) {
+        auto left=std::min(s.anchor.x,s.corner.x);
+        Box pending{left,zoomLane.y,std::max(1.f,abs(s.anchor.x-s.corner.x)),zoomLane.h};
+        c.box(pending,4,ink::green,.22f);c.stroke(pending,4,ink::accent,1.2f);
+    } else if(edit.shots.empty())c.text(L"在这里拖选放大时间段，或按 Z 添加镜头",zoomLane,11.5f,ink::muted,400,center);
     if(edit.covers.empty())c.text(L"按 M 后在画面里框选遮挡区域",coverLane,11.5f,ink::muted,400,center);
     if(previewTime>=s.start && previewTime<=s.start+s.range) {
         float x=timelineX(s,previewTime);
@@ -622,7 +758,11 @@ void App::studio() {
     link(ruler,L"",[]{});
     icon(26,563,Mark::Minus,L"缩小时间线",[this]{adjustRange(-1);},16);
     icon(60,563,Mark::Plus,L"放大时间线",[this]{adjustRange(1);},16);
-    c.text(L"滚轮缩放时间线，拖动区段或两端调整时长。",{102,562,361,34},12,ink::muted);
+    if(inserting){
+        auto edge=std::clamp(timeAt(s,s.corner.x),s.oldBegin,s.oldEnd);
+        auto label=L"放大   "+timeText(std::min(s.grab,edge),true)+L"  –  "+timeText(std::max(s.grab,edge),true);
+        c.text(label,{102,562,382,34},13,ink::accent,550);
+    } else c.text(L"滚轮缩放时间线，拖选空白处添加镜头，点击画面定焦。",{102,562,381,34},12,ink::muted);
     c.symbol(Mark::Folder,30,603,17,ink::accent);
     c.text(opt.folder.wstring(),{54,594,350,35},12.5f,ink::accent,500);
     link({26,596,383,30},opt.folder.wstring(),[this]{stopPlay();changeFolder();});

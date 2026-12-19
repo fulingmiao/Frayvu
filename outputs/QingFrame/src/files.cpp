@@ -124,15 +124,29 @@ Options loadOptions() {
     o.micId=read(L"micId"); o.outputId=read(L"outputId"); o.cameraId=read(L"cameraId");
     o.mirror=flag(L"mirror",true);
     o.corner=num(L"corner",3,0,3); o.cameraSize=num(L"cameraSize",1,0,2);
-    o.cursor=flag(L"cursor",true); o.ripple=flag(L"ripple",true);
-    o.studio=flag(L"studio",false);o.editCursor=flag(L"editCursor",false);
+    o.cursor=flag(L"cursor",true); o.ripple=flag(L"ripple",false);
+    o.review=flag(L"chooseAfter",true);
+    // Only the explicit direct mode skips saving pointer data. Bring older
+    // automatic zoom setups to the new, unzoomed review screen on upgrade.
+    bool first=read(L"chooseAfter").empty();
+    o.studio=flag(L"studio",true) || (first && flag(L"follow",false));
+    o.editCursor=o.studio && (o.review || flag(L"editCursor",true));
     o.follow=!o.studio && flag(L"follow",false); o.zoomPercent=num(L"zoom",150,110,450);
     o.engine=choice(L"engine",0,{0,1});
     o.flowScale=choice(L"flowScale",100,{50,75,100});
     o.turnGuard=flag(L"turnGuard",true);
     o.lsFolder=read(L"lsFolder");
     if(!fs::path(o.lsFolder).is_absolute())o.lsFolder.clear();
-    o.frameStyle=num(L"frame",0,0,2);
+    auto& b=o.backdrop;
+    b.style=num(L"frame",0,0,5);
+    b.video=num(L"subjectScale",90,20,100);b.zoom=num(L"pageScale",100,20,300);
+    b.x=num(L"subjectX",50,0,100);b.y=num(L"subjectY",50,0,100);
+    b.bx=num(L"pageX",50,0,100);b.by=num(L"pageY",50,0,100);
+    b.radius=num(L"subjectCorner",19,0,100);
+    int w=num(L"canvasWidth",0,0,4096),h=num(L"canvasHeight",0,0,4096);
+    if(Backdrop::canvasValid(w,h)){b.width=w;b.height=h;}
+    if(b.external())b.file=read(L"pageFile");
+    o.wallFolder=read(L"wallFolder");
     o.systemLevel=num(L"sysGain",85,0,150); o.micLevel=num(L"micGain",100,0,200);
     o.toolbar=flag(L"toolbar",true); o.shortcuts=flag(L"shortcuts",true);
     o.stopOnLock=flag(L"lock",true); o.gpu=flag(L"gpu",true); o.autoSmooth=flag(L"autoSmooth",false);
@@ -155,9 +169,15 @@ void saveOptions(const Options& o) {
     n(L"limit",o.limitMinutes); n(L"system",o.loopback); n(L"mic",o.mic); n(L"camera",o.camera);
     n(L"corner",o.corner); n(L"cameraSize",o.cameraSize); n(L"mirror",o.mirror);
     n(L"cursor",o.cursor); n(L"ripple",o.ripple); n(L"follow",o.follow); n(L"zoom",o.zoomPercent);
-    n(L"studio",o.studio);n(L"editCursor",o.editCursor); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
+    n(L"chooseAfter",o.review);n(L"studio",o.studio);n(L"editCursor",o.editCursor); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
     n(L"flowScale",o.flowScale); add(L"lsFolder",o.lsFolder);
-    n(L"frame",o.frameStyle); n(L"sysGain",o.systemLevel); n(L"micGain",o.micLevel);
+    auto& b=o.backdrop;
+    n(L"frame",b.style);n(L"subjectScale",b.video);n(L"pageScale",b.zoom);
+    n(L"subjectX",b.x);n(L"subjectY",b.y);n(L"pageX",b.bx);n(L"pageY",b.by);
+    n(L"canvasWidth",b.width);n(L"canvasHeight",b.height);
+    n(L"subjectCorner",b.radius);add(L"pageFile",b.external()?b.file.wstring():L"");
+    add(L"wallFolder",o.wallFolder.wstring());
+    n(L"sysGain",o.systemLevel); n(L"micGain",o.micLevel);
     n(L"toolbar",o.toolbar); n(L"shortcuts",o.shortcuts); n(L"lock",o.stopOnLock); n(L"gpu",o.gpu); n(L"autoSmooth",o.autoSmooth);
     for (size_t i=0;i<o.keys.size();i++) n(L"key"+to_wstring(i),o.keys[i]);
     std::ofstream file(temp,std::ios::binary|std::ios::trunc);
@@ -306,9 +326,10 @@ Image readPng(const fs::path& p,int cap,Dims* actual) {
     check_hresult(decoder->GetFrame(0,frame.put()));
     UINT w{},h{};
     check_hresult(frame->GetSize(&w,&h));
-    if (!w || !h || w>32768 || h>32768) fail(L"无效的图片尺寸。");
+    if (!w || !h || w>32768 || h>32768 || UINT64(w)*h>120'000'000) fail(L"无效的图片尺寸。");
     if (actual) *actual={int(w),int(h)};
     auto size=cap?fit({int(w),int(h)},cap,false):Dims{int(w),int(h)};
+    if(!size.w || !size.h)fail(L"图片的宽高比例无效。");
     com_ptr<IWICBitmapScaler> scaler;
     check_hresult(f->CreateBitmapScaler(scaler.put()));
     check_hresult(scaler->Initialize(frame.get(),size.w,size.h,WICBitmapInterpolationModeFant));
@@ -341,7 +362,7 @@ FrameFormat displayLayout(IMFMediaType* type,Dims preferred) {
         fmt.crop={0,0,preferred.w,preferred.h};
     return fmt;
 }
-Image sampleBgra(IMFSample* smp,Dims size,int stride,int cap,RECT visible) {
+Image sampleBgra(IMFSample* smp,Dims size,int stride,int cap,RECT visible,Image im) {
     if (size.w<1 || size.h<1 || size.w>16384 || size.h>16384) fail(L"无效的视频画面尺寸。");
     com_ptr<IMFMediaBuffer> buff;
     check_hresult(smp->ConvertToContiguousBuffer(buff.put()));
@@ -367,7 +388,8 @@ Image sampleBgra(IMFSample* smp,Dims size,int stride,int cap,RECT visible) {
         size=sizeOf(visible);
     }
     Dims dst=cap?fit(size,cap,false):size;
-    Image im{dst.w,dst.h,vector<BYTE>(size_t(dst.w)*dst.h*4)};
+    im.w=dst.w;im.h=dst.h;
+    im.bgra.resize(size_t(dst.w)*dst.h*4);
     for (int y=0;y<dst.h;y++) {
         const auto* src=reinterpret_cast<const UINT*>(row+ptrdiff_t(y*size.h/dst.h)*step);
         auto* dest=reinterpret_cast<UINT*>(im.bgra.data())+size_t(y)*dst.w;
@@ -441,4 +463,3 @@ Image readVideo(const fs::path& p,Tick when,int cap,Clip* info) {
     fail(L"视频中没有可读取的画面。");
 }
 } // namespace qf
-

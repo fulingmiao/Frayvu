@@ -8,7 +8,7 @@ constexpr auto right=Align::Right;
 const wchar_t* qualityNames[]={L"节省空间",L"均衡",L"精细"};
 const wchar_t* corners[]={L"左上",L"右上",L"左下",L"右下"};
 const wchar_t* sizes[]={L"小",L"中",L"大"};
-const wchar_t* borders[]={L"原画面",L"青山",L"暮光"};
+const wchar_t* borders[]={L"原画面",L"青山",L"暮光",L"图片背景",L"视频背景",L"墨色"};
 wstring preset(int v) {
     switch(v) {case 1280:return L"720p";case 1920:return L"1080p";case 2560:return L"1440p";case 3840:return L"4K";default:return L"原分辨率";}
 }
@@ -59,6 +59,8 @@ void App::paint(HDC dc,int w,int h,float forced) {
     case Page::Convert:convert();break;
     case Page::Engine:engine();break;
     case Page::Studio:studio();break;
+    case Page::TipImage:pointerPage();break;
+    case Page::Decor:if(decor.sizing)canvasSizePage();else if(decor.gallery)galleryPage();else decorPage();break;
     case Page::Gif:gifPage();break;
     case Page::Exporting:progress();break;
     case Page::Countdown:countdown();break;
@@ -167,9 +169,16 @@ void App::home() {
     if (hot) c.stroke(scene.inset(.8f),14,0x32a590,1.3f,.76f);
     float size=win?17.5f:20;
     float nameW=std::min(185.f,c.measure(name,size,650)+3);
-    c.text(name,{44,144,nameW,36},size,0x113f3b,650);
-    c.symbol(win?Mark::Next:full?Mark::Drop:Mark::Refresh,51+nameW,155,15,ink::accent);
-    c.text(description+L"   ·   "+dimsText(target.size()),{44,181,210,27},13,0x43736c,450);
+    c.text(name,{44,135,nameW,36},size,0x113f3b,650);
+    c.symbol(win?Mark::Next:full?Mark::Drop:Mark::Refresh,51+nameW,146,15,ink::accent);
+    c.text(description+L"   ·   "+dimsText(target.size()),{44,169,210,27},13,0x43736c,450);
+    auto hint=opt.reviewFirst()?L"录后选择 · 记录指针轨迹":opt.studio?L"精简生成 · 记录指针轨迹":
+        opt.follow?L"实时放大 · 直接录入视频":L"直接录制 · 不存指针轨迹";
+    Box state{37,196,c.measure(hint,11.8f,550)+35,26};
+    bool overMode=link(state,L"选择录制方式，录后可改放大时间和鼠标图案",[this,state]{recordingModes(state);});
+    c.box(state,7,overMode?0xffffff:0xfcfffe,overMode?.92f:.64f);
+    c.text(hint,{44,196,state.w-27,26},11.8f,overMode?ink::title:ink::accent,550);
+    c.symbol(Mark::Drop,state.right()-20,203,12,ink::accent);
     constexpr Mark inputIcons[]={Mark::Speaker,Mark::Microphone,Mark::Camera};
     constexpr const wchar_t* inputNames[]={L"系统声音",L"麦克风",L"摄像头"};
     bool* flags[]={&opt.loopback,&opt.mic,&opt.camera};
@@ -198,13 +207,13 @@ void App::home() {
         c.text(label,{px+23,r.y,len+3,r.h},13,tint,500);
         c.symbol(Mark::Drop,px+len+29,r.cy()-6.5f,13,tint);
     };
-    const auto sizeOut=fit(target.size(),opt.maxSide);
+    const auto sizeOut=opt.studio?fit(target.size(),opt.maxSide):opt.backdrop.output(fit(target.size(),opt.maxSide));
     wstring resolution=to_wstring(sizeOut.w)+L"×"+to_wstring(sizeOut.h);
     if (sizeOut.w==opt.maxSide && sizeOut.h*16==sizeOut.w*9) resolution=preset(opt.maxSide);
-    const auto quality=opt.autoSmooth && opt.fps<60 ? to_wstring(opt.fps)+L" → 60 帧":resolution+L" · "+to_wstring(opt.fps)+L" 帧";
-    option({18,351,165,36},Mark::Quality,quality,[this]{enter(Page::Settings);},opt.autoSmooth && opt.fps<60);
+    const auto quality=!opt.reviewFirst() && opt.autoSmooth && opt.fps<60 ? to_wstring(opt.fps)+L" → 60 帧":resolution+L" · "+to_wstring(opt.fps)+L" 帧";
+    option({18,351,165,36},Mark::Quality,quality,[this]{enter(Page::Settings);},!opt.reviewFirst() && opt.autoSmooth && opt.fps<60);
     c.box({186,362,1,14},0,0xd6e0df);
-    option({191,351,124,36},Mark::Focus,L"自动放大",[this]{enter(Page::Effects);},opt.studio||opt.follow||opt.frameStyle);
+    option({191,351,124,36},Mark::Focus,L"放大与背景",[this]{enter(Page::Effects);},opt.studio||opt.follow||opt.backdrop.style);
     c.box({319,362,1,14},0,0xd6e0df);
     Box timer{323,351,113,36};
     option(timer,Mark::Timer,opt.countdown?seconds(opt.countdown):L"无延时",[this,timer]{
@@ -268,7 +277,14 @@ void App::settings() {
     row(311,L"自动停止",opt.limitMinutes?to_wstring(opt.limitMinutes)+L" 分钟":L"不限时",
         [this]{menuValue({220,319,190,44},opt.limitMinutes,{0,1,3,5,10,15,30,45,60,90,120,180},
             {L"不限时",L"1 分钟",L"3 分钟",L"5 分钟",L"10 分钟",L"15 分钟",L"30 分钟",L"45 分钟",L"60 分钟",L"90 分钟",L"120 分钟",L"180 分钟"});});
-    row(359,L"录完自动补到 60 帧",L"",[this]{opt.autoSmooth=!opt.autoSmooth;store();},&opt.autoSmooth);
+    if(opt.reviewFirst()) {
+        row(359,L"录完补帧",L"先选效果再导出",[this]{
+            beginMenu({120,359,294,44},{{L"先选效果，再按原帧率或 60 帧导出",true},
+                {L"精简生成镜头，自动补到 60 帧",false},{L"直接录制，自动补到 60 帧",false}},[this](int i){
+                if(i){opt.studio=i==1;opt.editCursor=opt.studio;opt.follow=opt.review=false;opt.autoSmooth=true;store();}
+            });
+        });
+    } else row(359,L"录完自动补到 60 帧",L"",[this]{opt.autoSmooth=!opt.autoSmooth;store();},&opt.autoSmooth);
     row(407,L"补帧引擎",opt.engine?L"LSFG":L"轻帧内置",[this]{openEngine();});
     row(455,L"更多设置",L"悬浮条、快捷键等",[this]{enter(Page::More);});
 }
@@ -323,7 +339,7 @@ void App::advanced() {
     canvas.card({22,315,410,172});
     canvas.symbol(Mark::Logo,41,334,32,ink::accent);
     canvas.text(L"轻帧录屏",{85,332,155,34},16,ink::title,650);
-    canvas.text(L"v1.2.0",{322,333,88,33},12.5f,ink::muted,450,right);
+    canvas.text(L"v1.3.0",{322,333,88,33},12.5f,ink::muted,450,right);
     canvas.text(L"视频和截图只保存在你选择的文件夹。\n录制采用 Windows 图形捕获，视频使用 H.264 编码，声音保存为 AAC。补帧在本机完成。",
         {41,374,368,94},13,ink::muted,400,Align::Left,true);
 }
@@ -343,38 +359,58 @@ void App::shortcuts() {
         {28,333,398,85},13,ink::muted,400,Align::Left,true);
     button({22,443,410,46},L"恢复默认快捷键",[this]{opt.keys=Options{}.keys;requestKey=-1;keymap();store();tell(L"快捷键已重置");});
 }
-void App::effects() {
-    header(L"自动放大与演示效果");
-    group(65,4);
-    if(opt.studio) {
-        row(65,L"鼠标指针",opt.editCursor?L"录后绘制":opt.cursor?L"直接录入":L"隐藏",[this]{
-            beginMenu({151,65,260,44},{{L"直接录入原片",!opt.editCursor && opt.cursor},
-                {L"录后绘制  ·  可调大小和样式",opt.editCursor},{L"隐藏指针",!opt.editCursor && !opt.cursor}},
-                [this](int i){opt.editCursor=i==1;opt.cursor=i!=2;store();});
-        });
-    } else row(65,L"显示鼠标指针",L"",[this]{opt.cursor=!opt.cursor;store();},&opt.cursor);
-    row(113,opt.separateCursor()?L"点击涟漪 · 可编辑":L"点击涟漪",L"",[this]{opt.ripple=!opt.ripple;store();},&opt.ripple);
-    row(161,L"点击自动放大",opt.studio?L"录后编辑":opt.follow?L"实时放大":L"关闭",[this]{
-        beginMenu({151,161,260,44},{{L"关闭",!opt.studio&&!opt.follow},{L"录后编辑  ·  保留原片",opt.studio},
-            {L"实时放大  ·  直接录入视频",opt.follow}},[this](int i){opt.studio=i==1;opt.follow=i==2;store();});
+void App::recordingModes(Box b) {
+    beginMenu(b,{{L"录后选择  ·  自己决定时间",opt.reviewFirst()},
+        {L"精简生成  ·  录后可改",opt.studio&&!opt.review},
+        {L"直接录制  ·  不存指针轨迹",!opt.studio&&!opt.follow},
+        {L"实时放大  ·  直接录入视频",opt.follow}},[this](int i){
+        opt.studio=i<2;opt.review=i==0;opt.editCursor=opt.studio;opt.follow=i==3;store();
+        if(page==Page::Home && opt.studio)tell(i?L"将保存指针轨迹，录后精简生成镜头":L"将保存指针轨迹，普通点击不会自动放大");
     });
+}
+void App::effects() {
+    header(L"放大与背景");
+    group(65,4);
+    wstring workflow=opt.studio?(opt.review?L"录后选择":L"精简生成"):opt.follow?L"实时放大":L"直接录制";
+    row(65,L"缩放方式",workflow,[this]{recordingModes({136,65,277,44});});
+    if(opt.separateCursor()){
+        auto flip=[this]{opt.cursor=!opt.cursor;store();};
+        bool hovering=link({26,116,184,42},L"录后仍可单独开关鼠标图案",flip);
+        hovering=link({362,116,66,42},L"显示鼠标图案",flip) || hovering;
+        canvas.text(L"鼠标图案 · 录后可改",{40,113,175,48},14,ink::text,500);
+        canvas.toggle({374,126,39,22},opt.cursor,hovering);
+        Box edit{213,121,142,32};
+        bool hot=link(edit,L"为今后的录制设置鼠标图片",[this]{openPointer();});
+        canvas.box(edit,8,hot?ink::hint:0xf1f6f5);
+        if(defaultPointer.art){
+            auto& im=*defaultPointer.art;
+            float ratio=21.f/std::max(im.w,im.h);
+            canvas.alphaImage(im,{228,137-im.h*ratio*.5f,im.w*ratio,im.h*ratio});
+        } else canvas.symbol(Mark::Image,226,128,18,ink::accent);
+        canvas.text(defaultPointer.art?L"默认图案":L"导入图片",{255,121,83,32},13,ink::accent,550);
+        canvas.symbol(Mark::Next,331,130,14,ink::accent);
+    } else row(113,L"显示鼠标指针",L"",[this]{opt.cursor=!opt.cursor;store();},&opt.cursor);
+    row(161,opt.separateCursor()?L"点击特效 · 录后可改":L"点击涟漪",L"",[this]{opt.ripple=!opt.ripple;store();},&opt.ripple);
     row(209,L"放大倍数",to_wstring(opt.zoomPercent)+L"%",[this]{menuValue({222,209,190,44},opt.zoomPercent,
         {125,150,175,200,250,300,400,450},{L"125%",L"150%",L"175%",L"200%",L"250%",L"300%",L"400%",L"450%"});});
-    canvas.text(L"画面背景",{25,265,400,39},14,ink::text,600);
-    for (int i=0;i<3;i++) {
-        Box card{22+i*140.f,310,130,118};
-        bool hot=link(card,borders[i],[this,i]{opt.frameStyle=i;store();});
-        canvas.card(card,12);
-        if (opt.frameStyle==i||hot) canvas.stroke(card.inset(.8f),12,ink::green,opt.frameStyle==i?1.8f:1.f);
-        Box thumb=card.inset(9); thumb.h=67;
-        if (i) canvas.gradient(thumb,6,i==1?0x164a52:0x424784,i==1?0xbde8c4:0xefbaa8);
-        Box mini=i?thumb.inset(7):thumb;
-        canvas.landscape(mini);
-        canvas.text(borders[i],{card.x,388,130,33},13,i==opt.frameStyle?ink::accent:ink::muted,500,center);
-    }
-    canvas.text(opt.separateCursor()?L"原片不含系统指针和涟漪。轨迹存入 .qfz 工程，可录后调整样式、大小与平滑度。":
-        opt.studio?L"轨迹和点击保存在 .qfz 工程。将鼠标指针改为“录后绘制”，可在编辑器中调整指针。":
-        L"点击可自动放大，背景与涟漪直接录入视频。"+(keys[2]?keytext(2)+L" 可手动放大。":L""),
+    auto& b=opt.backdrop;
+    Box bg{22,275,410,97};
+    bool hot=link(bg,L"更换壁纸，独立调整视频和背景大小",[this]{openDecor();});
+    canvas.card(bg,14,hot?0xf1fcf8:ink::paper);
+    Box miniature{35,291,111,65};
+    canvas.box(miniature,8,0x172d31);
+    drawBackdrop(miniature,b,nullptr,{},0);
+    canvas.text(L"背景与布局",{161,287,220,31},15,ink::title,600);
+    wstring summary=!b.style?L"原画面 · 可选图片或视频壁纸":
+        decor.broken?L"背景素材缺失 · 重新选择":
+        wstring(borders[b.style])+L"  ·  视频 "+to_wstring(b.video)+L"%";
+    canvas.text(summary,{161,319,229,33},13,decor.broken?ink::red:ink::muted,450);
+    canvas.symbol(Mark::Next,399,313,19,hot?ink::accent:ink::muted);
+    button({22,388,167,39},L"导入本地背景",[this]{openDecor();chooseBackdrop(0);},false,Mark::Image);
+    button({199,388,233,39},L"Wallpaper Engine",[this]{openDecor();scanWalls();},false,Mark::Library);
+    canvas.text(opt.reviewFirst()?L"原片不带指针、点击和放大。鼠标轨迹保存在工程中，录完可挑选点击、导入图案，再导出视频。":
+        opt.studio?L"普通点击至少间隔 6 秒才自动放大。轨迹保存在工程中，录完可改或关闭效果。":
+        L"点击和指针效果会直接写入视频。"+(keys[2]?keytext(2)+L" 可手动放大。":L""),
         {26,440,402,48},12.5f,ink::muted,400,Align::Left,true);
 }
 void App::sound() {
@@ -607,10 +643,7 @@ void App::gifPage() {
     bool withEdits=gifBack==Page::Studio || clip.hasProject;
     auto fx=withEdits?viewAt(desk.data,previewTime):FocusFrame{};
     if(preview){
-        c.image(preview,surface,11,false,fx.view);
-        float scaleDown=std::min(surface.w/preview.w,surface.h/preview.h);
-        Box img{surface.cx()-.5f*preview.w*scaleDown,surface.cy()-.5f*preview.h*scaleDown,
-            preview.w*scaleDown,preview.h*scaleDown};
+        Box img=drawBackdrop(surface,fx.backdrop,&preview,fx.view,previewTime);
         c.clip(img);
         c.cursorArt(img,fx);
         for(unsigned i=0;i<fx.count;i++){
@@ -630,7 +663,7 @@ void App::gifPage() {
     }
     link({22,212,410,50},L"拖动两端调整导出范围",[]{});
     group(266,3);
-    row(266,L"画面尺寸",dimsText(fit(clip.size,gifSettings.maxSide,false)),[this]{
+    row(266,L"画面尺寸",dimsText(fit(fx.backdrop.output(clip.size),gifSettings.maxSide,false)),[this]{
         menuValue({200,266,216,44},gifSettings.maxSide,{480,720,960,1280,1920},
             {L"长边 480 像素",L"长边 720 像素",L"长边 960 像素",L"长边 1280 像素",L"长边 1920 像素"});
     });
