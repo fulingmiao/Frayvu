@@ -172,6 +172,59 @@ void turningWithOverlay(Device& d){
     rig.mixer.draw(rig.view.get(),.5f);
     expect(rig.finish()==other,"old motion leaked after discontinuity");
 }
+// A dim independently moving object in front of a rotating textured wall.
+// The translucent bar is fixed to the screen. Its background still moves.
+void parallaxDuringTurn(Device& d){
+    const Size s{976,544};
+    auto scene=[&](int tick){
+        float angle=(tick-4)*.05f,cs=std::cos(angle),sn=std::sin(angle);
+        Pixels p(s.pixels());
+        for(int y=0;y<s.h;y++)for(int x=0;x<s.w;x++){
+            float u=(x+.5f-s.w*.5f)/s.w,v=(y+.5f-s.h*.5f)/s.w;
+            float depth=.54f*cs-u*sn;
+            int i=int(2200+745*(cs*u+.54f*sn)/depth);
+            int j=int(1900+745*v/depth);
+            int l=23+int(paper(i/37,j/41)&127);
+            if(i%37<2 || j%41<2)l=21;
+            int dx=x-(681+tick*2),dy=y-(350-tick);
+            if(dx*dx+4*dy*dy<120*120)
+                l=23+int(paper((dx+150)/21,(dy+80)/14)&15);
+            if(x>=121 && x<852 && y>=430 && y<476){
+                l=12+l/5;
+                if(y>=442 && y<461 && (x%73)<22)l=(x%7)<3?201:72;
+            }
+            p[y*s.w+x]=0xff000000u|uint32_t(l)*0x10101u;
+        }
+        return p;
+    };
+    SurfaceTest rig(d,s,Options{});
+    rig.set(scene(0),true);
+    double foreground=0,bar=0,background=0;
+    int turns=0;
+    for(int step=1;step<=4;step++){
+        int tick=2*step-1;
+        expect(rig.set(scene(tick+1))==Change::Normal,"parallax mistaken for cut");
+        turns+=rig.mixer.analyze();
+        rig.mixer.draw(rig.view.get(),.5f);
+        auto out=rig.finish(),ref=scene(tick);
+        auto mae=[&](int x0,int y0,int w,int h){
+            long long error=0;
+            for(int y=y0;y<y0+h;y++)for(int x=x0;x<x0+w;x++){
+                int i=y*s.w+x;
+                error+=std::abs(int(out[i]&255)-int(ref[i]&255));
+            }
+            return double(error)/(w*h);
+        };
+        foreground+=mae(570+2*tick,313-tick,222,74);
+        bar+=mae(127,434,719,38);
+        background+=mae(110,36,720,218);
+    }
+    printf("mixed motion %d/4 foreground %.3f panel %.3f wall %.3f\n",
+           turns,foreground/4,bar/4,background/4);
+    expect(turns>=3 && background/4<9.,"perspective background lost");
+    expect(foreground/4<5.,"foreground was shifted with the wall");
+    expect(bar/4<7.5,"translucent panel ghosted during rotation");
+}
 void thinForeground(Device& d){
     // Exercise the public renderer on flat backgrounds. The old midpoint
     // search could match identical background on both sides of a moving line.
@@ -330,7 +383,7 @@ int wmain(int argc,wchar_t** argv){
         Device d;d.init();
         printf("GPU %s\n",winrt::to_string(d.name).c_str());
         if(argc>1){files(d,argv[1],argc>2?_wtoi(argv[2]):0,argc>3?argv[3]:L".");return 0;}
-        smoke(d);thinForeground(d);turningWithOverlay(d);
+        smoke(d);thinForeground(d);turningWithOverlay(d);parallaxDuringTurn(d);
         if(GetEnvironmentVariableW(L"LIVE_SMOKE",nullptr,0))return 0;
         for(Size s:std::array<Size,3>{{{1280,720},{1920,1080},{2560,1600}}})
             for(Quality q:{Quality::Adaptive,Quality::Fast,Quality::Fine})speed(d,s,q,2);

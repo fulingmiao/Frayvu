@@ -50,7 +50,13 @@ float4 fixedMask(V v):SV_TARGET {
     float olderSupport=screenSpace.SampleLevel(edges,p,2.6).x;
     float persistent=(1-smoothstep(.056,.135,stationary))*max(prev*.975,olderSupport*.75);
     float history=max(fixedNow*(hasHistory>.5?.44+.56*saturate(prev*1.8+olderSupport):1),persistent);
-    return float4(history,anchor,direct,1);
+    // A nearly stationary patch can still be moving independently of the camera.
+    // Ask for evidence against both projections. Missing border data must not
+    // count as such evidence. Exclude already identified screen overlays.
+    float residual=min(olderError,newerError)-.85*stationary;
+    float independent=(inside(a)&&inside(b))?smoothstep(.005,.036,residual):0;
+    independent*=1-smoothstep(.09,.80,max(history,anchor));
+    return float4(history,anchor,independent,1);
 }
 float2 cell(float2 p){return vectors.SampleLevel(edges,(p+.5)/grid,0).xy;}
 float sampleCost(float2 a,float2 b,float2 offs) {
@@ -374,22 +380,32 @@ float4 synth(V v):SV_TARGET {
         bool la=inside(a),lb=inside(b);
         float sA=screenSpace.SampleLevel(edges,a,1).x;
         float sB=screenSpace.SampleLevel(edges,b,1).x;
-        float cA=screenSpace.SampleLevel(edges,a,3.3).x;
-        float cB=screenSpace.SampleLevel(edges,b,3.3).x;
+        float4 patchA=screenSpace.SampleLevel(edges,a,3.3);
+        float4 patchB=screenSpace.SampleLevel(edges,b,3.3);
+        float cA=patchA.x,cB=patchB.x;
         [branch]if(!la || !lb){
             float sm=la?sA:sB,cm=la?cA:cB;
             float3 one=la?l:r;
             [branch]if(sm+cm>.68 && cm>.18)return float4(fillEdge(la?a:b,la,one),1);
             return float4(one,1);
         }
-        float margin=(sA-sB)*.54+(cA-cB)*.46;
-        if(cA>.20 && (margin>.115||sA>.66))return float4(r,1);
-        if(cB>.20 && (margin<-.115||sB>.66))return float4(l,1);
-        if(sA>.06 && fixedLine(a,l,B(a,0)))return float4(r,1);
-        if(sB>.06 && fixedLine(b,A(b,0),r))return float4(l,1);
-        float disagreement=err(A(a,2.8),B(b,2.8));
-        if(disagreement<.034 || fit>.83)
-            return float4(lerp(l,r,phase),1);
+
+        // Check the output patch and both source patches, otherwise a
+        // foreground object can be duplicated beside its original outline.
+        // Wide turns expose more background, so demand stronger evidence
+        // before handing a patch back to the local motion field.
+        float independent=max(farM.z,max(patchA.z,patchB.z));
+        float threshold=.02+.15*smoothstep(.065,.18,length(a-b));
+        [branch] if(independent<threshold){
+            float margin=(sA-sB)*.54+(cA-cB)*.46;
+            if(cA>.20 && (margin>.115||sA>.66))return float4(r,1);
+            if(cB>.20 && (margin<-.115||sB>.66))return float4(l,1);
+            if(sA>.06 && fixedLine(a,l,B(a,0)))return float4(r,1);
+            if(sB>.06 && fixedLine(b,A(b,0),r))return float4(l,1);
+            float disagreement=err(A(a,2.8),B(b,2.8));
+            if(disagreement<.034 || fit>.83)
+                return float4(lerp(l,r,phase),1);
+        }
     }
     float2 pos=v.p.xy;
     // Trust the intermediate camera only when it explains the background.
