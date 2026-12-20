@@ -15,6 +15,7 @@ struct Pattern{
     HWND h{};
     int index{};
     Size size;
+    bool framed=GetEnvironmentVariableW(L"LIVE_FRAMED",nullptr,0)>0;
     vector<uint32_t> pixels;
     std::ifstream input;
     bool streaming{};
@@ -57,7 +58,9 @@ struct Pattern{
             if(y>=84 && y<108)value=x%108<5?0xfffafafau:0xff0c0c0cu;
             pixels[size_t(y)*(s.w+660)+x]=value;
         }
-        SetWindowPos(h,HWND_BOTTOM,16,24,s.w,s.h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        RECT bounds{0,0,s.w,s.h};
+        if(framed)AdjustWindowRectExForDpi(&bounds,WS_OVERLAPPEDWINDOW,FALSE,0,GetDpiForWindow(h));
+        SetWindowPos(h,HWND_BOTTOM,16,24,width(bounds),height(bounds),SWP_NOACTIVATE|SWP_SHOWWINDOW);
         draw();
     }
     void draw(){
@@ -106,7 +109,7 @@ struct Pattern{
         WNDCLASSW wc{};wc.lpszClassName=L"FrayvuLive.Test.Pattern";wc.hInstance=app;
         wc.lpfnWndProc=DefWindowProcW;
         RegisterClassW(&wc);
-        h=CreateWindowExW(0,wc.lpszClassName,L"Frayvu Live · 本地捕获自测",WS_POPUP,
+        h=CreateWindowExW(0,wc.lpszClassName,L"Frayvu Live · 本地捕获自测",framed?WS_OVERLAPPEDWINDOW:WS_POPUP,
             16,24,s.w,s.h,nullptr,nullptr,app,nullptr);
         expect(h!=nullptr,L"创建测试源失败");
         prepare(s);pump();
@@ -134,6 +137,9 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
     auto sink=player->testSink();
     bool seen=false,changed=false,aligned=false,hit=false;
     bool verify=GetEnvironmentVariableW(L"LIVE_OBSERVE",nullptr,0)>0;
+    bool rest=!file && GetEnvironmentVariableW(L"LIVE_IDLE",nullptr,0)>0;
+    bool testFocus=GetEnvironmentVariableW(L"LIVE_FOCUS",nullptr,0)>0;
+    bool staleCleared=false,resumed=false;
     int frames=0;
     std::thread inspect;
     AtExit cleanup{[&]{if(inspect.joinable())inspect.join();}};
@@ -144,8 +150,10 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
         pump();
         auto t=now();
         if(t>=next){
-            pattern.index++;pattern.draw();
-            if(!file && pattern.index%5==0)pattern.draw();
+            if(!rest || t-start<times*.63 || t-start>times*.63+1.15){
+                pattern.index++;pattern.draw();
+                if(!file && pattern.index%5==0)pattern.draw();
+            }
             next+=1./fps;
             if(t-next>.05)next=t+1./fps;
         }
@@ -153,7 +161,10 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
             pattern.prepare({w+112,h+48});changed=true;
         }
         player->position();
+        if(rest && t-start>times*.63+.75 && t-start<times*.63+1.15 && !IsWindowVisible(sink))
+            staleCleared=true;
         if(IsWindowVisible(sink)){
+            if(staleCleared && t-start>times*.63+1.3)resumed=true;
             seen=true;
             if(!firstVisible)firstVisible=t;
             if(verify && !inspect.joinable() && t-firstVisible>1.1){
@@ -166,7 +177,8 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
                 });
             }
             RECT r{};GetWindowRect(sink,&r);
-            if(!resize || changed)aligned=width(r)==pattern.size.w && height(r)==pattern.size.h && r.left==16 && r.top==24;
+            POINT p{};ClientToScreen(pattern.h,&p);
+            if(!resize || changed)aligned=width(r)==pattern.size.w && height(r)==pattern.size.h && r.left==p.x && r.top==p.y;
             auto ex=GetWindowLongPtrW(sink,GWL_EXSTYLE);
             hit=(ex&WS_EX_TRANSPARENT) && (ex&WS_EX_LAYERED) && (ex&WS_EX_NOACTIVATE)
                  && SendMessageW(sink,WM_NCHITTEST,0,MAKELPARAM(90,90))==HTTRANSPARENT;
@@ -185,7 +197,12 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
     }
     if(inspect.joinable())inspect.join();
     double stop=now();
-    if(resize)ShowWindow(pattern.h,SW_HIDE);
+    if(testFocus){
+        expect(!foreground(WindowRef::from(pattern.h)),L"自测需要在后台进行");
+        player->testRequireFocus();player->position();
+        expect(!IsWindowVisible(sink),L"焦点离开后显示层未立即清除");
+    }
+    else if(resize)ShowWindow(pattern.h,SW_HIDE);
     else player->cancel();
     while(now()-stop<2 && !player->finished()){
         pump();player->position();Sleep(1);
@@ -208,6 +225,8 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
     expect(!verify || frames>=25,L"未看到可靠的输出图像");
     expect(stopped && !IsWindow(sink),L"退出未完成");
     expect(seen && aligned && hit,L"显示层位置或输入穿透异常");
+    printf("geometry frame %d, focus %d, idle clear %d resume %d\n",pattern.framed,testFocus,staleCleared,resumed);
+    expect(!rest || (staleCleared && resumed),L"未能从静止画面恢复");
     expect(!resize || r.resizes>0,L"没有收到尺寸变化");
     expect(r.totalFrames>fps && r.generated>fps/2 && ticks>0,L"实时插帧不足");
 }

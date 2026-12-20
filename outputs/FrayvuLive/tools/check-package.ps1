@@ -1,4 +1,4 @@
-param([string]$Package="work\live\FrayvuLive-test.msi")
+param([string]$Package="$PSScriptRoot\..\build\FrayvuLive-1.0.0-x64.msi")
 $ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @"
 using System;
@@ -34,7 +34,11 @@ public static class InspectLiveMsi
      }
      if(late)Verify(MsiSetProperty(h,"DESKTOPLINK",desktop),"set");
      Console.Write(" OS "+Read(h,"OSBUILD")+" x64 "+Read(h,"VersionNT64")+"  v"+Read(h,"ProductVersion")+" ");
-     Console.Write(Read(h,"INSTALLFOLDER").EndsWith(@"\Frayvu Live\")&&Read(h,"INSTALLFOLDER")==Read(h,"ARPINSTALLLOCATION")?"folder ok  ":"bad folder  ");
+     if(!Read(h,"INSTALLFOLDER").EndsWith(@"\Frayvu Live\") || Read(h,"INSTALLFOLDER")!=Read(h,"ARPINSTALLLOCATION"))
+        throw new Exception("Unexpected install folder");
+     if(Read(h,"ProductName")!="Frayvu Live" || Read(h,"UpgradeCode")!="{F0F82099-0765-451A-B44E-B6279E4FC28E}")
+        throw new Exception("Unexpected product identity");
+     Console.Write("folder ok  ");
      if(!String.IsNullOrEmpty(Read(h,"ALLUSERS")))throw new Exception("User scope expected");
      foreach(var key in new[]{"App","StartEntry","DeskEntry"}) {
        int init,action;Verify(MsiGetComponentState(h,key,out init,out action),key);
@@ -55,3 +59,4 @@ public static class InspectLiveMsi
 $path=(Resolve-Path -LiteralPath $Package).Path
 foreach($desktop in @('1','','0')) { [InspectLiveMsi]::Run($path,$desktop,$false) }
 [InspectLiveMsi]::Run($path,'',$true)
+"PASS user scope, identity, OS requirements and optional shortcut"

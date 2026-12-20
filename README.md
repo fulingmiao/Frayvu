@@ -1,8 +1,16 @@
 # Frayvu
 
+## Frayvu Live　实时窗口补帧
+
+[使用与构建](outputs/FrayvuLive/README.md) · [验证记录](outputs/FrayvuLive/docs/验证记录.md) · [Windows x64 安装包](outputs/FrayvuLive-1.0.0-x64.msi)
+
+独立运行。支持 2、3、4 倍和目标帧率，可按应用选择补帧显卡。默认用 **Ctrl + Alt + G** 启停，**Ctrl + Shift + End** 紧急停止。首个版本可用 Git 标签 `live-v1.0.0` 回退。
+
+## Frayvu　录屏与剪辑
+
 [项目源码与构建方法](outputs/QingFrame/README.md) · [使用说明](outputs/使用说明.md) · [测试记录](outputs/QingFrame/docs/测试记录.md)
 
-`main` 保存已验证的项目。源码位于 `outputs/QingFrame/`，包括 Windows 安装项目、测试和文档。安装包、录屏文件、测试素材、临时构建目录及单独的发布 ZIP 留在 Git 之外。文档里部分示例和安装包链接指向本地交付文件，在单独检出的历史目录中可能不可用。
+录屏版的源码位于 `outputs/QingFrame/`，包括 Windows 安装项目、测试和文档。安装包、录屏文件、测试素材与临时构建目录留在 Git 之外。文档里部分示例和安装包链接指向本地交付文件，在单独检出的历史目录中可能不可用。
 
 ## 1.7.0 白板课件与录制快捷键
 

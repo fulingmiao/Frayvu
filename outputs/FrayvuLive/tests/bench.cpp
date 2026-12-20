@@ -93,7 +93,34 @@ void smoke(Device& d){
     t.mixer.draw(t.view.get(),1);
     expect(t.finish()==white,"cut passthrough");
     t.mixer.lightweight(true);expect(t.mixer.light(),"flow profile");
-    printf("PASS pan, endpoints, duplicates, scene cut, HUD\n");fflush(stdout);
+    Pixels dull(s.pixels()),light(s.pixels()),middle(s.pixels());
+    for(int y=0;y<s.h;y++)for(int x=0;x<s.w;x++){
+        int k=y*s.w+x;
+        unsigned char value=BYTE(16+((x/27*11+y/38*27)%75));
+        dull[k]=0xff000000u+value*0x10101u;
+        light[k]=dull[k]+0x545454u;
+        middle[k]=dull[k]+0x2a2a2au;
+    }
+    t.set(dull,true);
+    expect(t.set(light)==Change::Normal,"exposure mistaken for cut");
+    t.mixer.analyze();t.mixer.draw(t.view.get(),.5f);
+    expect(diff(t.finish(),middle,s)<1.2,"lighting interpolation");
+    for(int level:{50,75,100}){
+        Options manual;manual.analysis=level;manual.camera=false;
+        SurfaceTest u(d,s,manual);
+        u.set(a);u.set(b);expect(!u.mixer.analyze(),"camera disabled");
+        u.mixer.draw(u.view.get(),.5f);
+        auto half=u.finish();
+        expect(u.mixer.scale()==level && half!=a && half!=b,"manual motion scale");
+        expect(u.set(b)==Change::Still,"duplicate interrupted pair");
+        u.mixer.draw(u.view.get(),.5f);
+        expect(u.finish()==half,"duplicate changed pair");
+        u.mixer.draw(u.view.get(),1);
+        expect(u.finish()==b,"manual endpoint");
+        u.mixer.lightweight(true);
+        expect(u.mixer.scale()==level,"manual scale changed under load");
+    }
+    printf("PASS pan, endpoints, duplicates, scene cut, exposure, HUD, manual scales\n");fflush(stdout);
 }
 void speed(Device& d,Size s,Quality q,int multiplier){
     Options o;o.quality=q;
@@ -113,7 +140,9 @@ void speed(Device& d,Size s,Quality q,int multiplier){
     std::sort(samples.begin(),samples.end());
     printf("%dx%d @ %d profile %d scale %d: %.2f p50, %.2f p95 ms per input\n",s.w,s.h,multiplier,int(q),t.mixer.scale(),samples[n/2],samples[19*n/20]);fflush(stdout);
 }
-void files(Device& d,const wchar_t* list,int quality) {
+void files(Device& d,const wchar_t* list,int quality,const wchar_t* output) {
+    auto folder=std::filesystem::path(output);
+    std::filesystem::create_directories(folder);
     Options o;o.quality=Quality(std::clamp(quality,0,2));
     std::ifstream todo{std::filesystem::path(list)};
     expect(todo.good(),"list load");
@@ -123,7 +152,7 @@ void files(Device& d,const wchar_t* list,int quality) {
         Size size{width,height};expect(size.valid() && n>=2,"size");
         Pixels p(size.pixels());SurfaceTest t(d,size,o);
         std::ifstream src(base+".bgra",std::ios::binary);expect(src.good(),"open input");
-        std::ofstream dst(base+".out",std::ios::binary);expect(dst.good(),"open output");
+        std::ofstream dst(folder/std::filesystem::path(base+".out").filename(),std::ios::binary);expect(dst.good(),"open output");
         int turn=0,cuts=0,still=0;
         for(int j=0;j<n;j++){
             src.read(reinterpret_cast<char*>(p.data()),p.size()*4);expect(src.good(),"read");
@@ -145,7 +174,7 @@ int wmain(int argc,wchar_t** argv){
         AtExit end{[]{winrt::uninit_apartment();}};
         Device d;d.init();
         printf("GPU %s\n",winrt::to_string(d.name).c_str());
-        if(argc>1){files(d,argv[1],argc>2?_wtoi(argv[2]):0);return 0;}
+        if(argc>1){files(d,argv[1],argc>2?_wtoi(argv[2]):0,argc>3?argv[3]:L".");return 0;}
         smoke(d);
         for(Size s:std::array<Size,3>{{{1280,720},{1920,1080},{2560,1600}}})
             for(Quality q:{Quality::Adaptive,Quality::Fast,Quality::Fine})speed(d,s,q,2);

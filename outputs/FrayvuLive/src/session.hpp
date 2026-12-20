@@ -20,7 +20,8 @@ class Playback {
     std::atomic<uint64_t> latestSize{0};
     Shared result;
     RECT placed{};
-    bool visible{},checkFocus{true};
+    bool visible{};
+    std::atomic<bool> checkFocus{true};
     void run(Options options);
     void ready(Size s);
 public:
@@ -36,6 +37,7 @@ public:
     WindowRef target()const{return source;}
 #ifdef LIVE_TEST
     HWND testSink()const{return sink;}
+    void testRequireFocus(){checkFocus=true;}
     static uint64_t testSignature(const BYTE* pixels,UINT pitch);
     static int testVisual(HWND window,int ms,const vector<uint64_t>& sourceSignatures);
 #endif

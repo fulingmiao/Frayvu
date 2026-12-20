@@ -119,14 +119,15 @@ float shiftCost(V v):SV_TARGET {
         if(!inside(q+delta) || !inside(q-delta))continue;
         // A moving object may have a wide uniform interior. Penalize
         // candidates that align only its changing edges and miss the body.
-        cost+=.11*(min(.15,err(A(q,1.65),B(q+delta,1.65)))+
+        cost+=.052*(min(.15,err(A(q,1.65),B(q+delta,1.65)))+
                     min(.15,err(B(q,1.65),A(q-delta,1.65))));
         if(before<.055)continue;
         valid++;
         raw+=min(.34,before);
         cost+=min(.34,err(a,B(q+delta,0)))+min(.34,err(b,A(q-delta,0)));
     }
-    return valid>=14 && valid>=total*.58 ? cost/max(.001,2*raw):1;
+    if(valid<14 || valid<total*.42)return 1;
+    return cost/max(.001,2*raw)+.022*(1-valid/max(1.,total));
 }
 float4 realFrame(V v):SV_TARGET {return float4(B(v.uv,0),1);}
 float4 badge(V v):SV_TARGET {
@@ -168,8 +169,14 @@ float4 synth(V v):SV_TARGET {
         // a neighbourhood so two white gaps cannot erase a scrolling glyph.
         float held=err(ra,rb)+err(A(uv,2),B(uv,2))+err(A(uv,3.8),B(uv,3.8));
         float moved=err(ca,cb)+err(A(x,2),B(y,2))+err(A(x,3.8),B(y,3.8));
-        if(held<.028 && moved>.031 && err(ca,cb)>.016)return float4(rb,1);
-        if(err(ca,cb)<.006 && moved<.14)return float4(lerp(ca,cb,phase),1);
+        // A moving stroke may land exactly in the gap between its two
+        // original locations. Preserve it when both projected samples and
+        // the nearby moving texture agree.
+        if(held<.028 && moved>.031){
+            float near=err(A(uv+motion*.5,0),B(uv+motion*.5,0))+
+                       err(A(uv-motion*.5,0),B(uv-motion*.5,0));
+            if(near<.06 || err(ca,cb)>.016)return float4(rb,1);
+        }
         if(!inside(x))return float4(cb,1);
         if(!inside(y))return float4(ca,1);
         [branch] if(moved>.04) {
@@ -188,15 +195,22 @@ float4 synth(V v):SV_TARGET {
     float2 a=uv,b=uv;
     if(hasPose>.5){a=project(uv,toOld);b=project(uv,toNew);}
     float2 pos=v.p.xy;
+    // Trust the intermediate camera only when it explains the background.
+    // Local objects use the unrotated estimate as another candidate.
+    float2 middle=hasPose>.5 && phase!=.5?project(uv,midOld)*size:pos;
     float2 initial=pos/spacing;
     float4 d=vectors.SampleLevel(edges,initial/grid,0);
-    if(phase!=.5)initial=(pos+(.5-phase)*d.xy)/spacing;
+    if(phase!=.5)initial=(middle+(.5-phase)*d.xy)/spacing;
     float4 nearest=vectors.SampleLevel(edges,(floor(initial)+.5)/grid,0);
     if(raw<.003 && d.w<.0035 && dot(d.xy,d.xy)<.25 && hasPose<.5)return float4(rb,1);
     float4 best=float4(phase<.5?ra:rb,1.);
     if(hasPose>.5)resolve(a,b,0,.002,best);
     resolve(a,b,nearest.xy,nearest.z*.38,best);
     if(length(d.xy-nearest.xy)>.3)resolve(a,b,d.xy,d.z*.36+.001,best);
+    [branch] if(phase!=.5 && hasPose>.5 && best.w>.014 && fast<.5){
+        float4 local=vectors.SampleLevel(edges,initial/grid,0);
+        resolve(a,b,local.xy,local.z*.38+.001,best);
+    }
     [branch] if(fast<.5 && best.w>.027){
         float2 first=floor(initial-.5);
         [unroll] for(int k=0;k<4;k++){

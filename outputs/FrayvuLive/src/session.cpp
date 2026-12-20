@@ -406,7 +406,7 @@ void Playback::run(Options opt){
         double traceOrigin=now();
 #endif
         double lastSeen=now(),statsAt=lastSeen,average=0,workSum=0,began=0;
-        int baseCount=0,displayCount=0,newCount=0,changes=0;
+        int baseCount=0,displayCount=0,newCount=0,changes=0,staleSurfaces=0;
         bool forceRestart=true,shown=false;
         double settle=std::numeric_limits<double>::infinity();
         int dpi=96;
@@ -485,6 +485,7 @@ void Playback::run(Options opt){
             if(!size.valid()){capture.Close();continue;}
             if(size!=input.buffer) {
                 capture.Close();plan.clear();++info.resizes;forceRestart=true;
+                latestSize=0;staleSurfaces=0;
                 settle=std::numeric_limits<double>::infinity();
                 input.resize(size);continue;
             }
@@ -496,6 +497,26 @@ void Playback::run(Options opt){
             auto native=capture.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
             Texture tex;
             check_hresult(native->GetInterface(IID_PPV_ARGS(tex.put())));
+            D3D11_TEXTURE2D_DESC actual{};tex->GetDesc(&actual);
+            if(actual.Format!=bgra)fail(L"该窗口的捕获格式不可用，请改用 SDR 窗口。");
+            if(g.sample.left<0 || g.sample.top<0 || UINT(g.sample.right)>actual.Width ||
+               UINT(g.sample.bottom)>actual.Height){
+                // During interactive resize WGC may report the new content
+                // size on a surface still clipped to the preceding pool.
+                // Never copy outside the texture or interpolate across it.
+#ifdef LIVE_TEST
+                printf("stale texture %u x %u content %d x %d crop %ld %ld %ld %ld\n",
+                       actual.Width,actual.Height,size.w,size.h,
+                       g.sample.left,g.sample.top,g.sample.right,g.sample.bottom);
+#endif
+                tex=nullptr;native=nullptr;capture.Close();
+                plan.clear();forceRestart=true;latestSize=0;
+                settle=std::numeric_limits<double>::infinity();
+                if(++staleSurfaces==3)input.resize(size);
+                if(staleSurfaces>60)fail(L"调整尺寸后仍未收到完整画面，请重新选择窗口。");
+                continue;
+            }
+            staleSurfaces=0;
             Size area{width(g.sample),height(g.sample)};
             if(area!=info.size){
                 info.size=area;

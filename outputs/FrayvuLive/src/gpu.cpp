@@ -324,7 +324,16 @@ struct Interpolator::Data {
         if(p>=.9999f || !ready)pass(out,size,original.get());
         else {
             k.phase=p;
-            if(usedTurn)project(k.a,k.b,p);
+            if(usedTurn){
+                project(k.a,k.b,p);
+                if(p!=.5f){
+                    // The field is defined at t=1/2. Map each output ray
+                    // back to that time before looking up residual motion.
+                    auto& model=pose.model;
+                    float midF=model.focal*std::sqrt(model.zoom);
+                    k.am=Ray(camera::Matrix::turn(model.r.log()*(.5f-p)),k.a.row[3],midF);
+                }
+            }
             pass(out,size,frame.get(),field.front().srv.get());
         }
     }
