@@ -67,7 +67,14 @@ void ui(){
     panel(p,page,144,L"home150");
     page.section=1;
     panel(p,page,96,L"settings");
+    page.o.adapter=1;page.adapterName=L"NVIDIA GeForce RTX 3070 Ti Laptop GPU";
+    panel(p,page,96,L"gpu-nvidia");
+    page.adapterName=L"AMD Radeon(TM) Graphics";
+    panel(p,page,96,L"gpu-amd");
+    page.adapterName.clear();
+    panel(p,page,96,L"gpu-missing");
     page.o.perApp=true;page.hasProfile=true;page.o.mods=MOD_CONTROL|MOD_ALT|MOD_SHIFT;page.o.key=VK_INSERT;
+    panel(p,page,96,L"long-key");
     page.captureKey=true;page.alert=true;page.message=L"正在等待按键，按 Esc 取消";
     panel(p,page,120,L"settings125");
     page={};page.section=2;
@@ -80,13 +87,14 @@ void ui(){
     panel(p,page,96,L"running");
     page.active=false;page.left=3;page.specific=false;page.title.clear();
     panel(p,page,96,L"countdown");
-    page={};page.lastValid=true;page.message=L"已停止实时补帧   ·   平均 30 → 60 FPS   ·   生成 217 帧";
+    page={};page.refresh=240;page.lastValid=true;page.message=L"已停止实时补帧   ·   平均 30 → 60 FPS   ·   生成 217 帧";
     panel(p,page,96,L"summary");
     page.section=3;
     auto& r=page.r;r.seconds=7.3;r.factor=2;r.size={1728,1080};r.refresh=240;
     r.totalFrames=220;r.presents=437;r.generated=217;r.cameras=40;r.cuts=1;
     r.gpu=L"NVIDIA GeForce RTX 3070 Ti Laptop GPU";
     panel(p,page,96,L"report");
+    r.adapterFallback=true;panel(p,page,96,L"report-fallback");r.adapterFallback=false;
     r.goal=480;r.skipped=65;r.late=100;r.everReduced=true;r.gpu+=L" / another longer GPU identification string";
     panel(p,page,144,L"report150");
 }
@@ -99,14 +107,15 @@ void options(){
          o.quality==Quality::Adaptive && o.delay==3,L"默认设置");
     test(!validKey(0,'A') && validKey(MOD_CONTROL,'A') && validKey(0,VK_F8)
           && !validKey(MOD_ALT,VK_F4) && !validKey(0,VK_F12) && !validKey(emergencyMask,emergencyKey),L"按键冲突");
-    o.target=144;o.hud=false;o.delay=8;o.tray=true;o.smooth=true;o.perApp=true;
+    o.adapter=0x9bc0ffeeece59a31ull;o.target=144;o.hud=false;o.delay=8;o.tray=true;o.smooth=true;o.perApp=true;
     o.analysis=75;o.key=VK_F8;o.mods=0;
     test(saveOptions(o),L"保存设置");
     auto r=loadOptions();
-    test(r.key==VK_F8 && r.mods==0 && r.analysis==75 && r.target==144 && r.perApp && r.smooth && r.tray && !r.hud && r.delay==8,L"加载设置");
+    test(r.adapter==o.adapter && r.key==VK_F8 && r.mods==0 && r.analysis==75 && r.target==144 && r.perApp && r.smooth && r.tray && !r.hud && r.delay==8,L"加载设置");
+    o.adapter=0x811c9dc53ull;
     test(storeProfile(L"app",o),L"保存配置");
     Options other;
-    test(restoreProfile(L"app",other) && !other.tray && other.delay==3 && other.key=='G' && other.target==144 && other.smooth,L"配置隔离");
+    test(restoreProfile(L"app",other) && other.adapter==o.adapter && loadOptions().adapter!=other.adapter && !other.tray && other.delay==3 && other.key=='G' && other.target==144 && other.smooth,L"配置隔离");
     test(forgetProfile(L"app") && !restoreProfile(L"app",other) && !forgetProfile(L""),L"清除配置");
     testAppPanel();
     puts("PASS hidden app panel, shortcut conflict, countdown, emergency stop, settings and profiles");

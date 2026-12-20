@@ -19,13 +19,21 @@ for %%S in (locate realFrame synth badge shiftCost) do (
 if /I "%~2"=="shaders" goto :ok
 set "entry=src\app.cpp"
 set "bin=FrayvuLive"
-set "core=src\gpu.cpp src\session.cpp src\panel.cpp src\settings.cpp"
+set "core=src\adapters.cpp src\gpu.cpp src\session.cpp src\panel.cpp src\settings.cpp"
 set "mode=/SUBSYSTEM:WINDOWS /MANIFEST:NO"
 set "res="
+if /I "%~2"=="adapters" (
+ set "cf=%cf% /DLIVE_TEST"
+ set "entry=tests\cards.cpp"
+ set "core=src\adapters.cpp"
+ set "bin=Adapters"
+ set "mode=/SUBSYSTEM:CONSOLE"
+ goto :compile
+)
 if /I "%~2"=="capture" (
  set "cf=%cf% /DLIVE_TEST"
  set "entry=tests\capture.cpp"
- set "core=src\gpu.cpp src\session.cpp"
+ set "core=src\adapters.cpp src\gpu.cpp src\session.cpp"
  set "bin=CaptureTest"
  set "mode=/SUBSYSTEM:CONSOLE"
  goto :compile
@@ -33,7 +41,7 @@ if /I "%~2"=="capture" (
 if /I "%~2"=="quality" (
  set "cf=%cf% /DLIVE_TEST"
  set "entry=tests\quality.cpp"
- set "core=src\gpu.cpp"
+ set "core=src\adapters.cpp src\gpu.cpp"
  set "bin=Quality"
  set "mode=/SUBSYSTEM:CONSOLE"
  goto :compile
@@ -41,7 +49,7 @@ if /I "%~2"=="quality" (
 if /I "%~2"=="bench" (
  set "cf=%cf% /DLIVE_TEST"
  set "entry=tests\bench.cpp"
- set "core=src\gpu.cpp"
+ set "core=src\adapters.cpp src\gpu.cpp"
  set "bin=Bench"
  set "mode=/SUBSYSTEM:CONSOLE"
  goto :compile

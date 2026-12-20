@@ -7,12 +7,21 @@ using Target=com_ptr<ID3D11RenderTargetView>;
 using Source=com_ptr<ID3D11ShaderResourceView>;
 constexpr auto bgra=DXGI_FORMAT_B8G8R8A8_UNORM;
 
+struct AdapterChoice {
+    uint64_t id{};
+    wstring label;
+    bool drivesMonitor{};
+};
+vector<AdapterChoice> adaptersFor(HMONITOR monitor,bool probe=true);
+
 struct Device {
     com_ptr<ID3D11Device> gpu;
     com_ptr<ID3D11DeviceContext> dc;
     com_ptr<IDXGIFactory2> factory;
     wstring name;
-    void init(HMONITOR preferred=nullptr);
+    uint64_t adapterId{};
+    bool fallback{};
+    void init(HMONITOR preferred=nullptr,uint64_t requested=0);
     Texture image(Size size,DXGI_FORMAT format=bgra,UINT flags=D3D11_BIND_SHADER_RESOURCE,
                   int levels=1,bool readback=false) const;
     Target target(ID3D11Texture2D* tex) const;

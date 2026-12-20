@@ -8,36 +8,6 @@
 #include "shiftCost.h"
 
 namespace live {
-void Device::init(HMONITOR preferred){
-    com_ptr<IDXGIFactory2> list;
-    check_hresult(CreateDXGIFactory1(IID_PPV_ARGS(list.put())));
-    com_ptr<IDXGIAdapter1> selected;
-    for(UINT i=0;preferred && !selected;++i){
-        com_ptr<IDXGIAdapter1> adapter;
-        if(FAILED(list->EnumAdapters1(i,adapter.put())))break;
-        for(UINT j=0;;++j){
-            com_ptr<IDXGIOutput> output;
-            if(FAILED(adapter->EnumOutputs(j,output.put())))break;
-            DXGI_OUTPUT_DESC info{};
-            if(SUCCEEDED(output->GetDesc(&info)) && info.Monitor==preferred){selected=adapter;break;}
-        }
-    }
-    constexpr D3D_FEATURE_LEVEL levels[]{D3D_FEATURE_LEVEL_11_1,D3D_FEATURE_LEVEL_11_0};
-    auto attempt=[&](IDXGIAdapter* adapter){
-        gpu=nullptr;dc=nullptr;
-        return D3D11CreateDevice(adapter,adapter?D3D_DRIVER_TYPE_UNKNOWN:D3D_DRIVER_TYPE_HARDWARE,
-            nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,levels,UINT(std::size(levels)),
-            D3D11_SDK_VERSION,gpu.put(),nullptr,dc.put());
-    };
-    if(FAILED(attempt(selected.get())) && (!selected || FAILED(attempt(nullptr))))
-        fail(L"需要支持 Direct3D 11 的硬件显卡，请检查显卡驱动。");
-    if(auto multi=dc.try_as<ID3D11Multithread>())multi->SetMultithreadProtected(TRUE);
-    auto dx=gpu.as<IDXGIDevice>();
-    com_ptr<IDXGIAdapter> a;
-    check_hresult(dx->GetAdapter(a.put()));
-    DXGI_ADAPTER_DESC desc{};check_hresult(a->GetDesc(&desc));name=desc.Description;
-    check_hresult(a->GetParent(IID_PPV_ARGS(factory.put())));
-}
 Texture Device::image(Size size,DXGI_FORMAT format,UINT flags,int levels,bool readback) const{
     D3D11_TEXTURE2D_DESC d{};
     d.Width=size.w;d.Height=size.h;d.MipLevels=levels;

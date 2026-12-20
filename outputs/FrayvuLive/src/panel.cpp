@@ -191,23 +191,25 @@ struct Tools{
             if(i<7)stroke(46,y+43,558,y+43,0xeff2f6,1);
         };
         row(0,L"开始和停止",state.captureKey?L"按下组合键，Esc 取消":L"在游戏中按一次开始，再按一次停止");
-        select(Act::Key,box(363,78,195,34),state.captureKey?L"等待按键…":hotkey(o),false);
+        select(Act::Key,box(324,78,234,34),state.captureKey?L"等待按键…":hotkey(o),false);
         row(1,L"启动倒计时",L"仅在自动选择前台窗口时使用");
         select(Act::Delay,box(418,124,140,34),to_wstring(o.delay)+L" 秒");
-        row(2,L"运动分析精度",L"降低可减少显卡负载，保持原画面尺寸");
-        select(Act::Analysis,box(418,170,140,34),o.analysis?to_wstring(o.analysis)+L"%":L"跟随画质");
-        row(3,L"快速转向保护",L"识别视角旋转，减少背景错位");
-        toggle(Act::Camera,558,233,o.camera,L"快速转向保护");
-        row(4,L"显示队列",L"优先流畅可缓解帧间抖动，延迟略高");
-        select(Act::Queue,box(418,262,140,34),o.smooth?L"优先流畅":L"低延迟");
-        row(5,L"记住应用配置",L"按程序分别保存倍数、画质与显示选项");
-        toggle(Act::Profiles,558,325,o.perApp,L"记住应用配置");
-        row(6,L"最小化到托盘",L"点击托盘图标恢复，右键可以退出");
-        toggle(Act::ToTray,558,371,o.tray,L"最小化到托盘");
-        row(7,L"紧急停止",L"倒计时或补帧时生效");
-        text(box(358,400,200,34),L"Ctrl + Shift + End",14,secondary,550,2);
+        row(2,L"补帧显卡",L"不改变游戏使用的显卡");
+        auto cardName=!o.adapter?L"自动 · 跟随目标屏幕":
+            state.adapterName.empty()?wstring(L"已选显卡不可用 · 自动回退"):state.adapterName;
+        select(Act::Gpu,box(207,170,351,34),cardName);
+        row(3,L"运动分析精度",L"降低可减少显卡负载，保持原画面尺寸");
+        select(Act::Analysis,box(418,216,140,34),o.analysis?to_wstring(o.analysis)+L"%":L"跟随画质");
+        row(4,L"快速转向保护",L"识别视角旋转，减少背景错位");
+        toggle(Act::Camera,558,279,o.camera,L"快速转向保护");
+        row(5,L"显示队列",L"优先流畅可缓解帧间抖动，延迟略高");
+        select(Act::Queue,box(418,308,140,34),o.smooth?L"优先流畅":L"低延迟");
+        row(6,L"记住应用配置",L"按程序保存显卡、倍数、画质与显示选项");
+        toggle(Act::Profiles,558,371,o.perApp,L"记住应用配置");
+        row(7,L"最小化到托盘",L"点击托盘图标恢复，右键可以退出");
+        toggle(Act::ToTray,558,417,o.tray,L"最小化到托盘");
         if(state.message.empty() && state.keyOk){
-            text(box(34,457,536,36),L"设置自动保存到此电脑",12.5f,dim,400,1);
+            text(box(34,457,536,36),L"紧急停止  Ctrl + Shift + End     ·     设置自动保存到此电脑",12.5f,dim,400,1);
         }else message(455);
         if(state.hasProfile)link(Act::Forget,box(25,492,136,37),L"清除应用配置");
         link(Act::Reset,box(state.hasProfile?165.f:25.f,492,108,37),L"恢复默认");
@@ -240,7 +242,7 @@ struct Tools{
         row(2,L"错过时机 / 队列忙",to_wstring(r.late)+L" / "+to_wstring(r.skipped)+L" 次");
         row(3,L"转向补偿 / 切镜保护",to_wstring(r.cameras)+L" / "+to_wstring(r.cuts)+L" 次");
         row(4,L"最后的窗口尺寸",to_wstring(r.size.w)+L" × "+to_wstring(r.size.h)+L"     ·     "+to_wstring(int(r.refresh+.5))+L" Hz");
-        row(5,L"显卡",r.gpu);
+        row(5,r.adapterFallback?L"实际显卡 · 已自动回退":L"实际补帧显卡",r.gpu);
         auto suggestion=r.generated==0?L"画面静止或已接近屏幕刷新率时，补帧会暂停。":
             (r.late+r.skipped)*12>r.presents?L"漏帧偏多。试试降低倍数或切换到性能模式。":
             L"统计只保留到下次补帧或关闭程序。";

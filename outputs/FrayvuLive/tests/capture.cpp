@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "gpu.hpp"
 #include <cstdio>
 #include <fstream>
 #include <filesystem>
@@ -120,6 +121,14 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
            times<=300 && (!file || !resize),L"测试参数不正确");
     Pattern pattern({w,h});pattern.load(file);
     Options opt;opt.smooth=smooth;opt.multiplier=multiplier;opt.quality=Quality(quality);opt.target=adaptive;
+    int choice=0;
+    if(wchar_t index[40]{};GetEnvironmentVariableW(L"LIVE_ADAPTER",index,40)){
+        choice=_wtoi(index);
+        auto cards=adaptersFor(MonitorFromWindow(pattern.h,MONITOR_DEFAULTTONEAREST));
+        if(choice==-1)opt.adapter=UINT64_MAX;
+        else if(choice>0 && choice<=int(cards.size()))opt.adapter=cards[choice-1].id;
+        else expect(choice==0,L"选择的测试显卡不存在");
+    }
     expect(!isTarget(WindowRef::from(pattern.h)),L"未过滤当前进程");
     auto player=std::make_unique<Playback>(nullptr,WindowRef::from(pattern.h),opt);
     auto sink=player->testSink();
@@ -192,7 +201,10 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
             pattern.fetchSeconds*1000/(pattern.index+1),pattern.paintSeconds*1000/(pattern.index+1));
         expect(pattern.index>=fps*times*.92,L"测试源供帧不足");
     }
+    printf("GPU choice %d fallback %d match %d\n",choice,r.adapterFallback,r.adapter==opt.adapter);
     expect(!r.error,L"捕获出错");
+    if(choice>0)expect(r.adapter==opt.adapter && !r.adapterFallback,L"未使用指定显卡");
+    if(choice<0)expect(r.adapterFallback && r.adapter!=opt.adapter,L"已断开的显卡未回退");
     expect(!verify || frames>=25,L"未看到可靠的输出图像");
     expect(stopped && !IsWindow(sink),L"退出未完成");
     expect(seen && aligned && hit,L"显示层位置或输入穿透异常");

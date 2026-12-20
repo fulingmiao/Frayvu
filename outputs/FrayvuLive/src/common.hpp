@@ -95,6 +95,7 @@ struct Options {
     bool camera=true;
     int target=0;  // 0 = fixed multiplier
     int analysis=0;  // gpu search resolution percentage, 0 = adaptive
+    uint64_t adapter{};  // zero follows the monitor of the source window
     int delay=3;
     bool smooth=false;
     bool tray=false;
@@ -109,7 +110,8 @@ struct Result {
     double seconds{};
     int factor{},goal{};
     Quality quality{};
-    bool reduced{},everReduced{};
+    bool reduced{},everReduced{},adapterFallback{};
+    uint64_t adapter{};
     wstring gpu,reason;
     bool error{};
 };

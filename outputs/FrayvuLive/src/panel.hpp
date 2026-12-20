@@ -6,7 +6,7 @@
 namespace live {
 enum class Act:int {
     None,Options,Help,Back,Choose,Fixed,Target,X2,X3,X4,Fps,Adaptive,Fast,Fine,
-    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report
+    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report,Gpu
 };
 struct Hit{Act id;D2D1_RECT_F box;wstring name;};
 struct Page {
@@ -16,7 +16,7 @@ struct Page {
     bool captureKey{},keyOk{true},specific{},hasProfile{},active{},lastValid{},alert{};
     Options o;
     Result r;
-    wstring title,message;
+    wstring title,message,adapterName;
     Act hover{},focus{},pressed{};
 };
 constexpr int panelW=604,panelH=550;

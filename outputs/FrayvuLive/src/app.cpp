@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "gpu.hpp"
 #include <shellapi.h>
 #include <clocale>
 
@@ -91,8 +92,21 @@ class App{
         page.message.clear();page.alert=false;
         KillTimer(h,notice);
     }
+    HMONITOR currentMonitor()const{
+        return MonitorFromWindow(page.specific?specific.hwnd:h,MONITOR_DEFAULTTONEAREST);
+    }
+    void updateAdapterName(){
+        page.adapterName.clear();
+        if(!page.o.adapter)return;
+        try{
+            for(const auto& card:adaptersFor(currentMonitor(),false))
+                if(card.id==page.o.adapter){page.adapterName=card.label;return;}
+        }catch(...){}
+    }
     void pageTo(int section){
-        cleanInput();page.section=section;paint.controls.clear();redraw();
+        cleanInput();page.section=section;paint.controls.clear();
+        if(section==1)updateAdapterName();
+        redraw();
     }
     NOTIFYICONDATAW iconInfo(){
         NOTIFYICONDATAW ni{};ni.cbSize=sizeof ni;ni.hWnd=h;ni.uID=trayId;
@@ -144,6 +158,32 @@ class App{
         page.refresh=displayHz(page.specific?specific.hwnd:h);
         profile=page.specific && page.o.perApp?profileId(specific):L"";
         page.hasProfile=page.o.perApp && restoreProfile(profile,page.o);
+        if(page.section==1)updateAdapterName();
+    }
+    void chooseAdapter(POINT where){
+        vector<AdapterChoice> cards;
+        try{cards=adaptersFor(currentMonitor());}
+        catch(...){
+            if(!page.o.adapter){notify(L"无法获取可用显卡，请检查驱动。",true);return;}
+        }
+        vector<wstring> names{L"自动 · 跟随目标屏幕",L""};
+        int selected=page.o.adapter?-1:0;
+        for(auto& c:cards){
+            if(c.id==page.o.adapter)selected=int(names.size());
+            auto label=c.label;
+            if(c.drivesMonitor)label+=page.specific?L"   （连接目标屏幕）":L"   （连接当前屏幕）";
+            names.push_back(std::move(label));
+        }
+        auto picked=popup(h,where,names,selected);
+        if(picked==0){
+            page.o.adapter=0;page.adapterName.clear();
+            notify(L"补帧将优先使用连接目标屏幕的显卡。");
+        }else if(picked>=2 && picked-2<int(cards.size())){
+            const auto& c=cards[picked-2];
+            page.o.adapter=c.id;page.adapterName=c.label;
+            notify(c.drivesMonitor?L"已选择 "+c.label:L"已选择 "+c.label+L"。跨显卡传输可能增加延迟。");
+        }else return;
+        persist(true);
     }
     void persist(bool flow){
         auto o=canonical(page.o);
@@ -249,7 +289,8 @@ class App{
             }else if(completed.totalFrames>=2){
                 note=L"未生成中间帧，可能是画面静止或已接近刷新率。";
             }
-            notify(note,false,true);
+            if(completed.adapterFallback)note=L"指定显卡不可用，本次已改用 "+completed.gpu+L"。";
+            notify(note,completed.adapterFallback,true);
         }
 
     }
@@ -297,6 +338,7 @@ class App{
             if(q>=0)o.smooth=q!=0;break;
         }
         case Act::Delay:o.delay=menuNumber(h,anchor,delays,o.delay,L" 秒");flow=false;break;
+        case Act::Gpu:chooseAdapter(anchor);return;
         case Act::Analysis:o.analysis=menuNumber(h,anchor,analysisLevels,o.analysis,L"%");break;
         case Act::Key:page.captureKey=!page.captureKey;redraw();return;
         case Act::ToTray:o.tray=!o.tray;flow=false;break;
@@ -457,7 +499,10 @@ class App{
         case msgPresent:if(job)job->position();return 0;
         case msgDone:finish();return 0;
         case msgShow:front();return 0;
-        case WM_DISPLAYCHANGE:page.refresh=displayHz(page.specific?specific.hwnd:h);redraw();break;
+        case WM_DISPLAYCHANGE:
+            page.refresh=displayHz(page.specific?specific.hwnd:h);
+            if(page.section==1)updateAdapterName();
+            redraw();break;
         case WM_DPICHANGED:{
             auto r=reinterpret_cast<RECT*>(lp);
             winSize(h,HIWORD(wp),true,r->left,r->top);redraw();return 0;
@@ -555,14 +600,21 @@ public:
         confirm(!page.o.target && page.o.multiplier==3 && page.o.quality==Quality::Fine,L"模式切换错误");
         action(Act::Profiles);
         changeProfile(WindowRef::from(h));
+        auto cards=adaptersFor(currentMonitor());
+        confirm(!cards.empty(),L"显卡列表为空");
+        page.o.adapter=cards.back().id;
         action(Act::X4);
         confirm(page.hasProfile && page.o.multiplier==4 && defaults.multiplier==3,L"应用配置隔离");
         changeProfile({});
         confirm(!page.hasProfile && page.o.multiplier==3,L"通用设置污染");
         changeProfile(WindowRef::from(h));
-        confirm(page.hasProfile && page.o.multiplier==4,L"应用配置未恢复");
+        action(Act::Options);
+        confirm(page.hasProfile && page.o.multiplier==4 && page.o.adapter==cards.back().id &&
+                page.adapterName==cards.back().label,L"应用显卡配置未恢复");
         action(Act::Forget);
-        confirm(!page.hasProfile && page.o.multiplier==3,L"应用配置未清除");
+        confirm(!page.hasProfile && page.o.multiplier==3 && !page.o.adapter &&
+                page.adapterName.empty(),L"应用配置未清除");
+        action(Act::Back);
         changeProfile({});
         command(WM_KEYDOWN,VK_F1);
         confirm(page.section==2,L"帮助快捷键");

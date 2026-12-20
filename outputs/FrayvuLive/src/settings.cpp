@@ -28,6 +28,10 @@ struct Key {
         return RegSetValueExW(key,name,0,REG_DWORD,reinterpret_cast<const BYTE*>(&val),sizeof val)==ERROR_SUCCESS;
     }
     void readFlow(Options& o)const{
+        uint64_t adapter{};
+        DWORD len=sizeof adapter;
+        if(RegGetValueW(key,nullptr,L"Adapter",RRF_RT_REG_QWORD,nullptr,&adapter,&len)==ERROR_SUCCESS)
+            o.adapter=adapter;
         o.multiplier=int(read(L"Multiplier",o.multiplier));
         o.target=int(read(L"Target",o.target));
         o.quality=Quality(read(L"Quality",UINT(o.quality)));
@@ -38,7 +42,9 @@ struct Key {
     }
     bool writeFlow(Options v)const{
         auto o=canonical(v);
-        return set(L"Multiplier",o.multiplier) && set(L"Target",o.target)
+        return RegSetValueExW(key,L"Adapter",0,REG_QWORD,reinterpret_cast<const BYTE*>(&o.adapter),
+                               sizeof o.adapter)==ERROR_SUCCESS
+             && set(L"Multiplier",o.multiplier) && set(L"Target",o.target)
              && set(L"Quality",UINT(o.quality)) && set(L"Analysis",o.analysis)
              && set(L"Pan",o.camera) && set(L"HUD",o.hud) && set(L"Queue",o.smooth);
     }

@@ -387,7 +387,8 @@ void Playback::run(Options opt){
         AtExit uninit{[]{winrt::uninit_apartment();}};
         auto monitor=MonitorFromWindow(source.hwnd,MONITOR_DEFAULTTONEAREST);
         info.refresh=refreshRate(monitor);
-        Device dev;dev.init(monitor);info.gpu=dev.name;
+        Device dev;dev.init(monitor,opt.adapter);
+        info.gpu=dev.name;info.adapter=dev.adapterId;info.adapterFallback=dev.fallback;
         Capture input;
         Display output(dev);
         Interpolator flow(dev,opt);
