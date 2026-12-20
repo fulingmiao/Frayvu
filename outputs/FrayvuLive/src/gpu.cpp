@@ -5,6 +5,7 @@
 #include "synth.h"
 #include "realFrame.h"
 #include "badge.h"
+#include "shiftCost.h"
 
 namespace live {
 void Device::init(HMONITOR preferred){
@@ -141,8 +142,11 @@ struct Interpolator::Data {
     Options o;
     Size size,probe;
     int mip{},levels{},pitch{},percent{};
-    bool previous{},ready{},easy{},canTurn{},usedTurn{};
+    bool previous{},ready{},easy{},canTurn{},usedTurn{},lighting{};
     camera::Estimate pose;
+    static constexpr int radius=512;
+    Texture scores,readScores;
+    Target scoresView;
     std::array<Summary,2> summary;
     Layer before,after,incoming;
     Summary scratch;
@@ -151,7 +155,7 @@ struct Interpolator::Data {
     com_ptr<ID3D11VertexShader> triangle;
     com_ptr<ID3D11SamplerState> filter;
     com_ptr<ID3D11Buffer> buffer;
-    Shader original,find,frame,stamp;
+    Shader original,find,frame,stamp,measure;
     Constants k;
     Badge label;
     Data(Device& device,const Options& opts):d(device),o(opts){
@@ -159,7 +163,7 @@ struct Interpolator::Data {
         auto compile=[&](auto& shader,const auto& code){
             check_hresult(d.gpu->CreatePixelShader(code,sizeof(code),nullptr,shader.put()));
         };
-        compile(original,lv_realFrame);compile(find,lv_locate);compile(frame,lv_synth);compile(stamp,lv_badge);
+        compile(original,lv_realFrame);compile(find,lv_locate);compile(frame,lv_synth);compile(stamp,lv_badge);compile(measure,lv_shiftCost);
         D3D11_SAMPLER_DESC sampler{};
         sampler.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -238,9 +242,24 @@ struct Interpolator::Data {
             active+=x>12;large+=x>38;difference+=x;
         }
         for(int j=0;j<64;j++)drift+=std::abs(a.histogram[j]-b.histogram[j]);
+        lighting=false;
         if((drift>n*.68 && difference>n*32 && large>n*.24) ||
            (large>n*.82 && difference>n*103) || (drift>n*1.75 && difference>n*18)){
-            pose={};return Change::Transition;
+            // A flash or rapid exposure shift may change the colour histogram
+            // while retaining most of the scene. Check the direction of the
+            // change and require correlated structure in both images.
+            double x=0,y=0,xx=0,yy=0,xy=0;
+            for(int i=0;i<n;++i){
+                int u=a.gray.y[i],v=b.gray.y[i];
+                x+=u;y+=v;xx+=u*u;yy+=v*v;xy+=u*v;
+            }
+            const double varA=xx-x*x/n,varB=yy-y*y/n,cov=xy-x*y/n;
+            lighting=std::abs(x-y)>.74*difference && std::min(varA,varB)>n*225.
+                && cov>.48*std::sqrt(varA*varB);
+            pose={};
+            if(!lighting)return Change::Transition;
+            canTurn=false;
+            return Change::Normal;
         }
         canTurn=o.camera && active>n/10 && probe.w>=100 && probe.h>=70;
         return Change::Normal;
@@ -272,10 +291,45 @@ struct Interpolator::Data {
         dc->PSSetShaderResources(0,3,none);
         dc->OMSetRenderTargets(0,nullptr,nullptr);
     }
+    bool scrolling(){
+        int axis=camera::scrollAxis(summary[0].gray,summary[1].gray);
+        if(!axis)return false;
+        const Size line{2*radius+1,1};
+        if(!scores) {
+            scores=d.image(line,DXGI_FORMAT_R32_FLOAT,D3D11_BIND_RENDER_TARGET);
+            readScores=d.image(line,DXGI_FORMAT_R32_FLOAT,0,1,true);
+            scoresView=d.target(scores.get());
+        }
+        k.am.row[0]=axis==1?1.f:0.f;
+        k.am.row[1]=axis==2?1.f:0.f;
+        k.am.row[2]=float(radius);
+        pass(scoresView.get(),line,measure.get());
+        d.dc->CopyResource(readScores.get(),scores.get());
+        D3D11_MAPPED_SUBRESOURCE m{};
+        check_hresult(d.dc->Map(readScores.get(),0,D3D11_MAP_READ,0,&m));
+        AtExit release{[&]{d.dc->Unmap(readScores.get(),0);}};
+        auto costs=static_cast<const float*>(m.pData);
+        int at=int(std::min_element(costs,costs+line.w)-costs);
+        if(at==radius || costs[at]>.16f)return false;
+        float alternate=1.f;
+        for(int i=0;i<line.w;i++)if(abs(i-at)>1)alternate=std::min(alternate,costs[i]);
+        if(costs[at]>.75f*alternate || alternate<.0015f)return false;
+        k.am.row[0]*=at-radius;
+        k.am.row[1]*=at-radius;
+        return true;
+    }
     bool analyze(){
         if(ready)return usedTurn;
+        if(lighting){
+            k.pose=-1.f;ready=true;pose={};
+            return false;
+        }
+        if(canTurn && scrolling()){
+            pose={};k.pose=2.f;
+            ready=true;return false;
+        }
         if(canTurn){
-            pose=camera::fit(summary[0].gray,summary[1].gray,pose.valid?&pose.model:nullptr);
+            pose=camera::fit(summary[0].gray,summary[1].gray,pose.valid?&pose.model:nullptr,easy);
             usedTurn=pose.valid && pose.improvement>.36f && pose.votes>=8 && pose.coverage>.53f;
         }else pose={};
         k.pose=usedTurn?1.f:0.f;

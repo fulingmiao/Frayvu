@@ -106,7 +106,10 @@ struct Result {
     double source{},output{},inserted{},workMs{},refresh{};
     int totalFrames{},generated{},cameras{},cuts{},skipped{},resizes{},duplicates{},presents{},late{};
     Size size;
-    bool reduced{};
+    double seconds{};
+    int factor{},goal{};
+    Quality quality{};
+    bool reduced{},everReduced{};
     wstring gpu,reason;
     bool error{};
 };

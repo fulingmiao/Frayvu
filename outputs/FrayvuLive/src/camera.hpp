@@ -95,7 +95,7 @@ struct Grid {
         float a=p[0]+t*(int(p[1])-p[0]),b=p[w]+t*(int(p[w+1])-p[w]);
         return a+(v-j)*(b-a);
     }
-    void extract() {
+    void extract(int quota=448) {
         points.clear();
         // A grid quota keeps repeated fine textures from taking all the votes.
         int size=std::max(9,int(std::sqrt(double(w)*h/730)));
@@ -130,9 +130,9 @@ struct Grid {
             }
             points.push_back(key);
         }
-        if (points.size()>448) {
-            std::nth_element(points.begin(),points.begin()+448,points.end(),[](const auto& a,const auto& b){return a.strength>b.strength;});
-            points.resize(448);
+        if (int(points.size())>quota) {
+            std::nth_element(points.begin(),points.begin()+quota,points.end(),[](const auto& a,const auto& b){return a.strength>b.strength;});
+            points.resize(quota);
         }
     }
 };
@@ -262,6 +262,42 @@ inline void jacobian(const Model& m,P p,P& q,float gx[5],float gy[5]) {
     gx[4]=m.variable?q.x:0.f;gy[4]=m.variable?q.y:0.f;
 }
 
+// Detect a dominant axis on changed pixels. A thumbnail can confuse the
+// direction of moving text, so the full-resolution pass validates both signs.
+inline int scrollAxis(const Grid& a,const Grid& b) {
+    struct Point{int x,y;};
+    std::array<Point,384> pixels;
+    const int pitch=std::max(3,int(std::sqrt(double(a.w)*a.h/354)));
+    int n=0,raw=0;
+    for(int y=pitch/2;y<a.h-1 && n<384;y+=pitch)
+        for(int x=(y*53+7)%pitch;x<a.w-1 && n<384;x+=pitch){
+            int i=y*a.w+x;
+            int delta=abs(int(a.y[i])-b.y[i]);
+            if(delta<=15)continue;
+            raw+=std::min(68,delta);
+            pixels[n++]={x,y};
+        }
+    if(n<24 || raw<n*19)return 0;
+    int best=raw*38/100,axis=0;
+    for(int k=0;k<2;k++){
+        int extent=k?a.h:a.w;
+        int range=std::min(extent/3,80),stride=k?a.w:1;
+        for(int d=-range;d<=range;d++){
+            if(d==0)continue;
+            int cost=0,off=d*stride;
+            for(int j=0;j<n && cost<best;j++){
+                auto pt=pixels[j];
+                int here=pt.x+pt.y*a.w;
+                int dest=(k?pt.y:pt.x)+d;
+                cost+=dest>=0 && dest<extent ?
+                    std::min(68,abs(int(a.y[here])-b.y[here+off])):34;
+            }
+            if(cost<best){axis=k+1;best=cost;}
+        }
+    }
+    return axis;
+}
+
 struct Estimate {
     Model model{};
     float score{},improvement{},coverage{};
@@ -280,6 +316,59 @@ inline float agreement(const Model& m,const vector<Match>& data,float width,int*
     if(hits)*hits=support;
     return s;
 }
+// Every tentative rotation is scored against the same points. Store four
+// matches together once, then test four projections in parallel. The final
+// additions stay in match order to keep the same tie-breaking as the scalar
+// estimator, even on machines without AVX.
+class Candidates {
+    struct Group {__m128 sx,sy,tx,ty,weight;float remaining;};
+    vector<Group> groups;
+    __m128 limit;
+public:
+    Candidates(const vector<Match>& matches,float tolerance):limit(_mm_set1_ps(sq(tolerance))){
+        groups.resize((matches.size()+3)/4);
+        float left=0;
+        for(int i=int(groups.size())-1;i>=0;--i) {
+            alignas(16) float x[4]{},y[4]{},u[4]{},v[4]{},w[4]{};
+            for(int j=0;j<4 && 4*i+j<int(matches.size());++j){
+                const auto& p=matches[4*i+j];
+                x[j]=p.a.x;y[j]=p.a.y;u[j]=p.b.x;v[j]=p.b.y;
+                w[j]=1-.6f*p.rank;
+                left+=w[j];
+            }
+            // Every contribution is between zero and its weight. Add a
+            // margin to cover summation roundoff in this upper bound.
+            groups[i]={_mm_load_ps(x),_mm_load_ps(y),_mm_load_ps(u),_mm_load_ps(v),
+                       _mm_load_ps(w),left+.04f};
+        }
+    }
+    float score(const Model& m,float best)const{
+        struct Axis {
+            __m128 x,y,z;
+            Axis(V axis,float f):x(_mm_set1_ps(axis.x)),y(_mm_set1_ps(axis.y)),z(_mm_set1_ps(axis.z*f)){}
+            __m128 at(const Group& p)const{
+                return _mm_add_ps(_mm_add_ps(_mm_mul_ps(x,p.sx),_mm_mul_ps(y,p.sy)),z);
+            }
+        };
+        Axis a(m.r.x,m.focal),b(m.r.y,m.focal),c(m.r.z,m.focal);
+        const auto focal=_mm_set1_ps(m.focal*m.zoom);
+        float sum=0;
+        for(auto& g:groups){
+            if(sum+g.remaining<=best)return 0;
+            auto k=_mm_div_ps(focal,_mm_max_ps(_mm_set1_ps(.001f),c.at(g)));
+            auto dx=_mm_sub_ps(_mm_mul_ps(k,a.at(g)),g.tx);
+            auto dy=_mm_sub_ps(_mm_mul_ps(k,b.at(g)),g.ty);
+            auto d=_mm_add_ps(_mm_mul_ps(dx,dx),_mm_mul_ps(dy,dy));
+            auto eligible=_mm_cmplt_ps(d,limit);
+            if(!_mm_movemask_ps(eligible))continue;
+            auto frac=_mm_sub_ps(_mm_set1_ps(1.f),_mm_div_ps(d,limit));
+            alignas(16) float w[4];
+            _mm_store_ps(w,_mm_and_ps(eligible,_mm_mul_ps(frac,g.weight)));
+            for(float value:w)sum+=value;
+        }
+        return sum;
+    }
+};
 inline void pointFit(Model& m,const vector<Match>& data,float radius) {
     System sys;
     for(auto& p:data) {
@@ -321,22 +410,25 @@ inline void imageFit(Model& m,const Grid& a,const Grid& b,int pitch,float sigma)
     }
     if(n>50)sys.solve(m,.014f);
 }
-inline Estimate solvePair(const Grid& a,const Grid& b,const vector<Match>& data,const Model* previous,bool variable) {
+inline Estimate solvePair(const Grid& a,const Grid& b,const vector<Match>& data,const Model* previous,bool variable,bool light) {
     Estimate out{};
     const int n=int(data.size());
     out.found=n;
     if(n<7)return out;
     float tolerance=std::max(.008f,4.6f/a.scale);
+    Candidates candidates(data,tolerance);
     auto consider=[&](const Model& model) {
         if (model.r.z.z<.62f) return;
-        float score=agreement(model,data,tolerance);
+        float score=candidates.score(model,out.score);
         if(score>out.score){out.model=model;out.score=score;}
     };
     if(previous && previous->variable==variable)consider(*previous);
     unsigned seed=7247;
     auto draw=[&](int end) {seed=seed*1664525u+1013904223u;return int((seed>>8)%end);};
     int count=variable?108:n<50?440:n<108?260:152;
+    if(light)count=variable?46:std::max(72,count/2);
     for(int k=0;k<count;k++) {
+        if(light && k>=24 && out.score>n*.56f)break;
         int bound=std::min(n,12+k/2);
         int i=draw(bound),j=draw((k%3)?bound:n);
         if (i==j) continue;
@@ -368,7 +460,10 @@ inline Estimate solvePair(const Grid& a,const Grid& b,const vector<Match>& data,
     for(int i=0;i<6;i++) pointFit(model,data,tolerance*(i<2?1.7f:i<4?1.1f:.85f));
     out.score=agreement(model,data,tolerance,&out.votes);
     if(out.votes<6 || out.votes*10<n) return out;
-    for(int i=0;i<4;i++) imageFit(model,a,b,i<2?4:3,i<2?29.f:14.f);
+    if(light){
+        imageFit(model,a,b,5,28.f);
+        imageFit(model,a,b,4,15.f);
+    }else for(int i=0;i<4;i++)imageFit(model,a,b,i<2?4:3,i<2?29.f:14.f);
     int votes=0;
     float error=0,raw=0,quality=0,accepted=0;
     for(int y=4;y<a.h-4;y+=6)for(int x=3+(y%5);x<a.w-4;x+=6) {
@@ -392,13 +487,14 @@ inline Estimate solvePair(const Grid& a,const Grid& b,const vector<Match>& data,
               out.improvement>.31f && out.coverage>.49f && out.votes>=7;
     return out;
 }
-inline Estimate fit(Grid& a,Grid& b,const Model* previous) {
-    if(a.points.empty())a.extract();
-    b.extract();
+inline Estimate fit(Grid& a,Grid& b,const Model* previous,bool light=false) {
+    const int quota=light?312:448;
+    if(a.points.empty())a.extract(quota);
+    b.extract(quota);
     auto matches=pairs(a,b);
-    auto rigid=solvePair(a,b,matches,previous,false);
+    auto rigid=solvePair(a,b,matches,previous,false,light);
     if(matches.size()>=16 && (!rigid.valid || rigid.improvement<.72f)) {
-        auto lens=solvePair(a,b,matches,previous,true);
+        auto lens=solvePair(a,b,matches,previous,true,light);
         if(lens.valid && lens.improvement>std::max(.61f,rigid.improvement+.052f) &&
             lens.coverage>.69f && std::abs(lens.model.zoom-1.f)>.009f && lens.votes>=10)
             rigid=lens;

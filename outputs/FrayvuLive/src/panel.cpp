@@ -104,10 +104,11 @@ struct Tools{
         logo(26,18,34);
         text(box(71,13,148,41),L"Frayvu Live",22,black,650,0,L"Segoe UI");
         if(state.section==0 && !state.active && !state.left){
+            if(state.lastValid)link(Act::Report,box(360,17,90,36),L"上次表现",true);
             link(Act::Help,box(455,17,75,36),L"使用说明");
             settingsIcon(box(540,17,38,36));
         }else if(state.section!=0){
-            text(box(415,16,158,36),state.section==1?L"设置":L"使用说明",15,black,550,2);
+            text(box(415,16,158,36),state.section==1?L"设置":state.section==3?L"上次表现":L"使用说明",15,black,550,2);
         }
     }
     void message(float y){
@@ -162,7 +163,7 @@ struct Tools{
             names[i],int(o.quality)==i,busy);
         stroke(46,366,558,366,0xe8ecf2,1);
         text(box(46,373,112,42),L"帧率显示",15,black,550);
-        text(box(150,373,310,42),L"左上角显示原始帧率与输出帧率",12.5f,dim);
+        text(box(150,373,310,42),L"左上角显示捕获帧率与提交帧率",12.5f,dim);
         toggle(Act::ToggleHud,558,394,o.hud,L"显示帧率",busy);
         if(state.active){
             auto& r=state.r;
@@ -203,7 +204,7 @@ struct Tools{
         toggle(Act::Profiles,558,325,o.perApp,L"记住应用配置");
         row(6,L"最小化到托盘",L"点击托盘图标恢复，右键可以退出");
         toggle(Act::ToTray,558,371,o.tray,L"最小化到托盘");
-        row(7,L"紧急停止",L"仅在补帧期间启用");
+        row(7,L"紧急停止",L"倒计时或补帧时生效");
         text(box(358,400,200,34),L"Ctrl + Shift + End",14,secondary,550,2);
         if(state.message.empty() && state.keyOk){
             text(box(34,457,536,36),L"设置自动保存到此电脑",12.5f,dim,400,1);
@@ -212,9 +213,43 @@ struct Tools{
         link(Act::Reset,box(state.hasProfile?165.f:25.f,492,108,37),L"恢复默认");
         primary(Act::Back,box(426,488,152,42),L"完成");
     }
+    void report(){
+        const auto& r=state.r;
+        auto decimal=[](double value){
+            wchar_t buf[40]{};
+            swprintf_s(buf,L"%.1f",value);
+            return wstring(buf);
+        };
+        card(box(26,68,552,142));
+        text(box(46,83,292,24),L"平均捕获 → 平均提交",13,secondary,500);
+        text(box(315,83,242,24),decimal(r.seconds)+L" 秒",13,secondary,500,2);
+        auto rate=r.seconds>=.5 ? decimal(r.totalFrames/r.seconds)+L"  →  "+decimal(r.presents/r.seconds)+L"  FPS" :
+                                   L"会话时间不足";
+        text(box(46,107,510,53),rate,31,navy,650);
+        text(box(46,162,510,31),L"按画面变化计数，包含静止时间。实际显示还受系统合成与刷新率影响。",12.5f,dim);
+        card(box(26,225,552,228));
+        wstring mode=r.goal?L"目标 "+to_wstring(r.goal)+L" FPS":L"固定 "+to_wstring(r.factor)+L" 倍";
+        auto row=[&](int n,const wchar_t* label,const wstring& value){
+            float y=232.f+n*35.5f;
+            text(box(46,y,166,34),label,13.5f,secondary);
+            text(box(205,y,352,34),value,14,black,550,2);
+            if(n<5)stroke(46,y+34,558,y+34,0xeff2f6,1);
+        };
+        row(0,L"补帧方式",mode+L"     ·     "+(r.quality==Quality::Fast?L"性能":r.quality==Quality::Fine?L"精细":r.everReduced?L"自动，曾降低负载":L"自动"));
+        row(1,L"生成 / 提交总数",to_wstring(r.generated)+L" / "+to_wstring(r.presents)+L" 帧");
+        row(2,L"错过时机 / 队列忙",to_wstring(r.late)+L" / "+to_wstring(r.skipped)+L" 次");
+        row(3,L"转向补偿 / 切镜保护",to_wstring(r.cameras)+L" / "+to_wstring(r.cuts)+L" 次");
+        row(4,L"最后的窗口尺寸",to_wstring(r.size.w)+L" × "+to_wstring(r.size.h)+L"     ·     "+to_wstring(int(r.refresh+.5))+L" Hz");
+        row(5,L"显卡",r.gpu);
+        auto suggestion=r.generated==0?L"画面静止或已接近屏幕刷新率时，补帧会暂停。":
+            (r.late+r.skipped)*12>r.presents?L"漏帧偏多。试试降低倍数或切换到性能模式。":
+            L"统计只保留到下次补帧或关闭程序。";
+        text(box(27,476,371,52),suggestion,12.5f,secondary,400,0,L"Microsoft YaHei UI",true);
+        primary(Act::Back,box(426,482,152,44),L"返回");
+    }
     void help(){
         card(box(26,68,552,393));
-        text(box(47,85,420,35),L"让第一个窗口动起来",20,black,650);
+        text(box(47,85,420,35),L"第一次使用实时补帧",20,black,650);
         auto step=[&](int n,const wchar_t* cap,const wstring& desc){
             float y=136.f+float(n-1)*72.f;
             circle(61,y+14,13,blueSoft);
@@ -255,6 +290,7 @@ void Painter::draw(HDC dc,RECT client,const Page& state){
     g.head();
     if(state.section==1)g.settings();
     else if(state.section==2)g.help();
+    else if(state.section==3)g.report();
     else g.main();
     HRESULT status=canvas->EndDraw();
     if(status==D2DERR_RECREATE_TARGET){ink=nullptr;canvas=nullptr;}

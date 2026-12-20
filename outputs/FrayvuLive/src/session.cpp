@@ -171,6 +171,8 @@ struct Display {
     Target target;
     Size size;
     UINT flags{};
+    Handle available;
+    DWORD waitMs{2};
     explicit Display(Device& d):dev(d){}
     void init(HWND hwnd,Size resolution,bool smooth){
         auto gd=dev.gpu.as<IDXGIDevice>();
@@ -184,8 +186,21 @@ struct Display {
         desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.AlphaMode=DXGI_ALPHA_MODE_PREMULTIPLIED;
         desc.Scaling=DXGI_SCALING_STRETCH;
-        auto queue=dev.gpu.as<IDXGIDevice1>();queue->SetMaximumFrameLatency(smooth?2:1);
-        check_hresult(dev.factory->CreateSwapChainForComposition(dev.gpu.get(),&desc,nullptr,chain.put()));
+        UINT depth=smooth?2u:1u;
+        waitMs=smooth?4u:2u;
+        desc.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        if(SUCCEEDED(dev.factory->CreateSwapChainForComposition(dev.gpu.get(),&desc,nullptr,chain.put()))){
+            auto swap=chain.try_as<IDXGISwapChain2>();
+            if(swap && SUCCEEDED(swap->SetMaximumFrameLatency(depth)))
+                available.reset(swap->GetFrameLatencyWaitableObject());
+        }
+        if(!available){
+            // Keep the composition path on drivers without waitable chains.
+            chain=nullptr;desc.Flags=0;
+            auto queue=dev.gpu.as<IDXGIDevice1>();queue->SetMaximumFrameLatency(depth);
+            check_hresult(dev.factory->CreateSwapChainForComposition(dev.gpu.get(),&desc,nullptr,chain.put()));
+        }
+        flags=desc.Flags;
         check_hresult(visual->SetContent(chain.get()));
         check_hresult(link->SetRoot(visual.get()));
         check_hresult(composition->Commit());
@@ -201,6 +216,13 @@ struct Display {
         check_hresult(chain->GetBuffer(0,IID_PPV_ARGS(back.put())));
         target=dev.target(back.get());size=resolution;
     }
+    bool beginFrame(HANDLE stop){
+        if(!available)return true;
+        HANDLE waits[]{stop,available.get()};
+        auto signal=WaitForMultipleObjects(2,waits,FALSE,waitMs);
+        if(signal==WAIT_FAILED)fail(L"无法等待显示队列。");
+        return signal==WAIT_OBJECT_0+1;
+    }
     bool submit(){
         HRESULT r=chain->Present(0,DXGI_PRESENT_DO_NOT_WAIT);
         if(r==DXGI_ERROR_WAS_STILL_DRAWING || r==DXGI_STATUS_OCCLUDED)return false;
@@ -212,12 +234,23 @@ struct Display {
 #ifdef LIVE_TEST
 // A second WGC session sees only this program's own output. Check that
 // the compositor accepted the image, not merely the Present() call.
-int Playback::testVisual(HWND window,int ms) {
+uint64_t Playback::testSignature(const BYTE* pixels,UINT pitch) {
+    uint64_t sum=0;
+    // This stripe is below the DPI-scaled badge even at 200%.
+    for(int y=82;y<112;y+=2)for(int x=0;x<256;x+=2){
+        const BYTE* p=pixels+y*pitch+4*x;
+        sum=sum*37+int(p[0])+3*int(p[1])+p[2];
+    }
+    return sum;
+}
+int Playback::testVisual(HWND window,int ms,const vector<uint64_t>& sourceSignatures) {
     auto ref=WindowRef::from(window);
     if(ref.pid!=GetCurrentProcessId())fail(L"显示验证只能使用自测窗口。");
     Device d;d.init(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST));
     Capture observer;observer.init(d,ref);
-    int count=0,valid=0,moving=0;uint64_t last=0;
+    int count=0,valid=0,moving=0,real=0,between=0;uint64_t last=0;
+    double previous=0;
+    vector<double> gaps;
     auto sample=d.image({256,112},bgra,0,1,true);
     double start=now();
     while(1000*(now()-start)<ms){
@@ -228,22 +261,66 @@ int Playback::testVisual(HWND window,int ms) {
         Texture tex;check_hresult(native->GetInterface(IID_PPV_ARGS(tex.put())));
         D3D11_BOX box{0,0,0,256,112,1};
         d.dc->CopySubresourceRegion(sample.get(),0,0,0,0,tex.get(),0,&box);
+        double timestamp=fr.SystemRelativeTime().count()*1.e-7;
         fr.Close();
         D3D11_MAPPED_SUBRESOURCE m{};
         check_hresult(d.dc->Map(sample.get(),0,D3D11_MAP_READ,0,&m));
-        uint64_t sum=0;int dark=0,light=0;
-        for(int y=0;y<112;y+=2)for(int x=0;x<256;x+=2){
+        auto sum=testSignature(static_cast<const BYTE*>(m.pData),m.RowPitch);
+        if(!sourceSignatures.empty()){
+            if(sum!=last){
+                ++moving;
+                bool match=std::find(sourceSignatures.begin(),sourceSignatures.end(),sum)!=sourceSignatures.end();
+                real+=match;between+=!match;
+                if(previous && timestamp>previous)gaps.push_back(1000*(timestamp-previous));
+                previous=timestamp;
+            }
+            count++;valid+=sum!=0;last=sum;
+            d.dc->Unmap(sample.get(),0);
+            continue;
+        }
+        int dark=0,light=0;
+        // Ignore the FPS badge. Count only changes in the moving pattern.
+        for(int y=82;y<112;y+=2)for(int x=0;x<256;x+=2){
             const BYTE* p=static_cast<const BYTE*>(m.pData)+y*m.RowPitch+4*x;
-            sum=sum*37+int(p[0])+3*int(p[1])+p[2];
             dark+=int(p[0])+p[1]+p[2]<240;
             light+=int(p[0])+p[1]+p[2]>400;
         }
+        auto row=static_cast<const BYTE*>(m.pData)+96*m.RowPitch;
+        int original=0,synthesized=0;
+        int xloc=0,bright=0,countLit=0,ix=0;
+        for(int x=1;x<255;++x){
+            auto v=row[x*4+1];if(v>bright){xloc=x;bright=v;}if(v>=205)++countLit;
+        }
+        for(int x=1;x<255;){
+            if(row[x*4+1]<205){++x;continue;}
+            int begin=x;
+            while(x<255 && row[x*4+1]>=205)++x;
+            if(begin==1 || x==255 || x-begin<3 || x-begin>7)continue;
+            if(!ix)ix=begin;
+            int phase=((begin+x-1)/2+10)%12;
+            if(phase>=2 && phase<=10)++synthesized;
+            else ++original;
+        }
+        if(count<22 && GetEnvironmentVariableW(L"LIVE_TRACE",nullptr,0))
+            printf("marker %2d start %3d at %3d peak %3d lit %2d real %d intermediate %d\n",count,ix,xloc,bright,countLit,original,synthesized);
         d.dc->Unmap(sample.get(),0);
-        valid+=dark>75 && light>100;
-        moving+=last!=sum;last=sum;count++;
+        bool good=dark>75 && light>30;
+        valid+=good;
+        if(last!=sum && good){
+            ++moving;
+            between+=synthesized>original;
+            real+=original>synthesized;
+            if(previous && timestamp>previous)gaps.push_back(1000*(timestamp-previous));
+            previous=timestamp;
+        }
+        last=sum;count++;
     }
-    printf("compositor samples %d valid %d distinct %d\n",count,valid,moving);
-    return std::min(valid,moving);
+    std::sort(gaps.begin(),gaps.end());
+    double p50=gaps.empty()?0:gaps[gaps.size()/2];
+    double p95=gaps.empty()?0:gaps[gaps.size()*95/100];
+    printf("compositor samples %d valid %d distinct %d %s input %d intermediate %d gaps %.2f/%.2f ms, %.2f s\n",
+           count,valid,moving,sourceSignatures.empty()?"markers":"stripe",real,between,p50,p95,now()-start);
+    return between>=5 && (sourceSignatures.empty() || real>=5)?std::min(valid,moving):0;
 }
 #endif
 
@@ -292,7 +369,7 @@ void Playback::position(){
     if(!visible || !EqualRect(&placed,&r)){
 #ifdef LIVE_TEST
         HWND above=GetWindow(source.hwnd,GW_HWNDPREV);
-        if(above==sink)above=HWND_TOP;
+        if(above==sink)above=GetWindow(sink,GW_HWNDPREV);
         if(!above)above=HWND_TOP;
 #else
         HWND above=HWND_TOPMOST;
@@ -304,6 +381,7 @@ void Playback::position(){
 }
 void Playback::run(Options opt){
     Result info;
+    info.factor=opt.multiplier;info.goal=opt.target;info.quality=opt.quality;
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         AtExit uninit{[]{winrt::uninit_apartment();}};
@@ -320,11 +398,13 @@ void Playback::run(Options opt){
         if(!timer)fail(L"高精度帧计时器不可用。");
         HANDLE waits[]{stop.get(),wake,timer.get()};
         Cadence plan;
+        LoadControl load;
+        int dropped=0;
 #ifdef LIVE_TEST
         const bool tracing=GetEnvironmentVariableW(L"LIVE_TRACE",nullptr,0)>0;
         double traceOrigin=now();
 #endif
-        double lastSeen=now(),statsAt=lastSeen,average=0,workSum=0,adjustAt=0;
+        double lastSeen=now(),statsAt=lastSeen,average=0,workSum=0,began=0;
         int baseCount=0,displayCount=0,newCount=0,changes=0;
         bool forceRestart=true,shown=false;
         double settle=std::numeric_limits<double>::infinity();
@@ -349,8 +429,13 @@ void Playback::run(Options opt){
 #ifdef LIVE_TEST
             if(tracing)printf("draw %.3f %d %.3f guard %.2f\n",(now()-traceOrigin)*1000,info.totalFrames,p,(plan.deadline()-now())*1000);
 #endif
+            if(!output.beginFrame(stop.get())){
+                ++info.skipped;
+                settle=now()+std::max(.012,plan.period());
+                return;
+            }
             flow.draw(output.target.get(),p);
-            if(opt.hud)flow.hud(output.target.get(),int(std::round(info.source)),int(std::round(info.output)),dpi);
+            if(opt.hud && info.source>0 && info.output>0)flow.hud(output.target.get(),int(std::round(info.source)),int(std::round(info.output)),dpi);
             if(output.submit()){
                 ++info.presents;
                 if(p<.9999f)++info.generated;
@@ -413,12 +498,18 @@ void Playback::run(Options opt){
             Size area{width(g.sample),height(g.sample)};
             if(area!=info.size){
                 info.size=area;
-                if(!output.chain)output.init(sink,area,opt.smooth);
-                else output.refresh(area);
+                if(!output.chain){
+                    output.init(sink,area,opt.smooth);
+#ifdef LIVE_TEST
+                    if(tracing)printf("queue waitable %d\n",bool(output.available));
+#endif
+                }else output.refresh(area);
                 dpi=std::max(96,int(GetDpiForWindow(source.hwnd)));
                 forceRestart=true;
             }
-            if(forceRestart){plan.clear();average=0;}
+            if(forceRestart){
+                plan.clear();average=0;load={};dropped=info.skipped+info.late;
+            }
             auto change=flow.accept(tex.get(),g.sample,forceRestart);
             tex=nullptr;native=nullptr;capture.Close();
             lastSeen=start;forceRestart=false;
@@ -427,6 +518,7 @@ void Playback::run(Options opt){
                 if(!shown)show(1);
                 continue;
             }
+            if(!info.totalFrames){began=statsAt=start;}
             ++info.totalFrames;
             if(change==Change::Transition)++info.cuts;
             info.late+=plan.remaining();plan.cancel();
@@ -434,23 +526,33 @@ void Playback::run(Options opt){
             bool can=cadence && change==Change::Normal;
             int desired=opt.target?4:std::clamp(opt.multiplier,2,4);
             double cap=opt.target?std::min(info.refresh,double(opt.target)):info.refresh;
-            if(opt.quality==Quality::Adaptive && start-adjustAt>.8 && average>0 && can){
-                bool light=flow.light();
-                if(!light && average>plan.period()*.49){flow.lightweight(true);adjustAt=start;}
-                else if(light && average<plan.period()*.22){flow.lightweight(false);adjustAt=start;}
+            if(opt.quality==Quality::Adaptive && average>0 && can){
+                const int lost=info.skipped+info.late;
+                bool light=load.observe(flow.light(),average,plan.period(),lost-dropped);
+                dropped=lost;
+                flow.lightweight(light);
+                info.everReduced|=light;
             }
             settle=std::numeric_limits<double>::infinity();
             [[maybe_unused]] int count=plan.schedule(desired,cap,start,can,average*.62,average);
 #ifdef LIVE_TEST
-            if(tracing)printf("recv %.3f %d %.3f grab %.3f estimate %.2f remaining %d\n",(start-traceOrigin)*1000,info.totalFrames,(stamp-traceOrigin)*1000,(now()-start)*1000,plan.period()*1000,count);
+            if(tracing)printf("recv %.3f %d %.3f grab %.3f estimate %.2f remaining %d light %d\n",(start-traceOrigin)*1000,info.totalFrames,(stamp-traceOrigin)*1000,(now()-start)*1000,plan.period()*1000,count,flow.light());
 #endif
             if(plan.interpolate() && flow.analyze())++info.cameras;
             if(plan.deadline()<=now()+.00008)next(now());
             double used=now()-start;
-            if(can && plan.interpolate())average=average ? .92*average+.08*used : used;
+            if(can){
+                // Keep observing cheap real-frame passes when a heavy pair
+                // exhausted the budget. Otherwise the first stall would
+                // disable interpolation until the next window resize.
+                double cost=std::min(1.5*plan.period(),used);
+                if(!plan.interpolate())cost=std::min(cost,.9*average);
+                average=average ? .92*average+.08*cost : cost;
+            }
             workSum+=used;++changes;
             if(info.totalFrames==1)result.publish(info);
         }
+        if(began>0)info.seconds=now()-began;
         if(info.reason.empty())info.reason=L"已停止实时补帧";
     }catch(...){
         info.error=!requested;

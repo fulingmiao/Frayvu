@@ -6,7 +6,7 @@
 namespace live {
 enum class Act:int {
     None,Options,Help,Back,Choose,Fixed,Target,X2,X3,X4,Fps,Adaptive,Fast,Fine,
-    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget
+    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report
 };
 struct Hit{Act id;D2D1_RECT_F box;wstring name;};
 struct Page {
@@ -33,4 +33,7 @@ struct Painter {
     const Hit* item(Act act)const;
 };
 int program(HINSTANCE app,int show);
+#ifdef LIVE_TEST
+void testAppPanel();
+#endif
 }

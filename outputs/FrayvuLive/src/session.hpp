@@ -36,7 +36,8 @@ public:
     WindowRef target()const{return source;}
 #ifdef LIVE_TEST
     HWND testSink()const{return sink;}
-    static int testVisual(HWND window,int ms);
+    static uint64_t testSignature(const BYTE* pixels,UINT pitch);
+    static int testVisual(HWND window,int ms,const vector<uint64_t>& sourceSignatures);
 #endif
 };
 }

@@ -1,5 +1,7 @@
 #include "session.hpp"
 #include <cstdio>
+#include <fstream>
+#include <filesystem>
 
 using namespace live;
 namespace {
@@ -13,12 +15,46 @@ struct Pattern{
     int index{};
     Size size;
     vector<uint32_t> pixels;
+    std::ifstream input;
+    bool streaming{};
+    double fetchSeconds{},paintSeconds{};
+    vector<uint64_t> signatures;
+    void load(const wchar_t* name){
+        if(!name)return;
+        expect(size.w>=256 && size.h>=112,L"验证取样区太小");
+        input.open(std::filesystem::path(name),std::ios::binary|std::ios::ate);
+        std::streamoff len=input.tellg(),stride=4*size.pixels();
+        if(std::filesystem::path(name).extension()==L".sig"){
+            streaming=true;
+            expect(input.good() && len>=64 && len%8==0 && len<=48000,L"校验文件错误");
+            signatures.resize(size_t(len/8));
+            input.seekg(0);input.read(reinterpret_cast<char*>(signatures.data()),len);
+            expect(input.good(),L"无法读取输入校验值");
+            printf("stream %zu BGRA frames\n",signatures.size());
+            draw();return;
+        }
+        expect(input.good() && len>=stride*8 && len%stride==0 && len/stride<=6000,L"测试素材尺寸或长度错误");
+        input.seekg(0);
+        for(std::streamoff i=0;i<len;i+=stride){
+            input.seekg(i);
+            input.read(reinterpret_cast<char*>(pixels.data()),size.w*112*4);
+            expect(input.good(),L"读取校验区失败");
+            signatures.push_back(Playback::testSignature(reinterpret_cast<const BYTE*>(pixels.data()),size.w*4));
+        }
+        printf("replay %zu BGRA frames\n",signatures.size());
+        draw();
+    }
     void prepare(Size s){
         size=s;pixels.resize((s.w+660)*s.h);
         for(int y=0;y<s.h;y++)for(int x=0;x<s.w+660;x++){
             unsigned i=unsigned(x/43)+unsigned(y/37)*157u;
             unsigned color=(i*31338043u)&0x6f6f6fu;
-            pixels[size_t(y)*(s.w+660)+x]=0xff19345bu+color;
+            auto value=0xff19345bu+color;
+            // A real frame can only place the five-pixel marker at x=0
+            // mod 12. Intermediate positions remain identifiable even when
+            // some of the presentations are dropped by the compositor.
+            if(y>=84 && y<108)value=x%108<5?0xfffafafau:0xff0c0c0cu;
+            pixels[size_t(y)*(s.w+660)+x]=value;
         }
         SetWindowPos(h,HWND_BOTTOM,16,24,s.w,s.h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
         draw();
@@ -28,6 +64,35 @@ struct Pattern{
         BITMAPINFO bi{};
         auto& b=bi.bmiHeader;b.biSize=sizeof b;
         b.biWidth=size.w+660;b.biHeight=-size.h;b.biPlanes=1;b.biBitCount=32;
+        if(!signatures.empty()){
+            const auto length=size.pixels()*4;
+            auto start=now();
+            if(streaming){
+                DWORD offset=0;
+                while(offset<length){
+                    DWORD got=0;
+                    if(!ReadFile(GetStdHandle(STD_INPUT_HANDLE),reinterpret_cast<BYTE*>(pixels.data())+offset,
+                                 DWORD(length-offset),&got,nullptr) || !got)break;
+                    offset+=got;
+                }
+                if(offset!=length || Playback::testSignature(reinterpret_cast<const BYTE*>(pixels.data()),size.w*4)!=
+                   signatures[index%signatures.size()]){
+                    ReleaseDC(h,dc);
+                    fail(L"流式输入数据不完整或与校验值不一致");
+                }
+            }else{
+                input.seekg((index%signatures.size())*length);
+                input.read(reinterpret_cast<char*>(pixels.data()),length);
+            }
+            auto ready=now();fetchSeconds+=ready-start;
+            b.biWidth=size.w;
+            int n=StretchDIBits(dc,0,0,size.w,size.h,0,0,size.w,size.h,
+                pixels.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
+            GdiFlush();ReleaseDC(h,dc);
+            paintSeconds+=now()-ready;
+            expect(input.good() && n>0,L"播放测试素材失败");
+            return;
+        }
         StretchDIBits(dc,0,0,size.w,size.h,(index*12)%648,0,size.w,size.h,
             pixels.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
         RECT box{24,24,156,54};FillRect(dc,&box,HBRUSH(GetStockObject(WHITE_BRUSH)));
@@ -47,12 +112,14 @@ struct Pattern{
     }
     ~Pattern(){if(h)DestroyWindow(h);}
 };
-void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,bool resize){
+void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,bool resize,const wchar_t* file,bool smooth){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     AtExit finish{[]{winrt::uninit_apartment();}};
-    Pattern pattern({w,h});
-    Options opt;opt.multiplier=multiplier;opt.quality=Quality(quality);opt.target=adaptive;
+    expect(Size{w,h}.valid() && w<8000 && h<8000 && fps>0 && fps<=500 && times>=4 &&
+           times<=300 && (!file || !resize),L"测试参数不正确");
+    Pattern pattern({w,h});pattern.load(file);
+    Options opt;opt.smooth=smooth;opt.multiplier=multiplier;opt.quality=Quality(quality);opt.target=adaptive;
     expect(!isTarget(WindowRef::from(pattern.h)),L"未过滤当前进程");
     auto player=std::make_unique<Playback>(nullptr,WindowRef::from(pattern.h),opt);
     auto sink=player->testSink();
@@ -62,29 +129,30 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
     std::thread inspect;
     AtExit cleanup{[&]{if(inspect.joinable())inspect.join();}};
     int ticks=0;
-    double start=now(),next=start,report=start+1;
+    double start=now(),next=start,report=start+1,firstVisible=0;
     Handle timer(CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS));
     while(!player->finished() && now()-start<times){
         pump();
         auto t=now();
         if(t>=next){
             pattern.index++;pattern.draw();
-            if(pattern.index%5==0)pattern.draw();
+            if(!file && pattern.index%5==0)pattern.draw();
             next+=1./fps;
             if(t-next>.05)next=t+1./fps;
         }
-        if(resize && t-start>times*.5 && !changed){
+        if(resize && t-start>times*.6 && !changed){
             pattern.prepare({w+112,h+48});changed=true;
         }
         player->position();
         if(IsWindowVisible(sink)){
             seen=true;
-            if(verify && !inspect.joinable() && t-start>1){
+            if(!firstVisible)firstVisible=t;
+            if(verify && !inspect.joinable() && t-firstVisible>1.1){
                 inspect=std::thread([&]{
                     try{
                         winrt::init_apartment();
                         AtExit exit{[]{winrt::uninit_apartment();}};
-                        frames=Playback::testVisual(sink,1750);
+                        frames=Playback::testVisual(sink,file?3700:1750,pattern.signatures);
                     }catch(...){printf("Observation: %s\n",winrt::to_string(currentError()).c_str());}
                 });
             }
@@ -119,6 +187,11 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
     printf("sent %d, input %d, generated %d, present %d, turns %d, cuts %d, missed %d, late %d, resize %d, Hz %.1f, stop %.1f ms, visible=%d aligned=%d passThrough=%d\n",
          pattern.index,r.totalFrames,r.generated,r.presents,r.cameras,r.cuts,r.skipped,r.late,r.resizes,r.refresh,1000*(now()-stop),seen,aligned,hit);
     printf("%s / %s\n",winrt::to_string(r.gpu).c_str(),winrt::to_string(r.reason).c_str());
+    if(file && pattern.index){
+        printf("source read %.2f ms, paint %.2f ms\n",
+            pattern.fetchSeconds*1000/(pattern.index+1),pattern.paintSeconds*1000/(pattern.index+1));
+        expect(pattern.index>=fps*times*.92,L"测试源供帧不足");
+    }
     expect(!r.error,L"捕获出错");
     expect(!verify || frames>=25,L"未看到可靠的输出图像");
     expect(stopped && !IsWindow(sink),L"退出未完成");
@@ -130,7 +203,7 @@ void run(int w,int h,int fps,int times,int multiplier,int adaptive,int quality,b
 int wmain(int argc,wchar_t** argv){
     try{
         auto arg=[&](int i,int def){return argc>i?_wtoi(argv[i]):def;};
-        run(arg(1,960),arg(2,540),arg(3,30),arg(4,5),arg(5,2),arg(6,0),arg(7,0),arg(8,1)!=0);
+        run(arg(1,960),arg(2,540),arg(3,30),arg(4,5),arg(5,2),arg(6,0),arg(7,0),arg(8,1)!=0,argc>9 && *argv[9] && wcscmp(argv[9],L"-")?argv[9]:nullptr,arg(10,0)!=0);
         puts("PASS");return 0;
     }catch(...){printf("FAIL: %s\n",winrt::to_string(currentError()).c_str());return 1;}
 }

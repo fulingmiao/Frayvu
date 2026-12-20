@@ -70,6 +70,12 @@ float4 locate(V v):SV_TARGET{
     }
     if(coarse<.5){
         vote(a,b,predicted,predicted,unit,best);
+        // Interpolate the coarser solution within a surface. Still compare
+        // with individual neighbours on either side of a motion boundary.
+        if(fast<.5 && best.z>.004){
+            float2 smooth=cell(.5*v.p.xy-.5);
+            if(length(smooth-predicted)>.23*unit)vote(a,b,predicted,smooth,unit,best);
+        }
         [loop] for(int s=0;s<4;s++){
             float2 k=float2(s==0?-1:(s==1?1:0),s==2?-1:(s==3?1:0));
             float2 alt=cell(c+k);
@@ -96,6 +102,32 @@ float4 locate(V v):SV_TARGET{
     }
     return float4(best,staticCost);
 }
+// A single scanline of costs covers both directions, including aliases
+// separated by a whole line of text. Read back only the scores, not pixels.
+float shiftCost(V v):SV_TARGET {
+    float d=floor(v.p.x)-midOld.a.z;
+    float2 axis=midOld.a.xy;
+    if(d==0 || abs(d)>dot(axis,size)*.333)return 1;
+    float2 delta=axis*d*inv;
+    float raw=0,cost=0,valid=0,total=0;
+    [loop]for(uint j=0u;j<216u;j++){
+        float2 p=(float2(j%18u,j/18u)+frac(float2(.3819,.7432)*j+.311))/float2(18,12);
+        float2 q=(floor(p*size)+.5)*inv;
+        float3 a=A(q,0),b=B(q,0);
+        float before=err(a,b);
+        if(before>=.055)total++;
+        if(!inside(q+delta) || !inside(q-delta))continue;
+        // A moving object may have a wide uniform interior. Penalize
+        // candidates that align only its changing edges and miss the body.
+        cost+=.11*(min(.15,err(A(q,1.65),B(q+delta,1.65)))+
+                    min(.15,err(B(q,1.65),A(q-delta,1.65))));
+        if(before<.055)continue;
+        valid++;
+        raw+=min(.34,before);
+        cost+=min(.34,err(a,B(q+delta,0)))+min(.34,err(b,A(q-delta,0)));
+    }
+    return valid>=14 && valid>=total*.58 ? cost/max(.001,2*raw):1;
+}
 float4 realFrame(V v):SV_TARGET {return float4(B(v.uv,0),1);}
 float4 badge(V v):SV_TARGET {
     float2 d=abs(v.uv-.5)*size-.5*size+7;
@@ -111,7 +143,7 @@ void resolve(float2 a0,float2 b0,float2 offset,float bias,inout float4 best) {
     float3 l=A(a,0),r=B(b,0);
     float e=err(l,r);
     float coarseError=err(A(a,1.25),B(b,1.25));
-    float quality=e*.6+coarseError*.4+bias;
+    float quality=e*.33+coarseError*.67+bias;
     if(!la || !lb)quality=bias+.048;
     if(quality<best.w) {
         float use=lerp(phase,step(.5,phase),smoothstep(.075,.235,e*.5+coarseError*.5));
@@ -122,6 +154,36 @@ void resolve(float2 a0,float2 b0,float2 offset,float bias,inout float4 best) {
 float4 synth(V v):SV_TARGET {
     float2 uv=v.uv;
     float3 ra=A(uv,0),rb=B(uv,0);
+    [branch] if(hasPose<-.5){
+        // Interpolate the light, anchoring fine detail to one exposure.
+        float3 lo=A(uv,3),hi=B(uv,3);
+        float3 detail=phase<.5 ? ra-lo : rb-hi;
+        return float4(lerp(lo,hi,phase)+detail,1);
+    }
+    [branch] if(hasPose>1.5){
+        float2 motion=midOld.a.xy*inv;
+        float2 x=uv-phase*motion,y=uv+(1-phase)*motion;
+        float3 ca=A(x,0),cb=B(y,0);
+        // Fixed headers and side panels keep their native pixels. Compare
+        // a neighbourhood so two white gaps cannot erase a scrolling glyph.
+        float held=err(ra,rb)+err(A(uv,2),B(uv,2))+err(A(uv,3.8),B(uv,3.8));
+        float moved=err(ca,cb)+err(A(x,2),B(y,2))+err(A(x,3.8),B(y,3.8));
+        if(held<.028 && moved>.031 && err(ca,cb)>.016)return float4(rb,1);
+        if(err(ca,cb)<.006 && moved<.14)return float4(lerp(ca,cb,phase),1);
+        if(!inside(x))return float4(cb,1);
+        if(!inside(y))return float4(ca,1);
+        [branch] if(moved>.04) {
+            // A fixed toolbar can hide the origin of one sample. Prefer the
+            // exposed side instead of dragging the toolbar into the page.
+            float fromA=err(ca,B(x,0))+err(A(x,2),B(x,2))+err(A(x,4),B(x,4));
+            float fromB=err(cb,A(y,0))+err(A(y,2),B(y,2))+err(A(y,4),B(y,4));
+            if(fromA<.025 && fromB<.025 && held<.065)return float4(rb,1);
+            if(fromB<.035 && fromA>fromB+.05)return float4(ca,1);
+            if(fromA<.035 && fromB>fromA+.05)return float4(cb,1);
+        }
+        float weight=lerp(phase,step(.5,phase),smoothstep(.07,.28,err(ca,cb)));
+        return float4(lerp(ca,cb,weight),1);
+    }
     float raw=err(ra,rb);
     float2 a=uv,b=uv;
     if(hasPose>.5){a=project(uv,toOld);b=project(uv,toNew);}
@@ -133,15 +195,15 @@ float4 synth(V v):SV_TARGET {
     if(raw<.003 && d.w<.0035 && dot(d.xy,d.xy)<.25 && hasPose<.5)return float4(rb,1);
     float4 best=float4(phase<.5?ra:rb,1.);
     if(hasPose>.5)resolve(a,b,0,.002,best);
-    resolve(a,b,nearest.xy,nearest.z*.22,best);
-    if(length(d.xy-nearest.xy)>.3)resolve(a,b,d.xy,d.z*.21+.002,best);
+    resolve(a,b,nearest.xy,nearest.z*.38,best);
+    if(length(d.xy-nearest.xy)>.3)resolve(a,b,d.xy,d.z*.36+.001,best);
     [branch] if(fast<.5 && best.w>.027){
         float2 first=floor(initial-.5);
         [unroll] for(int k=0;k<4;k++){
             float2 p=first+float2(k%2,k/2);
             float4 z=vectors.SampleLevel(edges,(p+.5)/grid,0);
             if(length(z.xy-nearest.xy)>.6)
-                resolve(a,b,z.xy,.27*z.z+.004*length(p+.5-initial),best);
+                resolve(a,b,z.xy,.43*z.z+.006*length(p+.5-initial),best);
         }
     }
     // Fixed HUD: require stable neighbourhood or stable local contrast as
@@ -151,7 +213,8 @@ float4 synth(V v):SV_TARGET {
         float3 aa=A(uv+u,0),ab=A(uv-u,0),ac=A(uv+vv,0),ad=A(uv-vv,0);
         float surround=(err(aa,B(uv+u,0))+err(ab,B(uv-u,0))+err(ac,B(uv+vv,0))+err(ad,B(uv-vv,0)))*.25;
         float contrast=max(max(err(ra,aa),err(ra,ab)),max(err(ra,ac),err(ra,ad)));
-        if(surround<.011 || (raw<.012 && contrast>.12 && surround<.065))return float4(lerp(ra,rb,phase),1);
+        if((surround<.011 && (contrast>.025 || best.w>.023 || err(best.rgb,rb)<.036)) ||
+           (raw<.012 && contrast>.12 && surround<.065))return float4(lerp(ra,rb,phase),1);
     }
     if(best.w>.20 && hasPose<.5 && raw<best.w*.55)return float4(phase<.5?ra:rb,1);
     return float4(best.rgb,1);

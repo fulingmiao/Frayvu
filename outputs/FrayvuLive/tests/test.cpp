@@ -70,7 +70,7 @@ void ui(){
     page.o.perApp=true;page.hasProfile=true;page.o.mods=MOD_CONTROL|MOD_ALT|MOD_SHIFT;page.o.key=VK_INSERT;
     page.captureKey=true;page.alert=true;page.message=L"正在等待按键，按 Esc 取消";
     panel(p,page,120,L"settings125");
-    page.section=2;page.captureKey=false;
+    page={};page.section=2;
     panel(p,page,96,L"help");
     page={};
     page.o.target=144;page.o.quality=Quality::Fast;page.refresh=144;page.specific=true;
@@ -80,6 +80,15 @@ void ui(){
     panel(p,page,96,L"running");
     page.active=false;page.left=3;page.specific=false;page.title.clear();
     panel(p,page,96,L"countdown");
+    page={};page.lastValid=true;page.message=L"已停止实时补帧   ·   平均 30 → 60 FPS   ·   生成 217 帧";
+    panel(p,page,96,L"summary");
+    page.section=3;
+    auto& r=page.r;r.seconds=7.3;r.factor=2;r.size={1728,1080};r.refresh=240;
+    r.totalFrames=220;r.presents=437;r.generated=217;r.cameras=40;r.cuts=1;
+    r.gpu=L"NVIDIA GeForce RTX 3070 Ti Laptop GPU";
+    panel(p,page,96,L"report");
+    r.goal=480;r.skipped=65;r.late=100;r.everReduced=true;r.gpu+=L" / another longer GPU identification string";
+    panel(p,page,144,L"report150");
 }
 void options(){
     wstring path=L"Software\\FrayvuLive.Tests\\"+to_wstring(GetCurrentProcessId());
@@ -99,7 +108,8 @@ void options(){
     Options other;
     test(restoreProfile(L"app",other) && !other.tray && other.delay==3 && other.key=='G' && other.target==144 && other.smooth,L"配置隔离");
     test(forgetProfile(L"app") && !restoreProfile(L"app",other) && !forgetProfile(L""),L"清除配置");
-    puts("PASS settings, shortcuts, profiles, input clamping");
+    testAppPanel();
+    puts("PASS hidden app panel, shortcut conflict, countdown, emergency stop, settings and profiles");
 }
 void clocks(){
     for(auto pair:{std::array<int,4>{30,2,240,60},{30,3,240,90},{30,4,240,120},{60,4,144,144},
@@ -126,7 +136,34 @@ void clocks(){
         test(std::abs(total-5*want)<=1,L"刷新率限制或倍数错误");
         test(!timer.observe(1000) && !timer.waiting(),L"时间跳变");
     }
-    puts("PASS 9 pacing cases");
+    Cadence fractional;
+    int endpoints=0,emitted=0;
+    for(int i=0;i<245;i++){
+        double t=1+i*.025+(i%7==1?.001:0);
+        bool ok=fractional.observe(t);
+        auto n=fractional.schedule(4,60,t,ok,0);
+        if(i>=45)emitted+=n;
+        while(fractional.waiting()){
+            if(i>=45 && fractional.fraction()>.9999)endpoints++;
+            fractional.submitted();
+        }
+    }
+    test(std::abs(emitted-300)<=2 && endpoints>=98 && endpoints<=102,L"40 到 60 的原帧相位漂移");
+    test(fractional.schedule(4,120,2,false,0)==1 && fractional.fraction()==1,L"切镜保护");
+    test(fractional.schedule(4,240,3,true,.03)==1 && fractional.fraction()==1,L"高负载下超出预算");
+    test(fractional.schedule(4,240,4,true,0)==4,L"低负载下未恢复");
+    test(fractional.catchUp(4.0205)==3 && fractional.remaining()==1,L"延迟追赶未保留原帧");
+    LoadControl governor;
+    bool light=false;
+    for(int i=0;i<60;i++)light=governor.observe(light,.002,1./60.,i==2?2:0);
+    test(!light,L"一次抖动触发性能档");
+    for(int i=0;i<60;i++)light=governor.observe(light,.004,1./60.,i%4==1?1:0);
+    test(light,L"持续迟交未降档");
+    for(int i=0;i<60;i++)light=governor.observe(light,.002,1./60.,0);
+    test(light,L"过快切回画质");
+    for(int i=0;i<170;i++)light=governor.observe(light,.002,1./60.,0);
+    test(!light,L"负载下降后未恢复");
+    puts("PASS 9 pacing cases, fractional jitter, catch-up and load adaptation");
 }
 }
 int wmain(){

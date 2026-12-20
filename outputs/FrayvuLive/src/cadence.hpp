@@ -9,7 +9,7 @@ class Cadence {
     std::array<double,9> values{};
     int count{},slot{};
     double last{},filtered=fallback,base{},step{};
-    int phase{},pieces{};
+    int phase{},pieces{},halfTicks{};
     double excess{},startFraction=1.,increment=1.;
 public:
     double period()const{return filtered;}
@@ -49,6 +49,14 @@ public:
         if(budget>0)cap=std::min(cap,std::max(1.,.86*filtered/budget));
         const double nearest=std::round(cap);
         if(std::abs(cap-nearest)<.047)cap=nearest;
+        // Restore a real endpoint every other pair on stable 3:2 / 5:2
+        // schedules. Tiny capture jitter must not turn both into estimates.
+        double half=std::floor(cap)+.5;
+        if(std::abs(cap-half)<(halfTicks>=3?.05:.026)){
+            cap=half;
+            halfTicks=std::min(3,halfTicks+1);
+            if(halfTicks>=3)excess=excess>=.25 && excess<.75?.5:0.;
+        }else halfTicks=0;
         if(!can || cap<=1.01){
             excess=0;pieces=1;step=filtered;startFraction=increment=1.;
         }else{
@@ -76,6 +84,29 @@ public:
         int skipped=0;
         while(phase+1<pieces && t>=base+(phase+.8)*step){++phase;++skipped;}
         return skipped;
+    }
+};
+
+// Observe several pairs before trading detail for deadline headroom. Require
+// multiple clean intervals to switch back. A single slow capture or resize
+// cannot repeatedly recreate the flow textures.
+class LoadControl {
+    int missed{},samples{},clean{};
+    double work{};
+public:
+    bool observe(bool reduced,double busy,double period,int lost){
+        ++samples;
+        if(lost>0)++missed;
+        work+=std::min(1.,std::max(0.,busy)/std::max(.002,period));
+        const int window=std::clamp(int(.55/std::max(.002,period)),12,64);
+        if(samples<window)return reduced;
+        bool pressure=(missed>=3 && missed*8>=samples) || work>samples*.39;
+        if(reduced && missed==0 && work<samples*.23)++clean;
+        else clean=0;
+        bool next=reduced?clean<5:pressure;
+        if(reduced!=next)clean=0;
+        work=0;samples=missed=0;
+        return next;
     }
 };
 }

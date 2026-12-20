@@ -111,7 +111,9 @@ class App{
         if(tray){auto ni=iconInfo();Shell_NotifyIconW(NIM_DELETE,&ni);tray=false;}
     }
     void front(){
+#ifndef LIVE_TEST
         ShowWindow(h,SW_RESTORE);SetForegroundWindow(h);
+#endif
         removeTray();redraw();
     }
     void fold(){
@@ -140,7 +142,7 @@ class App{
         page.specific=specific.alive();
         page.title=page.specific?windowTitle(specific):L"";
         page.refresh=displayHz(page.specific?specific.hwnd:h);
-        profile=page.specific?profileId(specific):L"";
+        profile=page.specific && page.o.perApp?profileId(specific):L"";
         page.hasProfile=page.o.perApp && restoreProfile(profile,page.o);
     }
     void persist(bool flow){
@@ -195,18 +197,19 @@ class App{
         if(!arm())return;
         KillTimer(h,countdown);page.left=0;armed=false;
         auto cfg=defaults;
-        if(chosen && source==specific)cfg=page.o;
-        else if(cfg.perApp)restoreProfile(profileId(source),cfg);
+        bool hasProfile=false;
+        if(chosen && source==specific){cfg=page.o;hasProfile=page.hasProfile;}
+        else if(cfg.perApp)hasProfile=restoreProfile(profileId(source),cfg);
         pageTo(0);
         try{
             job=std::make_unique<Playback>(h,source,cfg);
             page.o=cfg;page.active=true;page.title=windowTitle(source);
-            page.refresh=displayHz(source.hwnd);page.r={};
-            page.hasProfile=cfg.perApp && restoreProfile(profileId(source),cfg);
+            page.refresh=displayHz(source.hwnd);page.r={};page.lastValid=false;
+            page.hasProfile=hasProfile;
             if(!SetTimer(h,track,16,nullptr))fail(L"无法启动显示计时器。");
             lastReport=now();
-            if(tray)putTray();
-            if(IsWindowVisible(h) && !IsIconic(h))ShowWindow(h,SW_SHOWMINNOACTIVE);
+            if(cfg.tray && putTray())ShowWindow(h,SW_HIDE);
+            else if(IsWindowVisible(h) && !IsIconic(h))ShowWindow(h,SW_SHOWMINNOACTIVE);
             redraw();
         }catch(...){job.reset();failStart(currentError());}
     }
@@ -232,14 +235,16 @@ class App{
         auto completed=job->stats();job.reset();page.active=false;
         if(closing){DestroyWindow(h);return;}
         changeProfile(specific);pageTo(0);page.r=completed;
+        page.lastValid=!completed.error && completed.totalFrames>0;
         if(tray)putTray();
         if(completed.error){
             front();notify(completed.reason,true,true);
         }else{
             wstring note=completed.reason;
             if(completed.generated){
-                if(completed.source>0 && completed.output>0)
-                    note+=L"   ·   "+to_wstring(int(completed.source+.5))+L" → "+to_wstring(int(completed.output+.5))+L" FPS";
+                if(completed.seconds>=.5)
+                    note+=L"   ·   平均 "+to_wstring(int(completed.totalFrames/completed.seconds+.5))+L" → "+
+                        to_wstring(int(completed.presents/completed.seconds+.5))+L" FPS";
                 note+=L"   ·   生成 "+to_wstring(completed.generated)+L" 帧";
             }else if(completed.totalFrames>=2){
                 note=L"未生成中间帧，可能是画面静止或已接近刷新率。";
@@ -267,6 +272,7 @@ class App{
         switch(act){
         case Act::Options:pageTo(1);return;
         case Act::Help:pageTo(2);return;
+        case Act::Report:if(page.lastValid)pageTo(3);return;
         case Act::Back:pageTo(0);return;
         case Act::Choose:choose(anchor);return;
         case Act::Fixed:o.target=0;break;
@@ -297,7 +303,12 @@ class App{
         case Act::Profiles:
             defaults.perApp=!o.perApp;
             changeProfile(specific);flow=false;
-            if(page.specific && o.perApp && profile.empty())notify(L"无法读取这个程序的标识，当前使用通用设置。",true);
+            if(o.perApp){
+                if(page.specific && profile.empty())notify(L"无法读取这个程序的标识，当前使用通用设置。",true);
+                else if(!page.specific)notify(L"回主页选择窗口后，修改画质或倍数即可为它单独保存。");
+                else if(page.hasProfile)notify(L"已载入这个程序的补帧配置。");
+                else notify(L"修改画质或倍数后，将为已选程序单独保存。");
+            }
             break;
         case Act::Forget:
             if(!forgetProfile(profile))notify(L"无法清除此应用配置。",true);
@@ -492,7 +503,7 @@ class App{
     }
 public:
     explicit App(HINSTANCE inst):instance(inst){}
-    int loop(int show){
+    HWND makeWindow(){
         WNDCLASSEXW w{};w.cbSize=sizeof w;w.hInstance=instance;
         w.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));w.hIconSm=w.hIcon;
         w.hCursor=LoadCursorW(nullptr,IDC_ARROW);w.lpszClassName=appClass;w.lpfnWndProc=proc;
@@ -501,6 +512,77 @@ public:
             CW_USEDEFAULT,CW_USEDEFAULT,panelW,panelH,nullptr,nullptr,instance,this);
         if(!window)fail(L"初始化程序失败。");
         winSize(window,int(GetDpiForWindow(window)),false);
+        return window;
+    }
+#ifdef LIVE_TEST
+    void testUI(){
+        // Use our own hidden panel and test-only preferences. No messages
+        // or simulated input go to another application.
+        Options seed;
+        seed.key=VK_F10;seed.mods=MOD_ALT|MOD_CONTROL|MOD_SHIFT;
+        if(!saveOptions(seed))fail(L"自测设置初始化失败");
+        auto window=makeWindow();
+        AtExit cleanupWindow{[&]{if(IsWindow(window))DestroyWindow(window);}};
+        auto command=[&](UINT m,WPARAM w){return SendMessageW(window,m,w,0);};
+        auto confirm=[](bool condition,const wchar_t* why){if(!condition)fail(why);};
+        confirm(page.section==0 && !IsWindowVisible(window),L"窗口初始状态");
+        if(!globalId){
+            for(int key=VK_F1;key<=VK_F11 && !globalId;key++)setKey(seed.mods,key);
+        }
+        confirm(globalId!=0,L"无法注册测试快捷键");
+        auto id=globalId;
+        auto key=page.o.key;
+        int reserved=VK_F1;
+        while(reserved<=VK_F11 && (UINT(reserved)==key ||
+              !RegisterHotKey(window,919,seed.mods|MOD_NOREPEAT,reserved)))++reserved;
+        confirm(reserved<=VK_F11,L"无法注册冲突按键");
+        confirm(!setKey(seed.mods,reserved) && key==page.o.key && id==globalId,L"冲突替换了原快捷键");
+        UnregisterHotKey(window,919);
+        confirm(setKey(seed.mods,reserved) && globalId!=id,L"未切换快捷键");
+        persist(false);
+        action(Act::Options);
+        action(Act::Key);
+        confirm(page.captureKey,L"未进入快捷键设置");
+        command(WM_KEYDOWN,VK_ESCAPE);
+        confirm(!page.captureKey && page.section==1,L"未退出快捷键设置");
+        action(Act::Camera);action(Act::ToTray);
+        confirm(!page.o.camera && page.o.tray && loadOptions().tray,L"设置页选项失效");
+        action(Act::ToTray);
+        action(Act::Back);
+        action(Act::Target);
+        confirm(page.o.target>0,L"目标模式未开启");
+        action(Act::X3);action(Act::Fine);
+        confirm(!page.o.target && page.o.multiplier==3 && page.o.quality==Quality::Fine,L"模式切换错误");
+        action(Act::Profiles);
+        changeProfile(WindowRef::from(h));
+        action(Act::X4);
+        confirm(page.hasProfile && page.o.multiplier==4 && defaults.multiplier==3,L"应用配置隔离");
+        changeProfile({});
+        confirm(!page.hasProfile && page.o.multiplier==3,L"通用设置污染");
+        changeProfile(WindowRef::from(h));
+        confirm(page.hasProfile && page.o.multiplier==4,L"应用配置未恢复");
+        action(Act::Forget);
+        confirm(!page.hasProfile && page.o.multiplier==3,L"应用配置未清除");
+        changeProfile({});
+        command(WM_KEYDOWN,VK_F1);
+        confirm(page.section==2,L"帮助快捷键");
+        command(WM_KEYDOWN,VK_ESCAPE);
+        confirm(page.section==0,L"帮助页返回");
+        command(WM_KEYDOWN,VK_RETURN);
+        confirm(armed && page.left==page.o.delay && escape,L"启动倒计时");
+        action(Act::X2);
+        confirm(page.o.multiplier==3,L"倒计时中选项发生更改");
+        command(WM_HOTKEY,hotEscape);
+        confirm(!escape && !armed && !page.left,L"紧急停止未取消倒计时");
+        request();command(WM_HOTKEY,globalId);
+        confirm(!escape && !armed && !page.left,L"切换键未取消倒计时");
+        confirm(!IsWindowVisible(window),L"测试窗口不应显示");
+        command(WM_CLOSE,0);
+        confirm(!IsWindow(window) && !globalId,L"热键清理");
+    }
+#endif
+    int loop(int show){
+        makeWindow();
         ShowWindow(h,show==SW_SHOWMAXIMIZED?SW_SHOWNORMAL:show);UpdateWindow(h);
         MSG m;int state;
         while((state=GetMessageW(&m,nullptr,0,0))>0){TranslateMessage(&m);DispatchMessageW(&m);}
@@ -508,6 +590,11 @@ public:
     }
 };
 }
+#ifdef LIVE_TEST
+void testAppPanel(){
+    App(GetModuleHandleW(nullptr)).testUI();
+}
+#endif
 int program(HINSTANCE app,int show){
     Handle instance(CreateMutexW(nullptr,FALSE,L"Local\\FrayvuLive.0AB6A393-9B6C-4DD4-9ECE-DF486CC17CDC"));
     if(instance && GetLastError()==ERROR_ALREADY_EXISTS){
