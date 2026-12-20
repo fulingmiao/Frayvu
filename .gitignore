@@ -1,7 +1,8 @@
-# Only the distribution source tree and the user guide belong to the project.
+# Source trees and the user guide belong to Git. Keep release binaries local.
 /work/
 /outputs/*
 !/outputs/QingFrame/
+!/outputs/FrayvuLive/
 !/outputs/使用说明.md
 **/.vs/
 **/.cache/

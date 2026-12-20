@@ -1,0 +1,138 @@
+#include "panel.hpp"
+#include "cadence.hpp"
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <wincodec.h>
+
+using namespace live;
+namespace {
+void test(bool ok,const wchar_t* reason){if(!ok)fail(reason);}
+void panel(Painter& paint,const Page& page,int dpi,const wchar_t* stem){
+    int w=MulDiv(panelW,dpi,96),h=MulDiv(panelH,dpi,96);
+    HDC dc=CreateCompatibleDC(nullptr);
+    AtExit end{[&]{DeleteDC(dc);}};
+    BITMAPINFO bmi{};
+    auto& header=bmi.bmiHeader;
+    header.biSize=sizeof(header);header.biWidth=w;header.biHeight=-h;
+    header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;
+    void* data=nullptr;
+    auto bmp=CreateDIBSection(dc,&bmi,DIB_RGB_COLORS,&data,nullptr,0);
+    test(data && bmp,L"预览位图初始化失败");
+    auto old=SelectObject(dc,bmp);
+    AtExit release{[&]{SelectObject(dc,old);DeleteObject(bmp);}};
+    paint.draw(dc,{0,0,w,h},page);
+    GdiFlush();
+    int n=0;
+    for(auto& target:paint.controls){
+        auto r=target.box;
+        test(r.left>=0 && r.right<=panelW && r.top>=0 && r.bottom<=panelH,L"控件边界");
+        test(r.right-r.left>22 && r.bottom-r.top>23,L"点击范围过小");
+        test(paint.locate((r.left+r.right)*.5f,(r.top+r.bottom)*.5f)==target.id,L"中心命中");
+        for(auto& other:paint.controls)if(&target!=&other){
+            auto s=other.box;
+            test(std::min(r.right,s.right)-std::max(r.left,s.left)<.1f ||
+                 std::min(r.bottom,s.bottom)-std::max(r.top,s.top)<.1f,L"点击范围相交");
+        }
+        n++;
+    }
+    test(n>0,L"预览中无控件");
+    com_ptr<IWICImagingFactory> fac;
+    check_hresult(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(fac.put())));
+    auto dest=std::filesystem::absolute(wstring(stem)+L".png");
+    com_ptr<IWICStream> output;
+    check_hresult(fac->CreateStream(output.put()));
+    check_hresult(output->InitializeFromFilename(dest.c_str(),GENERIC_WRITE));
+    com_ptr<IWICBitmapEncoder> enc;
+    check_hresult(fac->CreateEncoder(GUID_ContainerFormatPng,nullptr,enc.put()));
+    check_hresult(enc->Initialize(output.get(),WICBitmapEncoderNoCache));
+    com_ptr<IWICBitmapFrameEncode> frame;
+    check_hresult(enc->CreateNewFrame(frame.put(),nullptr));check_hresult(frame->Initialize(nullptr));
+    check_hresult(frame->SetSize(w,h));
+    WICPixelFormatGUID fmt=GUID_WICPixelFormat32bppBGRA;
+    check_hresult(frame->SetPixelFormat(&fmt));
+    if(fmt==GUID_WICPixelFormat32bppBGRA){
+        for(int i=0;i<w*h;i++)static_cast<DWORD*>(data)[i]|=0xff000000;
+    }
+    test(fmt==GUID_WICPixelFormat32bppBGR || fmt==GUID_WICPixelFormat32bppBGRA,L"预览导出格式");
+    check_hresult(frame->WritePixels(h,4*w,4*w*h,static_cast<BYTE*>(data)));
+    check_hresult(frame->Commit());check_hresult(enc->Commit());
+    printf("screen %s %d x %d, %d targets\n",winrt::to_string(stem).c_str(),w,h,n);
+}
+void ui(){
+    Painter p;
+    Page page;
+    page.refresh=240;
+    panel(p,page,96,L"home");
+    panel(p,page,144,L"home150");
+    page.section=1;
+    panel(p,page,96,L"settings");
+    page.o.perApp=true;page.hasProfile=true;page.o.mods=MOD_CONTROL|MOD_ALT|MOD_SHIFT;page.o.key=VK_INSERT;
+    page.captureKey=true;page.alert=true;page.message=L"正在等待按键，按 Esc 取消";
+    panel(p,page,120,L"settings125");
+    page.section=2;page.captureKey=false;
+    panel(p,page,96,L"help");
+    page={};
+    page.o.target=144;page.o.quality=Quality::Fast;page.refresh=144;page.specific=true;
+    page.title=L"示例窗口  /  Flight simulator  ·  Borderless  2560 × 1440  |  Very long window title";page.hasProfile=true;
+    panel(p,page,96,L"target");
+    page.active=true;page.r.source=30;page.r.output=60;page.o.target=0;
+    panel(p,page,96,L"running");
+    page.active=false;page.left=3;page.specific=false;page.title.clear();
+    panel(p,page,96,L"countdown");
+}
+void options(){
+    wstring path=L"Software\\FrayvuLive.Tests\\"+to_wstring(GetCurrentProcessId());
+    AtExit clean{[&]{RegDeleteTreeW(HKEY_CURRENT_USER,path.c_str());}};
+    Options o;o.delay=-1;o.quality=Quality(-2);o.multiplier=12;o.target=-1;o.mods=MOD_WIN;o.analysis=20;
+    o=canonical(o);
+    test(o.key=='G' && o.mods==toggleMask && o.multiplier==2 && o.target==0 && o.analysis==0 &&
+         o.quality==Quality::Adaptive && o.delay==3,L"默认设置");
+    test(!validKey(0,'A') && validKey(MOD_CONTROL,'A') && validKey(0,VK_F8)
+          && !validKey(MOD_ALT,VK_F4) && !validKey(0,VK_F12) && !validKey(emergencyMask,emergencyKey),L"按键冲突");
+    o.target=144;o.hud=false;o.delay=8;o.tray=true;o.smooth=true;o.perApp=true;
+    o.analysis=75;o.key=VK_F8;o.mods=0;
+    test(saveOptions(o),L"保存设置");
+    auto r=loadOptions();
+    test(r.key==VK_F8 && r.mods==0 && r.analysis==75 && r.target==144 && r.perApp && r.smooth && r.tray && !r.hud && r.delay==8,L"加载设置");
+    test(storeProfile(L"app",o),L"保存配置");
+    Options other;
+    test(restoreProfile(L"app",other) && !other.tray && other.delay==3 && other.key=='G' && other.target==144 && other.smooth,L"配置隔离");
+    test(forgetProfile(L"app") && !restoreProfile(L"app",other) && !forgetProfile(L""),L"清除配置");
+    puts("PASS settings, shortcuts, profiles, input clamping");
+}
+void clocks(){
+    for(auto pair:{std::array<int,4>{30,2,240,60},{30,3,240,90},{30,4,240,120},{60,4,144,144},
+                   {60,4,60,60},{120,4,240,240},{40,4,60,60},{30,4,75,75},{24,4,60,60}}){
+        auto [fps,n,hz,want]=pair;
+        Cadence timer;
+        int total=0;double lastTime=0,lastPosition=0;
+        for(int i=0;i<fps*6;i++){
+            double t=10.+double(i)/fps;
+            bool can=timer.observe(t);
+            int count=timer.schedule(n,hz,t,can,0);
+            if(i>=fps)total+=count;
+            for(int j=0;j<count;++j){
+                double current=timer.deadline(),position=t+timer.fraction()/fps;
+                if(i>=fps && lastTime>0){
+                    test(std::abs(current-lastTime-1./want)<.0001,L"输出时间不均匀");
+                    test(std::abs(position-lastPosition-1./want)<.0001,L"插值相位错误");
+                }
+                if(i>=fps){lastTime=current;lastPosition=position;}
+                timer.submitted();
+                test(timer.waiting()==(j+1<count),L"丢失原帧");
+            }
+        }
+        test(std::abs(total-5*want)<=1,L"刷新率限制或倍数错误");
+        test(!timer.observe(1000) && !timer.waiting(),L"时间跳变");
+    }
+    puts("PASS 9 pacing cases");
+}
+}
+int wmain(){
+    try{
+        winrt::init_apartment();
+        AtExit finish{[]{winrt::uninit_apartment();}};
+        clocks();options();ui();puts("PASS");return 0;
+    }catch(...){printf("FAIL: %s\n",winrt::to_string(currentError()).c_str());return 1;}
+}
