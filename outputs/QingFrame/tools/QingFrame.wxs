@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{01A28CE3-CCFB-78F9-8999-DA87728B012B}" Name="轻帧录屏" Language="2052" Codepage="936" Version="$(var.Version)"
-           Manufacturer="QingFrame" UpgradeCode="{9AD1FDE2-F93F-4D55-81F7-167E98E8D51B}">
+  <Product Id="{F0BD7BBA-58DD-4744-AB45-6FB7676BF024}" Name="Frayvu" Language="2052" Codepage="936" Version="$(var.Version)"
+           Manufacturer="Frayvu" UpgradeCode="{9AD1FDE2-F93F-4D55-81F7-167E98E8D51B}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
-             Platform="x64" SummaryCodepage="936" Description="轻帧录屏 Windows x64" />
+             Platform="x64" SummaryCodepage="936" Description="Frayvu Windows x64" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <MajorUpgrade Schedule="afterInstallInitialize"
-                  DowngradeErrorMessage="已安装较新版本的轻帧录屏。" />
+                  DowngradeErrorMessage="已安装较新版本的 Frayvu。" />
     <Property Id="OSBUILD">
       <RegistrySearch Id="OSBuildNumber" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
                       Name="CurrentBuildNumber" Type="raw" Win64="yes" />
     </Property>
-    <Condition Message="轻帧录屏需要 64 位 Windows 10 2004 或更高版本。">
+    <Condition Message="Frayvu 需要 64 位 Windows 10 2004 或更高版本。">
         Installed OR (VersionNT64 AND (19041 &lt;= OSBUILD))
     </Condition>
     <Property Id="ARPPRODUCTICON" Value="Frame.ico" />
@@ -19,7 +19,9 @@
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="DESKTOPLINK" Secure="yes" />
     <Property Id="PREVIOUSDESKTOP">
-      <RegistrySearch Id="SavedDesktopShortcut" Root="HKCU" Key="Software\QingFrame\Installer"
+      <RegistrySearch Id="LegacyDesktopShortcut" Root="HKCU" Key="Software\QingFrame\Installer"
+                      Name="Desktop" Type="raw" Win64="yes" />
+      <RegistrySearch Id="SavedDesktopShortcut" Root="HKCU" Key="Software\Frayvu\Installer"
                       Name="Desktop" Type="raw" Win64="yes" />
     </Property>
     <CustomAction Id="RestoreDesktopChoice" Property="DESKTOPLINK" Value="1" />
@@ -32,32 +34,32 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
-        <Directory Id="INSTALLFOLDER" Name="QingFrame">
-            <Component Id="App" Guid="{34A863B6-B01B-46FB-A333-C6633CA6006C}" Win64="yes">
-              <File Id="Recorder" Source="$(var.Exe)" Name="QingFrame.exe" />
-              <RegistryValue Root="HKCU" Key="Software\QingFrame\Installer" Name="Location"
+        <Directory Id="INSTALLFOLDER" Name="Frayvu">
+            <Component Id="App" Guid="{C9248AAA-8AF1-4A7C-A743-58FB15C7D3FE}" Win64="yes">
+              <File Id="Recorder" Source="$(var.Exe)" Name="Frayvu.exe" />
+              <RegistryValue Root="HKCU" Key="Software\Frayvu\Installer" Name="Location"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
               <RemoveFolder Id="RemoveProgramDir" On="uninstall" />
             </Component>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Component Id="StartEntry" Guid="{19AF1F88-4CE1-4924-B6BD-3F3F94B4455A}" Win64="yes">
-          <Shortcut Id="StartShortcut" Name="轻帧录屏" Target="[INSTALLFOLDER]QingFrame.exe" WorkingDirectory="INSTALLFOLDER"
+        <Component Id="StartEntry" Guid="{745CDD2F-720F-4A68-8974-E16F3F037D2E}" Win64="yes">
+          <Shortcut Id="StartShortcut" Name="Frayvu" Target="[INSTALLFOLDER]Frayvu.exe" WorkingDirectory="INSTALLFOLDER"
                     Description="录制屏幕、画笔标注、白板讲解和补帧" Icon="Frame.ico" />
-          <RegistryValue Root="HKCU" Key="Software\QingFrame\Installer" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
+          <RegistryValue Root="HKCU" Key="Software\Frayvu\Installer" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
       <Directory Id="DesktopFolder">
-        <Component Id="DeskEntry" Guid="{1FA3EA96-82DD-4F98-8F3F-A08DA1FD0BAA}" Win64="yes">
+        <Component Id="DeskEntry" Guid="{ED9D96C5-5935-4C5C-A2B0-EFD616273627}" Win64="yes">
           <Condition>(DESKTOPLINK = "1") OR (?DeskEntry = 3 AND Installed)</Condition>
-          <Shortcut Id="DeskShortcut" Name="轻帧录屏" Target="[INSTALLFOLDER]QingFrame.exe" WorkingDirectory="INSTALLFOLDER"
-                    Description="打开轻帧录屏" Icon="Frame.ico" />
-          <RegistryValue Root="HKCU" Key="Software\QingFrame\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+          <Shortcut Id="DeskShortcut" Name="Frayvu" Target="[INSTALLFOLDER]Frayvu.exe" WorkingDirectory="INSTALLFOLDER"
+                    Description="打开 Frayvu" Icon="Frame.ico" />
+          <RegistryValue Root="HKCU" Key="Software\Frayvu\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </Directory>
-    <Feature Id="Main" Title="轻帧录屏" Level="1" Absent="disallow">
+    <Feature Id="Main" Title="Frayvu" Level="1" Absent="disallow">
       <ComponentRef Id="App" />
       <ComponentRef Id="StartEntry" />
       <ComponentRef Id="DeskEntry" />
@@ -78,12 +80,12 @@
       <DialogRef Id="MsiRMFilesInUse" />
       <Dialog Id="QFStart" Width="344" Height="201" Title="[ProductName] 安装">
         <Control Id="Logo" Type="Icon" IconSize="48" X="16" Y="13" Width="28" Height="28" Text="QFLogo" />
-        <Control Id="Heading" Type="Text" X="50" Y="17" Width="278" Height="24" Text="{\QFTitle}轻帧录屏   [ProductVersion]" />
-        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="普通录制使用精简悬浮条，白板可先写再录或保存图片。&#13;&#10;录完再选放大时间、鼠标和背景，补帧可选 24 至 240 帧/秒。" />
-        <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]QingFrame\" />
+        <Control Id="Heading" Type="Text" X="50" Y="17" Width="278" Height="24" Text="{\QFTitle}Frayvu   [ProductVersion]" />
+        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="录制屏幕，或导入图片和课件在白板上讲解。&#13;&#10;录完再调整放大、鼠标和背景，支持 24 至 240 帧/秒补帧。" />
+        <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]Frayvu\" />
         <Control Id="Desktop" Type="CheckBox" X="17" Y="111" Width="310" Height="17"
                  Property="DESKTOPLINK" CheckBoxValue="1" Text="在桌面创建快捷方式" />
-        <Control Id="Note" Type="Text" X="17" Y="134" Width="310" Height="18" Text="内置补帧可直接使用。无需安装其他录屏或补帧软件。" />
+        <Control Id="Note" Type="Text" X="17" Y="134" Width="310" Height="18" Text="升级将保留旧版轻帧的配置和录制文件。" />
         <Control Id="Line" Type="Line" X="0" Y="157" Width="344" Height="1" />
         <Control Id="Install" Type="PushButton" X="172" Y="169" Width="76" Height="21" Text="安装" Default="yes">
           <Publish Event="EndDialog" Value="Return">1</Publish>
@@ -93,7 +95,7 @@
         </Control>
       </Dialog>
       <Dialog Id="QFManage" Width="344" Height="140" Title="管理 [ProductName]">
-        <Control Id="Heading" Type="Text" X="17" Y="14" Width="312" Height="26" Text="{\QFTitle}管理轻帧录屏" />
+        <Control Id="Heading" Type="Text" X="17" Y="14" Width="312" Height="26" Text="{\QFTitle}管理 Frayvu" />
         <Control Id="Note" Type="Text" X="17" Y="48" Width="310" Height="38" Text="修复可恢复缺失的程序文件。卸载会移除应用和快捷方式。&#13;&#10;视频、工程、素材、默认鼠标图案和偏好设置都会保留。" />
         <Control Id="Repair" Type="PushButton" X="84" Y="102" Width="76" Height="22" Text="修复" Default="yes">
           <Publish Property="REINSTALL" Value="ALL" Order="1">1</Publish>
@@ -119,13 +121,13 @@
       </Dialog>
       <Dialog Id="QFDone" Width="344" Height="136" Title="[ProductName]">
         <Control Id="Heading" Type="Text" X="17" Y="14" Width="310" Height="28" Text="{\QFTitle}操作已完成" />
-        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开轻帧录屏。&#13;&#10;在首页选择「白板」，或在普通录制时右键悬浮条打开画笔。">
+        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开 Frayvu。&#13;&#10;按 Ctrl + Alt + R 开始或停止录制，可在设置里更改。">
           <Condition Action="hide">REMOVE="ALL"</Condition>
         </Control>
-        <Control Id="Gone" Type="Text" X="17" Y="46" Width="310" Height="38" Text="轻帧录屏已卸载。你的录制文件和偏好设置已保留。">
+        <Control Id="Gone" Type="Text" X="17" Y="46" Width="310" Height="38" Text="Frayvu 已卸载。你的录制文件和偏好设置已保留。">
           <Condition Action="hide">NOT (REMOVE="ALL")</Condition>
         </Control>
-        <Control Id="Open" Type="PushButton" X="139" Y="99" Width="102" Height="22" Text="打开轻帧录屏">
+        <Control Id="Open" Type="PushButton" X="139" Y="99" Width="102" Height="22" Text="打开 Frayvu">
           <Condition Action="hide">Installed OR REMOVE OR REINSTALL OR (ACTION="ADMIN")</Condition>
           <Publish Event="DoAction" Value="OpenRecorder" Order="1">NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT (ACTION="ADMIN")</Publish>
           <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>

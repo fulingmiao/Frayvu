@@ -3,18 +3,18 @@ param(
     [Parameter(Mandatory=$true)][string]$CompilerFolder,
     [string]$Exe,
     [string]$Output,
-    [string]$Version='1.6.0'
+    [string]$Version='1.7.0'
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
-if(!$Exe) { $Exe=Join-Path $project 'build\QingFrame.exe' }
-if(!$Output) { $Output=Join-Path $project "build\QingFrame-$Version-x64.msi" }
+if(!$Exe) { $Exe=Join-Path $project 'build\Frayvu.exe' }
+if(!$Output) { $Output=Join-Path $project "build\Frayvu-$Version-x64.msi" }
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
 $tools=(Resolve-Path -LiteralPath $CompilerFolder).Path
 $msi=[IO.Path]::GetFullPath($Output)
 if([IO.Path]::GetExtension($msi) -ne '.msi'){throw 'Output must be an MSI file'}
 $compiled=[Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
-if($compiled.ProductVersion -ne $Version -or $compiled.InternalName -ne 'QingFrame') {
+if($compiled.ProductVersion -ne $Version -or $compiled.InternalName -ne 'Frayvu') {
     throw "Please build the release executable for version $Version."
 }
 $folder=Split-Path -Parent $msi
