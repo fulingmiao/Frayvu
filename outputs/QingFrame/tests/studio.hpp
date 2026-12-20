@@ -213,7 +213,8 @@ void testStudio(HINSTANCE instance) {
     app.seek(0);app.play();
     pump([&]{return app.previewTime>120*ms;});
     app.stopPlay();
-    click(722,31);
+    click(746,31);expect(app.pop.items.size()==3,L"studio more commands");
+    app.select(0);
     expect(fs::file_size(raw.file)==length,L"export still preserves video");
     click(581,612);
     pump([&]{return app.page==Page::Result;},90000);
@@ -230,7 +231,7 @@ void testStudio(HINSTANCE instance) {
     expect(app.clip.edited && abs(app.clip.fps-60)<.1 && app.clip.interpolation==1 && app.clip.hasAudio,L"studio and auto interpolation");
     note(app.clip);
     app.back();app.file(raw.file);app.setupStudio();
-    click(440,31);expect(app.page==Page::Gif,L"studio GIF page");
+    click(746,31);expect(app.pop.items.size()==3,L"studio GIF in more");app.select(1);expect(app.page==Page::Gif,L"studio GIF page");
     app.begin=500*ms;app.end=1500*ms;app.gifSettings.maxSide=480;
     click(194,514);
     pump([&]{return app.page==Page::Result;},90000);

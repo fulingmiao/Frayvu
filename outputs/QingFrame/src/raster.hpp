@@ -39,6 +39,8 @@ class Raster {
     uint32_t* pixels{};
     int cols{},w{},h{};
     uint32_t blank{};
+    const uint32_t* paper{}; // borrowed from the current board surface
+
     RECT changed{};
     Point denorm(Point p) const {return {p.x*w,p.y*h};}
     void invalidate(RECT r) {
@@ -99,7 +101,10 @@ class Raster {
             for(int x=start;x<end;++x) {
                 float px=x+.5f-a.x,t=std::clamp((dx*px+dy*py)*inverse,0.f,1.f);
                 float rx=px-t*dx,ry=py-t*dy,d2=rx*rx+ry*ry;
-                if(d2<edge*edge)pixel(x,y,color,int(.5f+alpha*std::min(1.f,edge-std::sqrt(d2))));
+                if(d2<edge*edge) {
+                    auto rgb=stroke.nib==Nib::Eraser && paper?paper[y*w+x]:color;
+                    pixel(x,y,rgb,int(.5f+alpha*std::min(1.f,edge-std::sqrt(d2))));
+                }
             }
         }
     }
@@ -138,7 +143,8 @@ class Raster {
         else for(size_t i=1;i<s.path.size();++i)segment(denorm(s.path[i-1]),denorm(s.path[i]));
     }
     void eraseAll() {
-        std::fill_n(pixels,size_t(w)*h,blank);
+        if(paper)std::copy_n(paper,size_t(w)*h,pixels);
+        else std::fill_n(pixels,size_t(w)*h,blank);
         invalidate({0,0,w,h});
     }
     void replay(const Sheet& page,size_t through) {
@@ -155,7 +161,8 @@ class Raster {
         for(size_t i=start;i<through;++i) {draw(page.strokes[i]);release(false);}
     }
 public:
-    void attach(uint32_t* ptr,Dims size,bool white) {
+    void attach(uint32_t* ptr,Dims size,bool white,const uint32_t* page=nullptr) {
+        paper=white?page:nullptr;
         pixels=ptr;w=size.w;h=size.h;
         blank=white?0xffffffffu:hitPixel;
         cols=(w+side-1)/side;

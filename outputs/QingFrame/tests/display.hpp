@@ -50,6 +50,24 @@ void displayChecks(HINSTANCE instance) {
         if(app.page==Page::Error)fail(app.failure);
     };
     auto key=[&](int k){SendMessageW(win,WM_KEYDOWN,k,0);};
+    keyChecks(app);
+    // A conflict at launch must not cover the primary button or make the
+    // folder beneath the notice clickable. Let the user rebind in one step.
+    {
+        app.keys.fill(true);app.keys[RecordStop]=app.keys[RecordStart]=false;
+        auto warning=app.shortcutConflict();
+        expect(warning==L"开始和停止快捷键已占用",L"one message for the shared key");
+        app.tell(warning);paint();
+        auto hit=app.hit({225,465});
+        expect(hit>=0 && app.hits[hit].hint.starts_with(L"开始录制"),L"record button still accessible");
+        click(230,523);
+        expect(app.page==Page::Keys,L"conflict shortcut goes straight to bindings");
+        click(376,201);expect(app.requestKey==RecordStop,L"stop field hit");
+        key(VK_ESCAPE);click(376,153);expect(app.requestKey==RecordStart,L"start field hit");
+        key(VK_ESCAPE);key(VK_ESCAPE);key(VK_ESCAPE);
+        expect(app.page==Page::Home,L"return from conflict shortcut");
+        app.keys.fill(false);app.settingsTab=0;
+    }
     paperWorkflow(app);
     // Exercise actual Win32 hit testing and tool switching on the isolated
     // test desktop. No recording or audio session is started here.
@@ -201,15 +219,20 @@ void displayChecks(HINSTANCE instance) {
         fits();checkSize();paint();
         expect(app.hit({130,467})>=0,L"record target on scaled window");
     }
-    click(296,30);
+    click(333,30);expect(app.page==Page::Settings && !app.settingsTab,L"recording tab");
+    click(333,30);
     expect(app.pop.items.size()==3,L"appearance choices");
     key(VK_DOWN);key(VK_RETURN);
     expect(app.canvas.dark && app.opt.appearance==2,L"keyboard dark theme");
     SendMessageW(win,WM_SETTINGCHANGE,0,0);expect(app.canvas.dark,L"explicit theme survives notification");
     SendMessageW(win,WM_TIMER,4,0);expect(loadOptions().appearance==2,L"theme saved");
-    click(296,30);paint();auto item=app.hits[0].bounds;click(item.cx(),item.cy());
+    click(333,30);paint();auto item=app.hits[0].bounds;click(item.cx(),item.cy());
     expect(app.opt.appearance==0,L"system theme");
-    click(296,30);app.select(1);expect(!app.canvas.dark,L"light theme");
+    click(333,30);app.select(1);expect(!app.canvas.dark,L"light theme");
+    click(365,88);expect(app.settingsTab==2,L"general tab");
+    click(330,275);expect(app.page==Page::Keys,L"shortcut page");
+    key(VK_ESCAPE);expect(app.page==Page::Settings && app.settingsTab==2,L"return to general");
+    key(VK_ESCAPE);expect(app.page==Page::Home,L"return home");
     app.layout(false);
     auto home=bounds();
     logLine(L"8 DPI transitions, theme keyboard / mouse, persistence and clamping passed");
@@ -321,7 +344,8 @@ void displayChecks(HINSTANCE instance) {
     expect(int(app.visibleFiles.size())==count,L"reset to all files");
     logLine(L"Library filters passed");
 
-    app.enter(Page::Settings);click(310,417);
+    app.enter(Page::Settings);click(228,88);expect(app.settingsTab==1,L"interpolation tab");
+    click(310,325);
     expect(app.rates.open&&app.rates.defaults,L"settings target entry");
     key('6');key('0');key(VK_RETURN);
     expect(!app.rates.open && app.opt.smoothFps==60,L"reset to 60 in settings");

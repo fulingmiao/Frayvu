@@ -69,7 +69,7 @@ void paperWorkflow(App& app) {
     click(380,86);
     expect(app.boardSelected && !app.inBoard() && !app.allowScreen && app.boardTarget.mode==Mode::Display,
         L"home board tab, no capture yet, white by default");
-    click(235,396);
+    click(134,222);
     expect(app.pop.items.size()==2 && app.pop.active==0,L"choice is separate from ordinary settings");
     app.select(1);expect(app.allowScreen,L"switching enabled only on request");
     click(270,84);
@@ -171,6 +171,129 @@ void paperWorkflow(App& app) {
         savePng(paper/(pass?L"blank-end.png":L"prepared-end.png"),late);
         app.enter(Page::Home);
     }
+    // Exercise live imported pages with a new PNG and a two-page PDF.
+    const auto materials=dir/L"handouts";
+    fs::create_directories(materials);
+    const auto picture=materials/L"角度 01.png",pdf=materials/L"练习 02.pdf";
+    makeLessonImage(picture);makeLessonPdf(pdf);
+    opt.folder=materials;opt.countdown=0;
+    app.importBoard({picture,pdf});
+    expect(app.reading && !app.worker.joinable(),L"import only");
+    app.request(false);expect(!app.worker.joinable(),L"no recording while loading");
+    wait([&]{return !app.reading;});
+    expect(app.materials.size()==3 && sketch.page==0 && !sketch.hasInk() && sketch.white &&
+        state.board==BoardSession::WhiteOnly,L"multipage import before capture");
+    auto before=sketch.snapshot();
+    auto sample=[](const Image& im,float u,float v){
+        auto b=im.bgra.data()+4*(size_t(v*im.h)*im.w+size_t(u*im.w));
+        return (b[2]<<16)|(b[1]<<8)|b[0];
+    };
+    auto line=[&](Nib tool,float ax,float ay,float bx,float by,int tone=0) {
+        sketch.tool=tool;sketch.weight=2;sketch.setColor(tone);
+        auto point=[&](float cx,float cy){
+            float zoom=std::min(width(box)/1600.f,height(box)/900.f);
+            return MAKELPARAM(int(x+(cx-800)*zoom),int(y+(cy-450)*zoom));
+        };
+        SendMessageW(sketch.window(),WM_LBUTTONDOWN,MK_LBUTTON,point(ax,ay));
+        SendMessageW(sketch.window(),WM_MOUSEMOVE,MK_LBUTTON,point(bx,by));
+        SendMessageW(sketch.window(),WM_LBUTTONUP,0,point(bx,by));
+    };
+    line(Nib::Pen,270,550,450,550);
+    line(Nib::Eraser,250,550,470,550);
+    expect(sketch.snapshot().bgra==before.bgra,L"eraser restores exact imported pixels");
+    line(Nib::Pen,100,324,548,324);
+    line(Nib::Oval,983,342,1133,469);
+    line(Nib::Arrow,1315,313,1144,380);
+    auto written=sketch.snapshot();
+    expect(written.bgra!=before.bgra,L"annotated image present");
+    sketch.clear();expect(sketch.snapshot().bgra==before.bgra,L"clear retains page");
+    sketch.undo();expect(sketch.snapshot().bgra==written.bgra,L"undo restores original notes");
+    savePng(materials/L"annotated.png",written);
+    click(485,166);wait([&]{return !app.reading;});
+    expect(sketch.page==1 && !sketch.hasInk() && !sketch.canUndo() && sketch.otherChanges()==1,L"independent second sheet");
+    auto plain=sketch.snapshot();
+    expect(plain.bgra!=before.bgra,L"PDF page is distinct");
+    line(Nib::Pen,660,554,810,554,4);
+    auto notes=sketch.snapshot();
+    auto samePage=[&](const Image& frame,bool withNotes){
+        expect(frame.w==plain.w && frame.h==plain.h,L"PDF dimensions stable");
+        // WARP may round a few glyph-edge coverage samples differently on
+        // separate renders. The entire ink region still has to match exactly.
+        const auto& ref=withNotes?notes:plain;
+        size_t changed=0,ink=0;
+        for(size_t i=0;i<ref.bgra.size();i+=4) {
+            bool marked=memcmp(&plain.bgra[i],&notes.bgra[i],4)!=0;
+            if(marked)++ink;
+            if(!memcmp(&frame.bgra[i],&ref.bgra[i],4))continue;
+            if(marked || frame.bgra[i+3]!=255)return false;
+            for(int k=0;k<3;k++)if(abs(int(frame.bgra[i+k])-ref.bgra[i+k])>48)return false;
+            ++changed;
+        }
+        return ink>60 && changed<size_t(frame.w)*frame.h/1000;
+    };
+    key(VK_NEXT);wait([&]{return !app.reading;});
+    expect(sketch.page==2 && !sketch.hasInk() && sketch.otherChanges()==2,L"turn to portrait page");
+    auto last=sketch.snapshot();
+    expect(sample(last,.01f,.5f)==0xffffff && sample(last,.5f,.4f)!=0xffffff,L"portrait page with opaque margins");
+    savePng(materials/L"portrait.png",last);
+    key(VK_LEFT);wait([&]{return !app.reading;});
+    expect(sketch.page==1 && samePage(sketch.snapshot(),true),L"second page ink restored");
+    sketch.undo();expect(samePage(sketch.snapshot(),false),L"undo only page two");
+    key(VK_PRIOR);wait([&]{return !app.reading;});
+    expect(sketch.page==0 && sketch.snapshot().bgra==written.bgra,L"first page ink restored");
+    app.boardFile();expect(!sketch.modified,L"save current page");
+    key(VK_RIGHT);wait([&]{return !app.reading;});sketch.undo(true);
+    expect(samePage(sketch.snapshot(),true),L"redo history per page");
+    key(VK_LEFT);wait([&]{return !app.reading;});
+    app.movePage(1);app.cancelRead();
+    expect(!app.reading && sketch.page==0,L"page turn cancelled without changing canvas");
+    wait([&]{return !app.retired || app.retired->done.load();});
+    opt.shortcuts=true;
+    for(int i=0;i<ShortcutCount;i++)opt.keys[i]={UINT(VK_F14+i),MOD_CONTROL|MOD_SHIFT|MOD_ALT};
+    app.keymap();
+    auto invoke=[&](int action){
+        auto binding=opt.keys[action];
+        SendMessageW(win,WM_HOTKEY,100+action,MAKELPARAM(binding.mods,binding.key));
+    };
+    opt.countdown=3;
+    invoke(RecordStop);expect(app.page==Page::BoardDesk,L"stop never starts");
+    invoke(RecordStart);expect(app.page==Page::Countdown,L"separate start hotkey");
+    invoke(RecordStart);expect(app.page==Page::Countdown,L"second start does not cancel countdown");
+    invoke(RecordStop);expect(app.page==Page::BoardDesk && sketch.snapshot().bgra==written.bgra,L"stop cancels and keeps page");
+    opt.countdown=0;
+    invoke(RecordStart);wait([&]{return state.ready && state.elapsed>=400*ms;});
+    invoke(RecordStart);expect(app.page==Page::Recording && !state.finish,L"repeated start never stops");
+    auto until=[&](Tick t){wait([&]{return state.elapsed>=t;});};
+    until(1650*ms);
+    key('H');key(VK_NEXT);wait([&]{return !app.reading;});
+    expect(sketch.page==1 && samePage(sketch.snapshot(),true),L"live folded page flip");
+    auto middle=state.elapsed.load()+300*ms;
+    until(middle+1250*ms);
+    key('H');click(485,166);wait([&]{return !app.reading;});
+    expect(sketch.page==2,L"live next page");
+    auto tail=state.elapsed.load()+300*ms;
+    until(tail+1250*ms);
+    key(VK_LEFT);wait([&]{return !app.reading;});
+    key(VK_LEFT);wait([&]{return !app.reading;});
+    expect(sketch.snapshot().bgra==written.bgra,L"live return to annotated image");
+    until(state.elapsed.load()+1100*ms);
+    invoke(RecordStop);wait([&]{return app.page==Page::Result;});
+    app.unbind();
+    expect(app.materials.empty() && !app.reading && !app.clip.hasAudio && !app.clip.hasProject && !pointerReads,L"no materials retained or pointer access");
+    for(auto [time,page]:{std::pair<Tick,const Image*>{0,&written},{middle,&notes},{tail,&last}}) {
+        auto decoded=readVideo(app.clip.file,time,1280);
+        expect(bool(decoded),L"decoded imported lesson");
+        double error=0;int n=0;
+        for(int v=4;v<decoded.h;v+=7)for(int u=3;u<decoded.w;u+=7){
+            float fx=(u+.5f)/decoded.w,fy=(v+.5f)/decoded.h;
+            int a=sample(decoded,fx,fy),b=sample(*page,fx,fy);
+            for(int channel:{0,8,16}){error+=abs(((a>>channel)&255)-((b>>channel)&255));++n;}
+        }
+        logLine(L"Decoded handout "+to_wstring(time/ms)+L" ms, mean error "+to_wstring(error/n));
+        expect(error/n<6,L"correct lesson content in MP4");
+    }
+    logLine(L"Imported PNG, PDF, alpha, erase, undo, two distinct shortcuts, cancel and three live pages passed");
+    app.enter(Page::Home);
     click(270,84);expect(!app.boardSelected && EqualRect(&saved,&app.target.area),L"ordinary region was not overwritten");
     logLine(L"Direct and prewritten whiteboards, first frames, subsequent ink, audio off and zero pointer reads passed");
 }

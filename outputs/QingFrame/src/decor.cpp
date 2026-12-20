@@ -521,7 +521,7 @@ void App::decorPage() {
     slider(4,381+spacing*5,L"背景缩放");slider(5,437+spacing*6,L"水平位置");slider(6,493+spacing*7,L"垂直位置");
     c.translate(0,dy);
     c.text(L"拖动视频调整位置，按住 Ctrl 拖动背景。滚轮可缩放。",{24,588,560,24},12.8f,ink::text,500);
-    wstring help=editing||opt.studio?L"保存工程时会复制所选文件到原片旁的「轻帧素材」。":L"布局将直接录入视频。开启「录后选择」可在之后修改。";
+    wstring help=editing||opt.studio?L"保存工程时会复制所选文件到原片旁的「Frayvu Assets」。":L"布局将直接录入视频。开启「录后选择」可在之后修改。";
     if(b.style==4)help=L"背景静音循环。"+wstring(editing||opt.studio?L"工程会保留背景原文件，可能包含音轨。":L"低配置电脑建议开启「录后选择」。");
     c.text(help,{24,611,560,24},12.3f,ink::muted,400);
     c.translate(dx,dy);

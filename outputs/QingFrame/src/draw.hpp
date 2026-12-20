@@ -24,15 +24,17 @@ struct Box {
     Box offset(float dx,float dy) const {return {x+dx,y+dy,w,h};}
 };
 namespace ink {
-constexpr Color bg{0xf6f6f6,0x111111}, paper{0xffffff,0x1e1e1e}, raised{0xffffff,0x343434},
-    title{0x000000,0xffffff}, text{0x000000,0xf2f2f2}, muted{0x454545,0xbebebe},
-    faint{0x838383,0x909090}, border{0xdfdfdf,0x383838}, line{0xececec,0x303030},
-    accent{0x000000,0xffffff}, active{0x0a0a0a,0xf1f1f1}, primary{0x101010,0xf4f4f4},
-    primaryHot{0x303030,0xdcdcdc}, onPrimary{0xffffff,0x0a0a0a}, hint{0xeaeaea,0x333333},
-    selection{0xcdcdcd,0x525252}, hover{0xe7e7e7,0x383838}, hoverSoft{0xf3f3f3,0x2a2a2a},
-    inset{0xf3f3f3,0x171717}, track{0xe4e4e4,0x414141}, red{0xc82f38,0xff8c88},
-    alert{0xffe9e9,0x482323}, warn{0x864110,0xffbf82}, peach{0xffefdf,0x463424},
-    dark{0x121212,0xf5f5f5}, shadow{0x000000,0x000000};
+// Ink stays black on light paper. Blue is reserved for controls, selection
+// and focus. Red means recording or an irreversible action.
+constexpr Color bg{0xf6f8fc,0x141b27}, paper{0xffffff,0x1d2736}, raised{0xffffff,0x303f53},
+    title{0x000000,0xffffff}, text{0x000000,0xf6f9ff}, muted{0x465568,0xbac9dc},
+    faint{0x7d8da3,0x9caec5}, border{0xe0e8f3,0x344358}, line{0xe8eef6,0x2e3c4f},
+    accent{0x155dbe,0x91c4ff}, active{0x2073ea,0x78b4ff}, primary{0x1768d6,0x89beff},
+    primaryHot{0x0f58c3,0xb0d4ff}, onPrimary{0xffffff,0x0a2244}, hint{0xe9f3ff,0x223e60},
+    selection{0xc4dfff,0x32659b}, hover{0xe3efff,0x2b4669}, hoverSoft{0xf0f6ff,0x273951},
+    inset{0xf1f5fb,0x182130}, track{0xe6edf6,0x3e5069}, red{0xd7314d,0xff8997},
+    alert{0xffebef,0x4c2737}, warn{0x95430d,0xffbc7d}, peach{0xffefe1,0x493127},
+    dark{0x121f36,0xf5f9ff}, shadow{0x102f60,0x030b1a};
 }
 enum class Mark { Logo, Library, Settings, Minus, Close, Back, Folder, Next, Drop, Display, Window, Region,
     Speaker, SpeakerOff, Microphone, MicOff, Camera, CameraOff, Timer, Quality, Cursor, Screenshot, Record,
@@ -74,7 +76,7 @@ public:
     void cursorArt(Box,const FocusFrame&);
     void alphaImage(const Image&,Box);
     void image(const Image&,Box,float radius=0,bool cover=false,Effects crop={});
-    void toggle(Box,bool on,bool hover=false);
+    void toggle(Box,bool on,bool hover=false,float position=-1);
     void card(Box,float rad=14,Color bg=ink::paper);
     void clip(Box);
     void unclip();

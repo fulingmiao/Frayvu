@@ -1,6 +1,7 @@
 #pragma once
 #include "draw.hpp"
 #include "sketch.hpp"
+#include "handout.hpp"
 #include <shobjidl.h>
 #include "ls_local.hpp"
 #include "wallpaper.hpp"
@@ -15,7 +16,7 @@ constexpr float W=454,H=556;
 constexpr Box barSize{0,0,286,54},boardBarSize{0,0,514,54},paletteSize{0,0,514,182};
 constexpr Box trimRange{22,329,410,51},gifRange{22,252,410,50};
 constexpr Box studioSize{0,0,920,654};
-enum class Page { Home, Settings, More, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
+enum class Page { Home, Settings, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
                   Convert, Engine, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error, BoardDesk };
 using Action=std::function<void()>;
 struct Hit {Box bounds; wstring hint; Action call;};
@@ -83,6 +84,14 @@ struct App {
     RECT placement{},compactRect{};
     bool changingFrame{},expanded{},sessionRegistered{};
     Dims preferredSize{};
+    // A few ease-out transitions on the idle screens. No permanent animation loop.
+    struct Slide {float from{},goal{};Tick since{};bool initialized{};};
+    std::array<Slide,6> slides{};
+    bool allowMotion{},moving{},motionTimer{};
+    Tick paintTime{};
+    float slide(unsigned channel,float goal);
+    void endMotion();
+    int settingsTab{};
     void syncAppearance();
     void appearanceMenu(Box);
     void maximize();
@@ -166,6 +175,17 @@ struct App {
     void boardCard();
     void boardDesk();
     void boardFile();
+    vector<BoardPage> materials;
+    std::shared_ptr<BoardLoad> reading,retired;
+    std::thread pageReader;
+    void importBoard(vector<fs::path> files={});
+    void readBoard(vector<fs::path>,int turn);
+    void pollBoard();
+    void cancelRead();
+    void movePage(int change);
+    void materialStrip();
+    void loadingSheet();
+    bool sheetVisible() const {return sketch.white && !materials.empty();}
     void prepareBoard();
     void leaveBoard();
     void resumeDesk();
@@ -182,7 +202,8 @@ struct App {
     int filter{},libraryScroll{};
     void filterLibrary(int);
     vector<Device> inputs,outputs,cams;
-    std::array<bool,4> keys{};
+    std::array<bool,ShortcutCount> keys{};
+    bool registeredTogether{};
     wstring toast,failure;
     Tick toastEnd{},deadline{},startExport{},pauseStarted{},lastUpdate{};
     bool shooting{},onResult{},muting{},exportSmooth{},loaded{},pendingPreview{};
@@ -226,8 +247,11 @@ struct App {
     void unbind();
     void onKey(int);
     void shortcut(int);
+    void assignKey(Binding);
+    void globalKey(int id,LPARAM);
     void hotkey(int);
     wstring keytext(int) const;
+    wstring shortcutConflict() const;
     void launchPicker();
     void listWindows();
     void chooseWindow(Target);

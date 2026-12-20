@@ -86,19 +86,28 @@ fs::path configPath() {
 #ifdef QF_TEST
     return fs::current_path()/L"test-config"/L"prefs.ini";
 #else
-    return known(FOLDERID_LocalAppData)/L"QingFrame"/L"prefs.ini";
+    // Keep prior installs' preferences and opted-in cursor together. Do not
+    // copy, move or overwrite any legacy files just by launching Frayvu.
+    auto root=known(FOLDERID_LocalAppData);
+    auto old=root/L"QingFrame",fresh=root/L"Frayvu";
+    const auto hasData=[](const fs::path& p) {
+        return GetFileAttributesW((p/L"prefs.ini").c_str())!=INVALID_FILE_ATTRIBUTES ||
+               GetFileAttributesW((p/L"pointer.qfp").c_str())!=INVALID_FILE_ATTRIBUTES;
+    };
+    return (!hasData(fresh) && hasData(old)?old:fresh)/L"prefs.ini";
 #endif
 }
 Options loadOptions() {
     Options o;
     auto p=configPath();
+    const auto section=p.parent_path().filename()==L"QingFrame"?L"QingFrame":L"Frayvu";
     auto read=[&](const wchar_t* key) {
         wchar_t s[4096]{};
-        GetPrivateProfileStringW(L"QingFrame",key,L"",s,DWORD(std::size(s)),p.c_str());
+        GetPrivateProfileStringW(section,key,L"",s,DWORD(std::size(s)),p.c_str());
         return wstring(s);
     };
     auto num=[&](const wchar_t* key,int def,int lo,int hi) {
-        int v=int(GetPrivateProfileIntW(L"QingFrame",key,def,p.c_str()));
+        int v=int(GetPrivateProfileIntW(section,key,def,p.c_str()));
         return v>=lo && v<=hi ? v : def;
     };
     auto choice=[&](const wchar_t* key,int def,std::initializer_list<int> allowed) {
@@ -111,7 +120,9 @@ Options loadOptions() {
 #ifdef QF_TEST
         o.folder = fs::current_path()/L"test-clips";
 #else
-        o.folder = known(FOLDERID_Videos)/L"轻帧录屏";
+        auto video=known(FOLDERID_Videos);
+        std::error_code ec;
+        o.folder=fs::is_directory(video/L"轻帧录屏",ec)?video/L"轻帧录屏":video/L"Frayvu";
 #endif
     }
     o.appearance=num(L"appearance",0,0,2);
@@ -152,15 +163,19 @@ Options loadOptions() {
     o.systemLevel=num(L"sysGain",85,0,150); o.micLevel=num(L"micGain",100,0,200);
     o.toolbar=flag(L"toolbar",true); o.shortcuts=flag(L"shortcuts",true);
     o.stopOnLock=flag(L"lock",true); o.gpu=flag(L"gpu",true); o.autoSmooth=flag(L"autoSmooth",false);
-    for (size_t i=0;i<o.keys.size();i++)
-        o.keys[i]=num((L"key"+to_wstring(i)).c_str(),o.keys[i],'A','Z');
+    for(int i=0;i<ShortcutCount;i++) {
+        Binding def=i==RecordStop?o.keys[RecordStart]:o.keys[i];
+        Binding readKey{UINT(num((L"key"+to_wstring(i)).c_str(),def.key,1,255)),
+                        UINT(num((L"mods"+to_wstring(i)).c_str(),def.mods,0,7))};
+        o.keys[i]=readKey.valid()?readKey:def;
+    }
     return o;
 }
 void saveOptions(const Options& o) {
     auto p=configPath(), temp=p;
     fs::create_directories(p.parent_path());
     temp += L".new";
-    wstring s=L"\xfeff[QingFrame]\r\n";
+    wstring s=p.parent_path().filename()==L"QingFrame"?L"\xfeff[QingFrame]\r\n":L"\xfeff[Frayvu]\r\n";
     auto add=[&](const wstring& k, const wstring& v) {
         if (v.find_first_of(L"\r\n") == wstring::npos) s+=k+L"="+v+L"\r\n";
     };
@@ -182,7 +197,10 @@ void saveOptions(const Options& o) {
     add(L"wallFolder",o.wallFolder.wstring());
     n(L"sysGain",o.systemLevel); n(L"micGain",o.micLevel);
     n(L"toolbar",o.toolbar); n(L"shortcuts",o.shortcuts); n(L"lock",o.stopOnLock); n(L"gpu",o.gpu); n(L"autoSmooth",o.autoSmooth);
-    for (size_t i=0;i<o.keys.size();i++) n(L"key"+to_wstring(i),o.keys[i]);
+    for(size_t i=0;i<o.keys.size();i++){
+        n(L"key"+to_wstring(i),o.keys[i].key);
+        n(L"mods"+to_wstring(i),o.keys[i].mods);
+    }
     std::ofstream file(temp,std::ios::binary|std::ios::trunc);
     file.write(reinterpret_cast<const char*>(s.data()),std::streamsize(s.size()*sizeof(wchar_t)));
     file.close();
@@ -193,7 +211,7 @@ fs::path newName(const fs::path& folder,bool png,bool trim) {
     SYSTEMTIME t{};
     GetLocalTime(&t);
     wchar_t name[80]{};
-    swprintf_s(name,L"轻帧_%04d%02d%02d_%02d%02d%02d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+    swprintf_s(name,L"Frayvu_%04d%02d%02d_%02d%02d%02d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
     wstring stem=name;
     if (trim) stem+=L"_剪辑";
     for (int i=0;i<10000;i++) {
@@ -215,7 +233,8 @@ vector<fs::path> recent(const fs::path& dir) {
     std::error_code ec;
     for (auto& d:fs::directory_iterator(dir,fs::directory_options::skip_permission_denied,ec)) {
         auto& p=d.path();
-        if (!p.filename().wstring().starts_with(L"轻帧_")) continue;
+        auto filename=p.filename().wstring();
+        if (!filename.starts_with(L"Frayvu_") && !filename.starts_with(L"轻帧_")) continue;
         if ((p.extension()==L".mp4" || p.extension()==L".png" || p.extension()==L".gif") && d.is_regular_file(ec))
             paths.push_back(p);
     }
@@ -287,7 +306,7 @@ fs::path pickFolder(HWND hwnd,const fs::path& folder,const wchar_t* title) {
 fs::path pickVideo(HWND hwnd) {
     com_ptr<IFileOpenDialog> dialog;
     check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_ALL,IID_PPV_ARGS(dialog.put())));
-    COMDLG_FILTERSPEC filters[]={{L"视频和轻帧工程",L"*.mp4;*.mp4.qfz"},{L"MP4 视频",L"*.mp4"},{L"轻帧工程",L"*.mp4.qfz"}};
+    COMDLG_FILTERSPEC filters[]={{L"视频和 Frayvu 工程",L"*.mp4;*.mp4.qfz"},{L"MP4 视频",L"*.mp4"},{L" Frayvu 工程",L"*.mp4.qfz"}};
     dialog->SetFileTypes(UINT(std::size(filters)),filters);
     dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
     dialog->SetTitle(L"选择本地视频或镜头工程");

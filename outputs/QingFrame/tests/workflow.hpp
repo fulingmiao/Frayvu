@@ -54,7 +54,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     expect(!app.opt.studio && !app.opt.follow,L"home restores no-track recording");
     click(330,29);
     expect(app.page==Page::Settings,L"settings opened");
-    click(309,130);
+    click(309,217);
     expect(app.pop.items.size()==4,L"fps menu");
     SendMessageW(app.hwnd,WM_KEYDOWN,VK_ESCAPE,0);
     expect(app.pop.items.empty(),L"menu closed");
@@ -155,12 +155,13 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     expect(app.desk.reviewPanel && app.desk.events.size()==2 && app.desk.data.edits.shots.empty(),
         L"only markers, no automatic zoom in review mode");
     expect(app.desk.data.edits.cursor.hidden && !app.desk.data.edits.cursor.pulse,L"initial hidden pointer, no click effect");
-    click(850,264);click(852,302);
+    auto side=[&](int x,int y){click(x+int(app.frame.w-studioSize.w),y);};
+    side(850,264);side(852,302);
     expect(app.desk.data.edits.cursor.shown() && app.desk.data.edits.cursor.pulse,L"independent cursor and pulse switches");
-    click(868,166);click(680,209);
+    side(868,166);side(680,209);
     expect(!app.desk.reviewPanel && app.desk.data.edits.shots.size()==1 && app.desk.data.edits.shots[0].x>.70f,
         L"pick exactly the second recorded click from the UI");
-    click(730,123);expect(app.desk.data.edits.zoomMuted,L"one click to disable zoom without erasing it");
+    side(730,123);expect(app.desk.data.edits.zoomMuted,L"one click to disable zoom without erasing it");
     app.saveEdits();
     Project fromRecording;
     expect(loadProject(app.clip,fromRecording) && fromRecording.edits.zoomMuted &&
@@ -175,7 +176,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     click(246,395);expect(app.page==Page::Effects,L"post-record setup");
     click(282,136);expect(app.page==Page::TipImage && app.pointerGlobal,L"set default picture before recording");
     app.openPointer(art);app.draftPointer.hotX=.125f;app.draftPointer.scale=175;
-    click(809,610);
+    side(809,610+int(app.frame.h-studioSize.h));
     expect(app.page==Page::Effects && preferredPointer().art,L"save default picture");
     app.back();emitted=0;
     app.opt.backdrop.style=3;app.opt.backdrop.file=art;app.opt.cursor=true;

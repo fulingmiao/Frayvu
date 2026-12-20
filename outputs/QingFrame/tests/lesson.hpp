@@ -10,7 +10,7 @@ LRESULT CALLBACK lessonProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             constexpr auto mid=Align::Center;
             c.gradient({0,0,1280,720},0,0x102039,0x102e3a);
             c.symbol(Mark::Logo,67,56,37,0x52e5c1);
-            c.text(L"轻帧课堂",{118,50,135,48},24,0xe2f1f3,630);
+            c.text(L"Frayvu",{118,50,135,48},24,0xe2f1f3,630);
             c.line({246,62},{246,87},0x7699a8);
             c.text(L"几何  /  01",{272,50,200,48},20,0x93adbc,540);
             c.text(L"三角形的面积",{69,170,516,92},64,0xf4fbfc,720);

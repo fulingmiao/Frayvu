@@ -319,9 +319,8 @@ void App::reviewOptions() {
     bool manual=style.separate && !s.data.cues.empty();
     auto tiny=[&](Box r,const wstring& label,const wstring& hint,Action fn,bool strong=false,bool disabled=false) {
         bool hot=!disabled && link(r,hint,std::move(fn));
-        c.box(r,8,strong?ink::hint:hot?ink::hoverSoft:ink::paper);
-        c.stroke(r.inset(.5f),8,strong?ink::selection:ink::border,1);
-        c.text(label,r,13,disabled?ink::faint:strong||hot?ink::accent:ink::text,strong?600:500,center);
+        c.box(r,12,strong?ink::hint:hot?ink::hover:ink::inset);
+        c.text(label,r,13,disabled?ink::faint:hot?ink::accent:ink::text,strong?600:500,center);
     };
     auto toggle=[&](float y,const wstring& label,bool on,Action fn,bool locked=false){
         bool hot=!locked && link({617,y,265,34},label,std::move(fn));
@@ -333,7 +332,7 @@ void App::reviewOptions() {
     c.text(L"录后选择",{648,73,124,35},15,ink::title,650);
     tiny({777,76,104,31},L"编辑镜头",L"调整开始、结束、倍率和焦点",[this]{desk.reviewPanel=false;});
     bool on=!e.zoomMuted&&!e.shots.empty();
-    toggle(116,e.shots.empty()?(count?L"自动生成少量放大镜头":L"放大"):L"放大    ·    "+number+L" 段",on,[this]{switchZoom();});
+    toggle(116,e.shots.empty()?(count?L"自动放大":L"放大"):L"放大    ·    "+number+L" 段",on,[this]{switchZoom();});
     if(count) {
         auto& hit=s.data.cues[s.events[selected]];
         bool at=abs(previewTime-hit.time)<ms;
@@ -356,6 +355,7 @@ void App::reviewOptions() {
     tiny({755,329,126,32},L"样式与高亮",L"大小、平滑、点击色彩和高亮  C",[this]{
         desk.cursorPanel=true;desk.raw=desk.mark=false;
     },false,!manual);
-    c.text(manual?L"可点选一次点击，或在时间线上拖选。":L"已录入画面的指针无法单独隐藏。",{621,372,263,35},12.2f,ink::muted,450);
+    if(!manual)c.text(L"原片中的指针无法单独隐藏。",{621,372,263,35},12.2f,ink::muted,450);
+    else if(s.events.size() && e.shots.empty())c.text(L"选择一次点击，也可以只录原画面。",{621,372,263,35},12.2f,ink::muted,450);
 }
 } // namespace qf

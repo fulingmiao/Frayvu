@@ -25,6 +25,10 @@ struct Sketch::Surface {
     uint32_t* bits{};
     RECT area{},pending{};
     paint::Sheet sheets[2];
+    struct History { paint::Sheet ink; bool changed{}; };
+    std::map<int,History> notes;
+    vector<uint32_t> paper;
+    Dims mounted{};
     paint::Raster raster;
     paint::Stroke current;
     Tick lastPush{};
@@ -58,7 +62,7 @@ struct Sketch::Surface {
         if(!dc)fail(L"无法创建画布");
         // A separate top-level window stays below the controls. The recorder
         // receives the raster, never the toolbar or the desktop overlay.
-        window=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,sketchClass,L"轻帧标注",
+        window=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,sketchClass,L"Frayvu 标注",
             WS_POPUP,0,0,1,1,nullptr,nullptr,app.instance,this);
         if(!window)fail(L"无法打开标注层");
         auto corner=DWMWCP_DONOTROUND;
@@ -84,7 +88,15 @@ struct Sketch::Surface {
             if(!original)fail(L"无法准备画布");
         }
         area=r;
-        raster.attach(bits,{w,h},pen.white);
+        if(pen.white && !paper.empty() && (mounted.w!=w || mounted.h!=h)) {
+            // A monitor can be resized while a draft is open. Keep the same
+            // coordinate system as the retained ink, including its margins.
+            vector<uint32_t> scaled(size_t(w)*h);
+            for(int y=0;y<h;++y)for(int x=0;x<w;++x)
+                scaled[y*w+x]=paper[size_t(y)*mounted.h/h*mounted.w+size_t(x)*mounted.w/w];
+            paper.swap(scaled);mounted={w,h};
+        }
+        raster.attach(bits,{w,h},pen.white,paper.empty()?nullptr:paper.data());
         raster.repaint(sheet());
         pending={0,0,w,h};
     }
@@ -344,7 +356,7 @@ void Sketch::sync() {
 }
 void Sketch::reset() {
     surface.reset();
-    editing=false;white=false;folded=false;modified=false;
+    editing=false;white=false;folded=false;modified=false;page=0;
     tool=Nib::Pen;tone=0;weight=1;markerTone=2;
 }
 bool Sketch::canUndo() const {return surface && surface->sheet().head>0;}
@@ -367,6 +379,35 @@ void Sketch::clear() {
     surface->flush(true);surface->app.redraw();
 }
 
+int Sketch::otherChanges() const {
+    int n=0;
+    if(surface)for(auto& [_,s]:surface->notes)if(s.changed && s.ink.hasInk())++n;
+    return n;
+}
+void Sketch::displayPage(int index,Image picture) {
+    if(!surface || !white || !surface->bits)fail(L"白板尚未准备好");
+    auto& s=*surface;
+    Dims size=sizeOf(s.area);
+    auto mounted=mountPage(picture,size);
+    s.finishStroke();
+    // Do not swap the visible document until decoding and allocation succeed.
+    if(page!=index) {
+        if(s.sheet().head || !s.sheet().strokes.empty() || !s.sheet().base.empty())
+            s.notes[page]={std::move(s.sheet()),modified};
+        s.sheet()={};modified=false;
+        if(auto it=s.notes.find(index);it!=s.notes.end()) {
+            s.sheet()=std::move(it->second.ink);modified=it->second.changed;
+            s.notes.erase(it);
+        }
+        page=index;
+    } else {
+        s.sheet()={};modified=false;
+    }
+    s.paper.swap(mounted);s.mounted=size;
+    s.raster.attach(s.bits,size,true,s.paper.empty()?nullptr:s.paper.data());
+    s.raster.repaint(s.sheet());s.flush(true);
+    s.app.redraw();
+}
 Image Sketch::snapshot() {
     if(!surface || !white || !surface->bits)fail(L"画布尚未准备好");
     surface->finishStroke();surface->flush(true);
@@ -393,6 +434,7 @@ void App::sizeBar() {
 void App::sketchMode(bool edit,bool white) {
     if(page!=Page::Recording || shooting || control.finish || control.saving || !control.ready)return;
     if(white && (!edit || !canSwitch()))return;
+    if(reading)cancelRead();
     if(!white && (control.board==BoardSession::WhiteOnly || (sketch.white && !edit)))return;
     if(edit && control.hiddenTarget){tell(L"请先还原录制窗口");return;}
     if(edit && !IsWindowVisible(hwnd))showBar();
@@ -414,6 +456,7 @@ bool App::sketchKey(int k) {
     if(page!=Page::Recording && page!=Page::BoardDesk)return false;
     if(page==Page::Recording && (!control.ready || control.saving || control.finish))return false;
     bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+    if(reading && k==VK_ESCAPE){cancelRead();return true;}
     if(k=='W' && !ctrl && canSwitch()){sketchMode(true,!sketch.white);return true;}
     if(!sketch.editing)return false;
     if(k==VK_ESCAPE) {
@@ -425,7 +468,11 @@ bool App::sketchKey(int k) {
     if(ctrl) {
         if(k=='Z' || k=='Y')sketch.undo(k=='Y' || (GetKeyState(VK_SHIFT)&0x8000));
         if(k=='S' && page==Page::BoardDesk)boardFile();
+        if(k=='O' && page==Page::BoardDesk)importBoard();
         return true;
+    }
+    if(sheetVisible() && (k==VK_PRIOR || k==VK_LEFT || k==VK_NEXT || k==VK_RIGHT)){
+        movePage(k==VK_LEFT || k==VK_PRIOR?-1:1);return true;
     }
     if(k==VK_DELETE){sketch.clear();return true;}
     if(k=='H'){sketch.folded=!sketch.folded;sizeBar();return true;}

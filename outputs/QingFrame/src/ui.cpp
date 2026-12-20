@@ -13,8 +13,12 @@ UINT useDpi(UINT dpi,HMONITOR monitor,bool normal,Box size={0,0,W,H}) {
 App::App(HINSTANCE module) :instance(module),opt(loadOptions()),defaultPointer(preferredPointer()) {
     auto ds=displays();
     if (!ds.empty()) target=ds[0];
+    BOOL enabled{};
+    allowMotion=SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0) && enabled;
 }
 App::~App() {
+    if(reading)reading->cancel.request_stop();
+    if(pageReader.joinable())pageReader.join();
     stopPreview=true;
     control.finish=true;
     if(job) job->cancel=true;
@@ -24,6 +28,25 @@ App::~App() {
 }
 void App::redraw() {
     if(hwnd && IsWindow(hwnd)) InvalidateRect(hwnd,nullptr,FALSE);
+}
+void App::endMotion() {
+    if(motionTimer)KillTimer(hwnd,7);
+    motionTimer=moving=false;slides={};
+}
+float App::slide(unsigned channel,float goal) {
+    if(!allowMotion || !paintTime)return goal;
+    auto& s=slides.at(channel);
+    if(!s.initialized)s={goal,goal,paintTime,true};
+    auto value=[&] {
+        float t=std::clamp(float(paintTime-s.since)/(165*ms),0.f,1.f);
+        float r=1.f-t;
+        return t==1?s.goal:s.goal+(s.from-s.goal)*r*r*r;
+    };
+    if(s.goal!=goal)s={value(),goal,paintTime,true};
+    auto current=value();
+    if(abs(current-goal)<.001f)return goal;
+    moving=true;
+    return current;
 }
 void App::syncAppearance() {
     DWORD light=1,bytes=sizeof(light);
@@ -107,6 +130,16 @@ void App::expandStudio(bool large) {
         placement=compactRect;
         const auto mon=MonitorFromRect(&placement,MONITOR_DEFAULTTONEAREST);
         float factor=useDpi(GetDpiForWindow(hwnd),mon,true,studioSize)/96.f;
+        if(!preferredSize.w) {
+            // Grow the preview first on displays with space to spare. Retain
+            // the compact minimum and honor manual resizing for the session.
+            MONITORINFO mi{sizeof mi};
+            if(factor>0 && GetMonitorInfoW(mon,&mi)) {
+                float room=std::clamp(std::min((width(mi.rcWork)/factor-studioSize.w-64)/16,
+                    (height(mi.rcWork)/factor-studioSize.h-56)/9),0.f,14.f);
+                preferredSize={int(studioSize.w+16*room),int(studioSize.h+9*room)};
+            }
+        }
         LONG dx=LONG((std::max(studioSize.w,float(preferredSize.w))*factor-width(placement))*.5f);
         LONG dy=LONG((std::max(studioSize.h,float(preferredSize.h))*factor-height(placement))*.5f);
         OffsetRect(&placement,-dx,-dy);
@@ -132,7 +165,7 @@ void App::createWindow() {
     wc.lpfnWndProc=proc;wc.lpszClassName=className;
     RegisterClassExW(&wc);
     DWORD style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    hwnd=CreateWindowExW(WS_EX_APPWINDOW,className,L"轻帧录屏",style,0,0,int(W),int(H),
+    hwnd=CreateWindowExW(WS_EX_APPWINDOW,className,L"Frayvu",style,0,0,int(W),int(H),
         nullptr,nullptr,instance,this);
     if (!hwnd) fail(L"无法创建主窗口。",HRESULT_FROM_WIN32(GetLastError()));
     dpi=float(useDpi(GetDpiForWindow(hwnd),MonitorFromWindow(hwnd,MONITOR_DEFAULTTOPRIMARY),true));
@@ -151,7 +184,7 @@ int App::run(int show,const fs::path& open) {
     sessionRegistered=WTSRegisterSessionNotification(hwnd,NOTIFY_FOR_THIS_SESSION)!=FALSE;
     DragAcceptFiles(hwnd,TRUE);
     keymap();
-    if (opt.shortcuts && std::find(keys.begin(),keys.end(),false)!=keys.end()) tell(L"部分快捷键已占用，可在设置里修改");
+    if(auto conflict=shortcutConflict();!conflict.empty())tell(std::move(conflict));
     ShowWindow(hwnd,show==SW_SHOWMINIMIZED?SW_SHOWMINIMIZED:SW_SHOWNORMAL);
     UpdateWindow(hwnd);
     if(!open.empty()) {try {file(open);} catch (...) {showError(describe());}}
@@ -193,7 +226,12 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         }
         return 0;
     }
-    case WM_SETTINGCHANGE:
+    case WM_SETTINGCHANGE: {
+        BOOL enabled{};
+        allowMotion=SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0) && enabled;
+        if(!allowMotion){endMotion();redraw();}
+        [[fallthrough]];
+    }
     case WM_THEMECHANGED:
         if(!opt.appearance)syncAppearance();
         break;
@@ -296,15 +334,27 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_ACTIVATE:
         if(LOWORD(wp)==WA_INACTIVE) {bubble=false;if(!pop.items.empty())hideMenu();}
         break;
+    case WM_SYSKEYDOWN:
+        if(page!=Page::Keys || requestKey<0)break;
+        [[fallthrough]];
     case WM_KEYDOWN:
         if(!(lp&(1LL<<30)) || wp==VK_TAB || wp==VK_UP || wp==VK_DOWN || wp==VK_LEFT || wp==VK_RIGHT) onKey(int(wp));
         return 0;
-    case WM_HOTKEY:hotkey(int(wp)-100);return 0;
+    case WM_HOTKEY:globalKey(int(wp)-100,lp);return 0;
     case WM_TIMER:
         if (wp==1) tick();
-        else if (wp==2) {KillTimer(hwnd,2);toast.clear();redraw();}
+        else if(wp==8)pollBoard();
+        else if (wp==2) {
+            // Do not swap the footer action between pointer down and up.
+            if(page==Page::Home && pressed>=0 && !toast.empty())SetTimer(hwnd,2,120,nullptr);
+            else {KillTimer(hwnd,2);toast.clear();redraw();}
+        }
         else if (wp==3) {KillTimer(hwnd,3);bubble=true;redraw();}
         else if (wp==5 && page==Page::Decor)pollWalls();
+        else if(wp==7 && motionTimer) {
+            if(IsIconic(hwnd) || !IsWindowVisible(hwnd))endMotion();
+            else redraw();
+        }
         else if (wp==6) {
             KillTimer(hwnd,6);guidePending=false;
             if(onRuler(cursor))redraw();
@@ -317,7 +367,19 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
     case WM_DROPFILES:{
         auto h=reinterpret_cast<HDROP>(wp);
         wchar_t path[32768]{};
-        DragQueryFileW(h,0,path,UINT(std::size(path)));DragFinish(h);
+        Finally finish([&]{DragFinish(h);});
+        DragQueryFileW(h,0,path,UINT(std::size(path)));
+        if((page==Page::Home || page==Page::BoardDesk) && boardSelected && handoutFormat(path)) {
+            auto count=DragQueryFileW(h,0xffffffff,nullptr,0);
+            if(count>128){tell(L"一次最多导入 128 个文件");return 0;}
+            vector<fs::path> files;
+            for(UINT i=0;i<count;i++) {
+                if(DragQueryFileW(h,i,path,UINT(std::size(path))))files.emplace_back(path);
+            }
+            if(!files.empty())importBoard(std::move(files));
+            return 0;
+        }
+        if(reading)return 0;
         if (active || page==Page::BoardDesk || page==Page::Exporting || chooseActive || blocked || rates.open) return 0;
         if(page==Page::Decor) {
             if(decor.sizing)return 0;
@@ -394,7 +456,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(page==Page::BoardDesk){leaveBoard();return 0;}
         if(active) {stop();return 0;}
         if(page==Page::Exporting && job) {
-            if (MessageBoxW(hwnd,L"要取消导出并退出轻帧吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
+            if (MessageBoxW(hwnd,L"要取消导出并退出 Frayvu吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
                 exiting=true;
                 if(job) job->cancel=true;
                 else DestroyWindow(hwnd);
@@ -438,8 +500,9 @@ void App::snapshots(const fs::path& dir) {
         Image im{w,h,vector<BYTE>(static_cast<BYTE*>(ptr),static_cast<BYTE*>(ptr)+size_t(w)*h*4)};
         for (size_t i=3;i<im.bgra.size();i+=4) im.bgra[i]=255;
         SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
+        savePng(dir/(wstring(name)+L".png"),im);
         // These views have no media, pen swatches or cursor art. They should
-        // use neutrals plus warm status accents, in either appearance.
+        // never show green application chrome in either appearance.
         const wstring view=name;
         if(view==L"home" || view==L"dark" || view.starts_with(L"boardHome") ||
            view.starts_with(L"boardSwitch") || view==L"bar" || view==L"barHint" ||
@@ -448,17 +511,19 @@ void App::snapshots(const fs::path& dir) {
            view==L"settings" || view==L"settingsDark" || view==L"more" || view==L"moreDark") {
             for(size_t i=0;i<im.bgra.size();i+=4) {
                 auto* px=im.bgra.data()+i;
-                if(px[1]>px[2]+3 || px[0]>px[2]+3)fail(view+L" 控件主题颜色不匹配");
+                if(px[1]>px[2]+10 && px[1]>px[0]+3 && px[1]>50)fail(view+L" 控件主题颜色不匹配  "+to_wstring(i/4%w)+L","+to_wstring(i/4/w));
             }
         }
-        savePng(dir/(view+L".png"),im);
+
     };
     opt=Options{};opt.studio=true;opt.editCursor=true;opt.ripple=false;
     canvas.dark=false;
-    opt.folder=L"C:\\Videos\\轻帧录屏";
+    opt.folder=L"C:\\Videos\\Frayvu";
     keys.fill(true);
     enter(Page::Home);
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
+    keys[RecordStart]=keys[RecordStop]=false;
+    toast=shortcutConflict();render(L"shortcutNotice",1);toast.clear();keys.fill(true);
     canvas.dark=true;render(L"dark");render(L"dark100",1);canvas.dark=false;
     selectBoard();render(L"boardHome");render(L"boardHome100",1);
     allowScreen=true;canvas.dark=true;render(L"boardSwitch");render(L"boardSwitch100",1);
@@ -466,17 +531,19 @@ void App::snapshots(const fs::path& dir) {
     opt.studio=false;opt.autoSmooth=true;
     render(L"auto");render(L"direct",1);
     press({108,221});release({108,221});render(L"modes",1);hideMenu();
-    cursor={-100,-100};enter(Page::Settings);render(L"autoSettings");canvas.dark=true;render(L"settingsDark",1);canvas.dark=false;
+    cursor={-100,-100};enter(Page::Settings);settingsTab=1;render(L"autoSettings");canvas.dark=true;render(L"settingsDark",1);canvas.dark=false;
     opt.autoSmooth=false;
     enter(Page::Home);
     opt.maxSide=0;opt.countdown=0;opt.mic=true;opt.camera=true;
-    target.mode=Mode::Window;target.title=L"用于验证超长标题的演示窗口 — 轻帧录屏";
+    target.mode=Mode::Window;target.title=L"用于验证超长标题的演示窗口 — Frayvu";
     render(L"long");
     enter(Page::Settings);render(L"settings");
-    press({301,90});release({301,90});render(L"choices");hideMenu();
-    showRates();render(L"defaultRates",1);closeRates(false);
-    enter(Page::More);render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
-    enter(Page::Keys);render(L"keys");
+    press({301,154});release({301,154});render(L"choices");hideMenu();
+    settingsTab=1;showRates();render(L"defaultRates",1);closeRates(false);
+    settingsTab=2;render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
+    enter(Page::Keys);cursor={-100,-100};render(L"keys");render(L"keys100",1);
+    opt.keys[RecordStart]={VK_F8,0};opt.keys[RecordStop]={VK_F9,0};
+    render(L"keysSplit",1);opt.keys=Options{}.keys;
     opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");canvas.dark=true;render(L"effectsDark",1);canvas.dark=false;
     openPointer();render(L"newPointer",1);back();opt.editCursor=false;
     openDecor();decorPreset(1);decor.choice.video=76;decor.choice.zoom=122;decor.choice.radius=34;
@@ -508,7 +575,7 @@ void App::snapshots(const fs::path& dir) {
     auto p=opt.folder/L"tone-device.mp4";
     if (fs::exists(p)) {
         file(p);
-        opt.folder=L"C:\\Videos\\轻帧录屏";cursor={-100,-100};
+        opt.folder=L"C:\\Videos\\Frayvu";cursor={-100,-100};
         onResult=true;render(L"result");canvas.dark=true;render(L"resultDark",1);canvas.dark=false;
         auto sample=clip;
         for (const auto& candidate:history) {
@@ -554,7 +621,7 @@ void App::snapshots(const fs::path& dir) {
         enter(Page::Home);file(demo);
         desk={};desk.range=clip.duration;desk.source=clip.file;
         loadProject(clip,desk.data);
-        opt.folder=L"C:\\Videos\\轻帧录屏";
+        opt.folder=L"C:\\Videos\\Frayvu";
         previewTime=1250*ms;
         preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
         desk.selected=0;indexEvents();enter(Page::Studio);cursor={-100,-100};
@@ -568,6 +635,8 @@ void App::snapshots(const fs::path& dir) {
             e.cursor.pulse=false;
             render(L"review",1.5f);render(L"review100",1.f);render(L"review125",1.25f);
             render(L"review175",1.75f);render(L"review200",2.f);
+            frame={0,0,1144,780};render(L"editing",1.f);
+            press({968,31});release({968,31});render(L"studioMore",1.f);hideMenu();cursor={-100,-100};frame=studioSize;
             canvas.dark=true;render(L"reviewDark",1.f);
             frame={0,0,1256,836};render(L"reviewWide",1);
             clipFps=120;showRates();render(L"rateStudio",1);closeRates(false);clipFps=0;
@@ -599,6 +668,15 @@ void App::snapshots(const fs::path& dir) {
     sketch.editing=true;frame=recordingBar();render(L"barPen");render(L"barPen100",1);
     control.board=BoardSession::WhiteOnly;sketch.white=true;sketch.tool=Nib::Marker;
     enter(Page::BoardDesk);render(L"boardDesk");render(L"boardDesk100",1);
+    // This STA snapshot only needs a page label. Real PDF rendering uses
+    // the app's background reader in the separate display test.
+    struct SampleBook final:BoardBook {
+        Image render(int,Dims) const override {return {};}
+    };
+    auto sample=std::make_shared<SampleBook>();
+    sample->name=L"练习 02.pdf";sample->count=2;
+    materials={{},{sample,0},{sample,1}};
+    sketch.page=1;render(L"materials",1);materials.clear();sketch.page=0;
     enter(Page::Recording);canvas.dark=true;render(L"barBoard");render(L"barBoard100",1);
     sketch.folded=true;frame=recordingBar();render(L"barFolded");
     control.board=BoardSession::WithScreen;sketch.folded=false;frame=recordingBar();render(L"barSwitch");

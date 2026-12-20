@@ -148,6 +148,27 @@ inline wstring sourceFpsLabel(double fps){
     swprintf_s(label,L"%.2f 帧/秒",fps);
     return label;
 }
+// 0..3 retain their original INI names. A missing stop key inherits start.
+enum ShortcutId : int { RecordStart, RecordPause, ManualZoom, SaveShot, RecordStop, ShortcutCount };
+inline constexpr UINT oldModifiers=MOD_CONTROL|MOD_ALT;
+struct Binding {
+    UINT key{};
+    UINT mods=oldModifiers;
+    bool operator==(const Binding&) const=default;
+    bool valid() const {
+        if(mods & ~(MOD_CONTROL|MOD_ALT|MOD_SHIFT))return false;
+        if(key>=VK_F1 && key<=VK_F24)return key!=VK_F12 && !(key==VK_F4 && (mods&MOD_ALT));
+        return (mods&(MOD_CONTROL|MOD_ALT)) && ((key>='0' && key<='9') || (key>='A' && key<='Z'));
+    }
+    wstring label() const {
+        wstring name;
+        if(mods&MOD_CONTROL)name+=L"Ctrl + ";
+        if(mods&MOD_ALT)name+=L"Alt + ";
+        if(mods&MOD_SHIFT)name+=L"Shift + ";
+        if(key>=VK_F1 && key<=VK_F24)return name+L"F"+to_wstring(key-VK_F1+1);
+        return name+wchar_t(key);
+    }
+};
 struct Options {
     fs::path folder;
     int fps{30}, maxSide{1920}, quality{1}, countdown{3}, limitMinutes{0};
@@ -169,7 +190,8 @@ struct Options {
     int engine{},flowScale{100};
     bool turnGuard{true};
     wstring lsFolder;
-    std::array<UINT, 4> keys{'R', 'P', 'Z', 'S'};
+    std::array<Binding,ShortcutCount> keys{{{'R'}, {'P'}, {'Z'}, {'S'}, {'R'}}};
+    bool sharedRecordKey() const {return keys[RecordStart]==keys[RecordStop];}
 };
 struct Image {
     int w{}, h{};

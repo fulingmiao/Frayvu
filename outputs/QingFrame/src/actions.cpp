@@ -275,7 +275,7 @@ void App::reportProgress() {
     if(!hwnd || !IsWindow(hwnd))return;
     if(page!=Page::Exporting||!job){
         if(taskbar)taskbar->SetProgressState(hwnd,TBPF_NOPROGRESS);
-        if(lastProgress!=-1)SetWindowTextW(hwnd,L"轻帧录屏");
+        if(lastProgress!=-1)SetWindowTextW(hwnd,L"Frayvu");
         taskbar=nullptr;lastProgress=-1;return;
     }
     const int done=std::clamp(job->progress.load(),0,100);
@@ -288,7 +288,7 @@ void App::reportProgress() {
     }
     lastProgress=current;
     wstring title=canceled?L"正在取消":paused?L"已暂停":interpolating?L"正在补帧":L"正在导出";
-    title+=L"  "+to_wstring(done)+L"%  ·  轻帧录屏";
+    title+=L"  "+to_wstring(done)+L"%  ·  Frayvu";
     SetWindowTextW(hwnd,title.c_str());
     if(taskbar) {
         if(canceled)taskbar->SetProgressState(hwnd,TBPF_NOPROGRESS);
@@ -381,6 +381,8 @@ void App::onFinish() {
     }
 }
 void App::enter(Page next) {
+    endMotion();
+    if(next==Page::Settings && page==Page::Home)settingsTab=0;
     bool layoutChanged=wide(page)!=wide(next);
     if(page==Page::TipImage && next!=page){movingAnchor=false;draftPointer={};artName.clear();}
     if(page==Page::Decor && next!=page) {
@@ -408,6 +410,7 @@ void App::enter(Page next) {
     redraw();
 }
 void App::back() {
+    if(reading){cancelRead();return;}
     if (!pop.items.empty()) {hideMenu();return;}
     if (requestKey>=0) {requestKey=-1;redraw();return;}
     switch(page) {
@@ -430,8 +433,7 @@ void App::back() {
     case Page::Gif:enter(gifBack);return;
     case Page::Trim:case Page::Convert:enter(Page::Result);return;
     case Page::Engine:enter(engineBack);return;
-    case Page::Keys:enter(Page::More);return;
-    case Page::More:enter(Page::Settings);return;
+    case Page::Keys:settingsTab=2;enter(Page::Settings);return;
     case Page::Error:enter(goBack);return;
     case Page::Result:if(returnTo==Page::Library) {library();return;}break;
     case Page::Home:
@@ -443,7 +445,7 @@ void App::back() {
 }
 void App::showError(const wstring& text) {
     if (page==Page::Recording || page==Page::BoardDesk || page==Page::Exporting || page==Page::Countdown) {
-        MessageBoxW(hwnd,text.c_str(),L"轻帧录屏",MB_OK|MB_ICONWARNING);
+        MessageBoxW(hwnd,text.c_str(),L"Frayvu",MB_OK|MB_ICONWARNING);
         return;
     }
     failure=text;
@@ -536,6 +538,7 @@ void App::release(Pt pt) {
 void App::wheel(int d) {
     if(rates.open || !d)return;
     if(desk.drag!=Drag::None || movingAnchor || decor.drag>=0)return;
+    if(sheetVisible()){movePage(d>0?-1:1);return;}
     if (!pop.items.empty()) pop.first=std::clamp(pop.first-d,0,std::max(0,int(pop.items.size())-9));
     else if(page==Page::Decor){
         if(decor.sizing)return;
@@ -565,12 +568,12 @@ void App::onKey(int k) {
        (k==VK_TAB || k==VK_RETURN || k==VK_BACK || k==VK_DELETE || (k>='0' && k<='9') || (k>=VK_NUMPAD0&&k<=VK_NUMPAD9))) {
         canvasSizeKey(k);return;
     }
-    if (requestKey>=0 && page==Page::Keys) {
-        if (k>='A' && k<='Z') {
-            for(int i=0;i<4;i++) if (i!=requestKey && opt.keys[i]==UINT(k)) {tell(L"这个字母已用于其他操作");return;}
-            opt.keys[requestKey]=k;requestKey=-1;keymap();store();
-        }
-        return;
+    if(requestKey>=0 && page==Page::Keys) {
+        if(k==VK_CONTROL || k==VK_MENU || k==VK_SHIFT || k==VK_LWIN || k==VK_RWIN)return;
+        auto down=[](int vk){return (GetKeyState(vk)&0x8000)!=0;};
+        if(down(VK_LWIN) || down(VK_RWIN))return;
+        UINT mods=(down(VK_CONTROL)?MOD_CONTROL:0)|(down(VK_SHIFT)?MOD_SHIFT:0)|(down(VK_MENU)?MOD_ALT:0);
+        assignKey({UINT(k),mods});return;
     }
     if (!pop.items.empty()) {
         if(k==VK_UP||k==VK_DOWN||k==VK_TAB) {
@@ -606,37 +609,92 @@ void App::onKey(int k) {
     else if(page==Page::Studio) studioKey(k);
 }
 void App::shortcut(int i) {
-    requestKey=i;redraw();
+    requestKey=requestKey==i?-1:i;
+    toast.clear();redraw();
+}
+void App::assignKey(Binding b) {
+    if(page!=Page::Keys || requestKey<0 || requestKey>=ShortcutCount)return;
+    if(!b.valid()){
+        tell(L"请按功能键或组合键，F12 和 Alt + F4 不可用");return;
+    }
+    int id=requestKey;
+    for(int i=0;i<ShortcutCount;i++)if(i!=id && opt.keys[i]==b) {
+        if((i==RecordStart && id==RecordStop) || (i==RecordStop && id==RecordStart))continue;
+        tell(L"这个组合已用于其他操作，请换一个");return;
+    }
+    auto before=opt.keys[id];
+    opt.keys[id]=b;
+    keymap();
+    if(opt.shortcuts && !keys[id]) {
+        opt.keys[id]=before;
+        keymap();
+        tell(L"快捷键被占用，已保留原设置");return;
+    }
+    requestKey=-1;store();toast.clear();redraw();
 }
 void App::unbind() {
-    for(int k=0;k<4;k++) {
-        if (keys[k]) UnregisterHotKey(hwnd,100+k);
+    for(int k=0;k<ShortcutCount;k++) {
+        if(keys[k] && (k!=RecordStop || !registeredTogether))UnregisterHotKey(hwnd,100+k);
         keys[k]=false;
     }
-    UnregisterHotKey(hwnd,104);
+    registeredTogether=false;
+    UnregisterHotKey(hwnd,100+ShortcutCount);
 }
 void App::keymap() {
     unbind();
-    if (!opt.shortcuts) return;
-    for(int k=0;k<4;k++) keys[k]=RegisterHotKey(hwnd,100+k,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,opt.keys[k])!=FALSE;
+    if(!opt.shortcuts)return;
+    registeredTogether=opt.sharedRecordKey();
+    for(int k=0;k<ShortcutCount;k++) {
+        const auto b=opt.keys[k];
+        if(k==RecordStop && registeredTogether)keys[k]=keys[RecordStart];
+        else keys[k]=b.valid() && RegisterHotKey(hwnd,100+k,b.mods|MOD_NOREPEAT,b.key)!=FALSE;
+    }
 }
-wstring App::keytext(int i) const {return L"Ctrl + Alt + "+wstring(1,wchar_t(opt.keys[i]));}
+wstring App::keytext(int i) const {return opt.keys.at(i).label();}
+wstring App::shortcutConflict() const {
+    if(!opt.shortcuts)return {};
+    constexpr const wchar_t* labels[]={L"开始录制",L"暂停",L"放大",L"截图",L"停止录制"};
+    wstring label;
+    int count=0;
+    for(int id:{RecordStop,RecordStart,RecordPause,ManualZoom,SaveShot}) {
+        if(keys[id] || (id==RecordStart && opt.sharedRecordKey()))continue;
+        if(!count++)label=id==RecordStop && opt.sharedRecordKey()?L"开始和停止":labels[id];
+    }
+    if(!count)return {};
+    if(count>1)label+=L"等 "+to_wstring(count)+L" 项";
+    return label+L"快捷键已占用";
+}
+void App::globalKey(int id,LPARAM lp) {
+    if(id==ShortcutCount) {
+        if(page==Page::Countdown && HIWORD(lp)==VK_ESCAPE)stop();
+        return;
+    }
+    // Reject queued messages from a previous assignment. A previously registered
+    // key pressed while rebinding must be captured rather than acted upon.
+    if(id<0 || id>=ShortcutCount || !keys[id] || !opt.shortcuts)return;
+    const auto b=opt.keys[id];
+    if(HIWORD(lp)!=b.key || (UINT(LOWORD(lp))&~UINT(MOD_NOREPEAT))!=b.mods)return;
+    if(page==Page::Keys && requestKey>=0){assignKey(b);return;}
+    hotkey(id);
+}
 void App::hotkey(int n) {
     if (chooseActive || blocked || !IsWindowEnabled(hwnd)) return;
-    if (page==Page::Countdown) {if(n==0||n==4) stop();return;}
+    bool finish=n==RecordStop || (n==RecordStart && opt.sharedRecordKey());
+    if (page==Page::Countdown) {if(finish)stop();return;}
     if (page==Page::BoardDesk) {
-        if(n==0 || n==3)request(n==3);
+        if(n==RecordStart || n==SaveShot)request(n==SaveShot);
         return;
     }
     if (page==Page::Recording) {
-        if(n==0) stop();
-        else if (n==1 && control.ready && !control.finish) control.pause=!control.pause;
-        else if (n==2 && !inBoard() && !sketch.editing && control.ready && !control.pause && !control.hiddenTarget) control.manual=true;
+        if(finish)stop();
+        else if (n==RecordPause && control.ready && !control.finish) control.pause=!control.pause;
+        else if (n==ManualZoom && !inBoard() && !sketch.editing && control.ready && !control.pause && !control.hiddenTarget) control.manual=true;
         redraw();return;
     }
-    if (page==Page::Home && pop.items.empty() && (n==0 || n==3)) request(n==3);
+    if (page==Page::Home && pop.items.empty() && (n==RecordStart || n==SaveShot))request(n==SaveShot);
 }
 void App::request(bool png) {
+    if(reading){tell(L"请等页面准备好再录制");return;}
     if(worker.joinable() || chooseActive || (page!=Page::Home && page!=Page::BoardDesk))return;
     if(page==Page::BoardDesk) {
         if(png){boardFile();return;}
@@ -667,7 +725,7 @@ void App::request(bool png) {
     if (!png && opt.countdown>0)setCountdown();else start();
 }
 void App::resumeDesk() {
-    KillTimer(hwnd,1);UnregisterHotKey(hwnd,104);
+    KillTimer(hwnd,1);UnregisterHotKey(hwnd,100+ShortcutCount);
     tray(false);fromDesk=false;
     control.reset(true);control.ready=true;
     enter(Page::BoardDesk);layout(true);
@@ -676,7 +734,7 @@ void App::resumeDesk() {
 }
 void App::start() {
     boardWarning.clear();
-    UnregisterHotKey(hwnd,104);
+    UnregisterHotKey(hwnd,100+ShortcutCount);
     enter(Page::Recording);
     try {
         if(!screenGuard && control.board!=BoardSession::WhiteOnly)
@@ -690,7 +748,7 @@ void App::start() {
             layout(true);SetForegroundWindow(hwnd);
         } else {
             if (!shooting) tray(true);
-            bool canHide=trayVisible || keys[0];
+            bool canHide=trayVisible || keys[RecordStop];
             if (shooting || ((!opt.toolbar || !screenGuard) && canHide)) {
                 ShowWindow(hwnd,SW_HIDE);
                 minimizedByUser=!shooting;
@@ -716,10 +774,11 @@ void App::stop() {
     if(page==Page::Recording) {control.finish=true;sketch.sync();redraw();}
 }
 void App::restoreHome() {
+    cancelRead();materials.clear();
     sketch.reset();
     control.ink.reset();control.board=BoardSession::Off;fromDesk=false;
     KillTimer(hwnd,1);
-    UnregisterHotKey(hwnd,104);
+    UnregisterHotKey(hwnd,100+ShortcutCount);
     if (screenGuard) SetWindowDisplayAffinity(hwnd,WDA_NONE);
     screenGuard=false;
     tray(false);
@@ -738,7 +797,7 @@ void App::tray(bool show) {
     ni.uFlags=NIF_MESSAGE|NIF_TIP|NIF_ICON;
     ni.uCallbackMessage=wmTray;
     ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
-    wstring text=inBoard()?L"轻帧白板   ":L"轻帧录屏   ";
+    wstring text=inBoard()?L"Frayvu 白板   ":L"Frayvu   ";
     if (control.saving||control.finish) text+=L"正在保存";
     else if (!control.ready) text+=L"准备中";
     else text+=(control.pause||control.hiddenTarget ? L"已暂停  " : L"录制中  ")+timeText(control.elapsed);
@@ -752,7 +811,7 @@ void App::hideBar() {
     if(sketch.editing) {
         sketch.folded=!sketch.folded;sizeBar();return;
     }
-    if (!trayVisible && !keys[0]) return;
+    if (!trayVisible && !keys[RecordStop]) return;
     minimizedByUser=true;
     ShowWindow(hwnd,SW_HIDE);
 }

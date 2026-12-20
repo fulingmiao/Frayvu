@@ -25,13 +25,13 @@ for %%S in (original estimate interpolate) do (
 fxc /nologo /O3 /Ges /T vs_5_0 /E quad /Fh "%obj%\quad.h" /Vn qf_quad src\screen.hlsl >nul || goto :failed
 rc /nologo /fo "%obj%\app.res" src\app.rc || goto :failed
 set "entry=src\main.cpp"
-set "bin=QingFrame"
+set "bin=Frayvu"
 if /I "%~2"=="test" (
  set "entry=tests\checks.cpp"
  set "bin=QingFrameTests"
  set "CFLAGS=%CFLAGS% /DQF_TEST"
 )
-cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\files.cpp src\draw.cpp src\ui.cpp src\sketch.cpp src\board.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp src\wallpaper.cpp src\decor.cpp src\pointer.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
+cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\files.cpp src\draw.cpp src\ui.cpp src\sketch.cpp src\board.cpp src\handout.cpp src\office.cpp src\openxml.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp src\wallpaper.cpp src\decor.cpp src\pointer.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
 if errorlevel 1 goto :failed
 echo Built "%obj%\%bin%.exe"
 popd

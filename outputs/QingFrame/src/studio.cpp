@@ -519,14 +519,12 @@ void App::studio() {
     };
     auto tiny=[&](Box r,const wstring& label,const wstring& hint,Action fn,bool active=false,bool disabled=false) {
         bool hot=!disabled && link(r,hint,std::move(fn));
-        c.box(r,8,active?ink::hint:hot?ink::hoverSoft:disabled?ink::inset:ink::paper);
-        c.stroke(r.inset(.5f),8,active||hot?ink::selection:ink::border,1);
-        c.text(label,r,13,disabled?ink::faint:active||hot?ink::accent:ink::text,active?600:500,center);
+        c.box(r,11,active?ink::hint:hot?ink::hover:ink::inset);
+        c.text(label,r,13,disabled?ink::faint:hot?ink::accent:ink::text,active?600:500,center);
     };
     icon(15,15,Mark::Back,s.cinema?L"退出大图预览  Esc":L"返回原片",[this]{back();},21);
-    c.text(s.cinema?L"大图预览":L"镜头编辑",{55,11,92,41},18,ink::title,650);
-    Box name{146,12,s.cinema?504+dx:91+dx,38};
-    c.text(clip.file.stem().wstring(),name,12.5f,ink::muted,450);
+    Box name{58,11,s.cinema?540+dx:174+dx,41};
+    c.text(clip.file.stem().wstring(),name,16.5f,ink::title,650);
     link(name,clip.file.filename().wstring(),[this]{reveal(clip.file,true);});
     c.translate(dx,0);
     if(s.cinema)tiny({672,14,109,35},L"返回编辑",L"退出大图预览  F / Esc",[this]{toggleCinema();},true);
@@ -534,7 +532,7 @@ void App::studio() {
         const bool reviewing=s.reviewPanel&&!s.cursorPanel;
         auto tab=[&](Box r,Mark mark,const wstring& title,const wstring& desc,bool active,Action fn) {
             bool hot=link(r,desc,std::move(fn));
-            if(active||hot)c.box(r,9,active?ink::hint:ink::hover);
+            if(active||hot)c.box(r,15,active?ink::hint:ink::hover);
             c.symbol(mark,r.x+10,r.cy()-8.5f,17,active||hot?ink::accent:ink::muted);
             c.text(title,{r.x+32,r.y,r.w-34,r.h},13,active||hot?ink::accent:ink::text,active?650:500);
         };
@@ -542,7 +540,7 @@ void App::studio() {
             stopPlay();desk.reviewPanel=!desk.reviewPanel || desk.cursorPanel;desk.mark=desk.cursorPanel=desk.raw=false;
         });
         tab({346,13,74,36},Mark::Layers,L"背景",L"更换背景和视频布局  B",edit.backdrop.style!=0,[this]{openDecor();});
-        tiny({427,15,48,32},L"GIF",L"带镜头和遮挡导出为动图",[this]{gifStart();});
+        c.box({463,21,1,20},0,ink::border);
         auto historyButton=[&](float x,Mark m,const wchar_t* title,bool available,bool redo){
             if(!available)c.symbol(m,x+6,21,20,Color{0xa4a4a4,0x797979});
             else icon(x,15,m,title,[this,redo]{undoEdit(redo);},20);
@@ -552,11 +550,17 @@ void App::studio() {
         c.box({578,21,1,19},0,ink::border);
         tab({590,13,106,36},Mark::Save,L"保存工程",L"在原片旁保存 .qfz 镜头文件  Ctrl + S",s.dirty,[this]{saveEdits();});
         if(s.dirty)c.dot(687,18,3.2f,ink::active);
-        icon(705,15,Mark::Screenshot,L"保存当前效果为 PNG",[this]{stillFrame();},19);
-        icon(751,15,Mark::Folder,L"打开原片所在文件夹",[this]{reveal(clip.file,true);});
+        icon(731,15,Mark::More,L"更多  ·  截图、GIF、文件夹",[this]{
+            beginMenu({558,15,207,35},{{L"保存当前帧为 PNG"},{L"导出 GIF 动图"},{L"打开原片所在文件夹"}},
+                [this](int i){
+                    if(i==0)stillFrame();
+                    else if(i==1)gifStart();
+                    else reveal(clip.file,true);
+                });
+        },22);
     }
     c.translate();systemButtons();
-    c.box(picture,12,0x121212);
+    c.box(picture,14,{0xe8eef7,0x0c131f});
     auto effects=viewAt(s.data,previewTime);
     Effects view=raw?Effects{}:effects.view;
     Box img=picture;
@@ -815,7 +819,7 @@ void App::studio() {
     c.text(edit.zoomMuted?L"已关":L"放大",{57,474+dy,42,32},13,edit.zoomMuted?ink::muted:ink::accent,600);
     c.symbol(Mark::Hide,34,517+dy,17,warm);
     c.text(L"遮挡",{57,510+dy,42,32},13,warm,600);
-    c.box(zoomLane,7,{0xefefef,0x161616});c.box(coverLane,7,{0xf5f5f5,0x232323});
+    c.box(zoomLane,8,ink::inset);c.box(coverLane,8,ink::inset);
     // Anchor ruler labels to real time rather than rounding equal-width
     // subdivisions. They stay on the same ticks as the viewport moves.
     static constexpr int steps[]{100,200,500,1000,2000,5000,10000,15000,30000,60000,
@@ -841,7 +845,7 @@ void App::studio() {
             auto& evt=s.data.cues[*it];if(evt.time>s.start+s.range)break;
             float x=stage.xAt(evt.time);
             bool on=s.reviewPanel && int(it-list.begin())==nearest;
-            c.dot(x,467+dy,on?4.4f:3,evt.action==2?0x9276df:on?ink::accent:0xe09538);
+            c.dot(x,467+dy,on?4.4f:3,evt.action==2?0x3185e7:on?ink::accent:0xe09538);
             auto next=evt.time+std::max<Tick>(ms,Tick(s.range*5/ruler.w));
             ++it;
             if(it!=list.end() && s.data.cues[*it].time<next)
@@ -854,7 +858,7 @@ void App::studio() {
         Box r{x,lane.y,std::max(2.f,end-x),lane.h};
         auto tone=cover?warm:edit.zoomMuted?ink::faint:ink::accent;
         const Color fill=cover?ink::warn:edit.zoomMuted?ink::muted:ink::primary;
-        const Color soft=cover?Color{0xf7dcc0,0x4f3925}:edit.zoomMuted?ink::track:Color{0xd2d2d2,0x434343};
+        const Color soft=cover?Color{0xf7dcc0,0x4f3925}:edit.zoomMuted?ink::track:ink::selection;
         const Color letters=active?(cover?Color{0xffffff,0x3b220f}:ink::onPrimary):tone;
         c.box(r,5,active?fill:soft);
         if(r.w>62)c.text(label,r.inset(4),12,letters,600,center);
@@ -878,8 +882,9 @@ void App::studio() {
         auto left=std::min(s.anchor.x,s.corner.x);
         Box pending{left,zoomLane.y,std::max(1.f,abs(s.anchor.x-s.corner.x)),zoomLane.h};
         c.box(pending,4,ink::active,.22f);c.stroke(pending,4,ink::accent,1.2f);
-    } else if(edit.shots.empty())c.text(L"在这里拖选放大时间段，或按 Z 添加镜头",zoomLane,11.5f,ink::muted,400,center);
-    if(edit.covers.empty())c.text(L"按 M 后在画面里框选遮挡区域",coverLane,11.5f,ink::muted,400,center);
+    } else if(edit.shots.empty())c.text(L"拖选时间段，或按 Z 添加放大镜头",zoomLane,11.5f,ink::muted,400,center);
+    if(edit.covers.empty() && (s.mark || over(coverLane)))
+        c.text(s.mark?L"请在预览里框选区域":L"按 M 后在预览里框选区域",coverLane,11.5f,ink::muted,400,center);
     if(previewTime>=s.start && previewTime<=s.start+s.range) {
         float x=stage.xAt(previewTime);
         c.box({x-1,466+dy,2,80},.8f,ink::title);
@@ -897,14 +902,14 @@ void App::studio() {
         auto edge=std::clamp(stage.timeAt(s.corner.x),s.oldBegin,s.oldEnd);
         auto label=L"放大   "+timeText(std::min(s.grab,edge),true)+L"  –  "+timeText(std::max(s.grab,edge),true);
         c.text(label,{102,562,382,34},13,ink::accent,550);
-    } else c.text(L"滚轮缩放时间线，拖选空白处添加镜头，点击画面定焦。",{102,562,381,34},12,ink::muted);
-    c.symbol(Mark::Folder,30,603,17,ink::accent);
-    c.text(opt.folder.wstring(),{54,594,395+dx,35},12.5f,ink::accent,500);
+    } else if(onRuler(cursor))c.text(L"滚轮缩放时间线  ·  拖动空白处添加镜头",{102,562,381,34},12,ink::muted);
+    c.symbol(Mark::Folder,30,603,17,ink::muted);
+    c.text(opt.folder.wstring(),{54,594,395+dx,35},12.5f,ink::muted,500);
     link({26,596,430+dx,30},opt.folder.wstring(),[this]{stopPlay();changeFolder();});
     c.translate(dx,dy);
     const int fps=targetFrames();
     if(fps) {
-        auto label=wstring(L"补帧引擎   ")+(opt.engine?L"本机 LSFG":L"轻帧内置")+(opt.turnGuard?L"    ·    转向保护":L"");
+        auto label=wstring(opt.engine?L"本机 LSFG":L"内置补帧")+(opt.turnGuard?L"   ·   转向保护":L"");
         bool hoverEngine=link({491,563,405,29},L"更改补帧引擎",[this]{openEngine();});
         c.text(label,{490,562,384,31},12.5f,hoverEngine?ink::accent:ink::muted,500,right);
         c.symbol(Mark::Next,881,570,14,ink::muted);

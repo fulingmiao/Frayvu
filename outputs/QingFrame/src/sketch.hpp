@@ -27,6 +27,9 @@ struct Sketch {
     void undo(bool redo=false);
     void clear();
     Image snapshot();
+    int page{};
+    void displayPage(int index,Image picture);
+    int otherChanges() const;
     HWND window() const;
 };
 } // namespace qf

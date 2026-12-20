@@ -83,11 +83,11 @@ void backdropTests(HINSTANCE instance) {
     expect(roundtrip.wallFolder==projects && roundtrip.backdrop==b,L"layout preferences and Unicode paths");
     saveProject(clip,project);
     Project opened;
-    expect(loadProject(clip,opened) && opened.edits.backdrop.file.parent_path()==root/L"轻帧素材" &&
+    expect(loadProject(clip,opened) && opened.edits.backdrop.file.parent_path()==root/L"Frayvu Assets" &&
         opened.edits.covers.size()==1 && opened.edits.shots.size()==1 && opened.edits.backdrop.height==768,L"reload PNG, zoom and mask");
     saveProject(clip,project,true);
     int count=0;
-    for(auto& f:fs::directory_iterator(root/L"轻帧素材"))if(f.is_regular_file())++count;
+    for(auto& f:fs::directory_iterator(root/L"Frayvu Assets"))if(f.is_regular_file())++count;
     expect(count==1,L"one asset per distinct media file");
     auto moved=clip;moved.file=root/L"移到 另一台电脑"/L"renamed.mp4";
     fs::create_directories(moved.file.parent_path());
@@ -102,7 +102,7 @@ void backdropTests(HINSTANCE instance) {
     auto asset=opened.edits.backdrop.file;
     auto newAsset=moved.file.parent_path()/L"轻帧素材"/asset.filename();
     fs::create_directories(newAsset.parent_path());fs::copy_file(asset,newAsset);
-    expect(loadProject(moved,absent) && absent.edits.backdrop.file==newAsset,L"portable project with renamed clip");
+    expect(loadProject(moved,absent) && absent.edits.backdrop.file==newAsset,L"portable legacy asset folder and renamed clip");
     {std::ofstream file(newAsset,std::ios::binary|std::ios::trunc);file<<"bad";}
     expect(loadProject(moved,absent) && !mediaAvailable(absent.edits.backdrop),L"replaced media");
     b.video=235;blocked=false;
@@ -177,7 +177,7 @@ void backdropTests(HINSTANCE instance) {
     app.undoEdit(true);expect(app.desk.data.edits.backdrop==saved,L"redo layout");
     app.saveEdits();app.desk.dirty=false;
     auto durable=app.desk.data.edits.backdrop;
-    expect(durable.file!=image && durable.file.parent_path().filename()==L"轻帧素材" &&
+    expect(durable.file!=image && durable.file.parent_path().filename()==L"Frayvu Assets" &&
         mediaAvailable(durable),L"current editor switches to archived asset at save");
     app.openDecor();app.decor.choice.video=100;app.importBackdrop(image);
     expect(app.decor.choice.video==100,L"replacing wallpaper preserves an explicit full size");
