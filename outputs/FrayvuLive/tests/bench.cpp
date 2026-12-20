@@ -249,6 +249,32 @@ void thinForeground(Device& d){
         surface.mixer.draw(surface.view.get(),1);
         expect(surface.finish()==r,"detail altered endpoint");
     }
+    // Grey edging can travel with a coloured core. Without a third
+    // observation it is hard to distinguish the edge from the background.
+    auto trimmed=[&](int x){
+        auto image=bars(x,8,60,red);
+        for(int y=68;y<128;y++)for(int xx=x+8;xx<x+12;xx++)
+            image[y*s.w+xx]=0xfff5f5f5;
+        return image;
+    };
+    auto ghostCheck=[&](int start){
+        auto initial=trimmed(34),second=trimmed(64),third=trimmed(94);
+        if(start==0){
+            surface.set(initial,true);
+            surface.set(second);surface.mixer.analyze();
+        }else surface.set(second,true);
+        surface.set(third);surface.mixer.analyze();
+        surface.mixer.draw(surface.view.get(),.5f);
+        return surface.finish();
+    };
+    auto stable=ghostCheck(0),cold=ghostCheck(1);
+    int white=0,spread=0;
+    for(int y=80;y<116;++y){
+        white+=(stable[y*s.w+87]&255)>190;
+        spread+=stable[y*s.w+95]!=cold[y*s.w+95];
+    }
+    printf("adjacent trim detected %d/36 rows, distant changes %d\n",white,spread);
+    expect(white>=28 && spread==0,"persistent trim or halo");
     puts("PASS thin foreground, colour, acceleration, ambiguity, phase and history reset");
 }
 void speed(Device& d,Size s,Quality q,int multiplier){

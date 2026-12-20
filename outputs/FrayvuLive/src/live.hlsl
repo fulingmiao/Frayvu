@@ -512,5 +512,47 @@ float4 restoreDetail(V v):SV_TARGET{
     float alpha=weight*mix*min(1.,confidence*1.22)*smoothstep(.90,1.52,midOld.b.w);
     float t=phase*r.w/max(.001,lerp(l.w,r.w,phase));
     t=lerp(t,t*t*(3.-2.*t),.65);
-    return float4(lerp(l.rgb,r.rgb,t),alpha);
+    float3 core=lerp(l.rgb,r.rgb,t);
+    // Length is measured on the same thumbnail as the motion. Zero
+    // means the contour has no uninterrupted three-frame history.
+    float similar=min(toOld.b.x,toNew.b.x)/max(.01,max(toOld.b.x,toNew.b.x));
+    [branch] if(similar<=.61 || midOld.b.w<=1.28 || confidence<=.75 || mix>.99)
+        return float4(core,alpha);
+    // Retain texture attached to a moving coloured contour when the
+    // projected neighbourhood agrees on both sides of the interval.
+    float2 normal0=float2(-toOld.a.w,toOld.a.z),normal1=float2(-toNew.a.w,toNew.a.z);
+    float2 base0=(toOld.a.xy+toOld.a.zw*delta.x)/grid;
+    float2 base1=(toNew.a.xy+toNew.a.zw*delta.x)/grid;
+    float2 u=base0+normal0*delta.y*toOld.b.y/grid,vv=base1+normal1*delta.y*toNew.b.y/grid;
+    float3 c0=A(base0,1.45),c1=B(base1,1.45);
+    float mass0=strengthAt(c0,toOld.b.zw);
+    float mass1=strengthAt(c1,toNew.b.zw);
+    float3 early=A(u,0),late=B(vv,0);
+    float3 at0=A(u,1.55),at1=B(vv,1.55);
+    float match=err(at0,at1)*.64+err(early,late)*.36;
+    float attached=smoothstep(.04,.56,.7*max(mass0,mass1)+.3*min(mass0,mass1))*(1-smoothstep(.076,.345,match));
+    attached*=smoothstep(1.4,3.4,midOld.b.x/midOld.b.y);
+    // Local contrast must point in the same direction relative to the
+    // ridge in each image. This rejects unrelated backgrounds and smoke.
+    float agree=dot(at0-c0,at1-c1);
+    attached*=smoothstep(.03,.25,agree)*(1.-smoothstep(.28,.57,err(c0,c1)));
+    [branch] if(!inside(u)||!inside(vv)||!inside(base0)||!inside(base1)||attached<.001)return float4(core,alpha);
+    float3 neighbor=lerp(early,late,phase);
+    attached*=smoothstep(.61,.82,similar)*smoothstep(.75,.84,confidence);
+    // Check for a coherent rim on the same side of the axis in
+    // adjacent scanlines. A single matching background pixel is weak
+    // evidence, especially for bright smoke and moving specular edges.
+    float repeated=0;
+    [unroll]for(int side=-1;side<=1;side+=2){
+        float2 du=side*1.64*toOld.a.zw/grid,dv=side*1.64*toNew.a.zw/grid;
+        if(!inside(u+du)||!inside(vv+dv)||!inside(base0+du)||!inside(base1+dv))continue;
+        float3 rim0=A(u+du,2.),rim1=B(vv+dv,2.);
+        float3 strip0=A(base0+du,2.),strip1=B(base1+dv,2.);
+        float same=dot(rim0-strip0,rim1-strip1);
+        float steady=dot((rim0-strip0)+(rim1-strip1),(at0-c0)+(at1-c1));
+        repeated+=smoothstep(.012,.21,same)*smoothstep(.044,.44,steady)*(1.-smoothstep(.08,.26,err(rim0,rim1)));
+    }
+    attached*=smoothstep(.35,1.55,repeated);
+    float use=attached*(1.-mix)*smoothstep(1.28,1.86,midOld.b.w);
+    return float4(lerp(core,neighbor,use/max(.005,mix+use)),max(alpha,use*weight*min(1.,1.32*confidence)));
 }

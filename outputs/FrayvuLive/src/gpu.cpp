@@ -461,7 +461,7 @@ struct Interpolator::Data {
             auto prep=[&](Ray& t,const detail::Mark& m){
                 auto a=t.row;
                 a[0]=m.x;a[1]=m.y;a[2]=std::cos(m.theta);a[3]=std::sin(m.theta);
-                a[4]=1.f;
+                a[4]=track.tracked?m.length:0.f;
                 a[5]=std::clamp((m.width+.28f)/(halfWidth+.28f),.58f,1.75f);
                 a[6]=m.u/m.strength;a[7]=m.v/m.strength;
             };
