@@ -3,6 +3,7 @@
 Texture2D<float4> older : register(t0);
 Texture2D<float4> newer : register(t1);
 Texture2D<float4> vectors : register(t2);
+Texture2D<float4> screenSpace : register(t3);
 SamplerState edges : register(s0);
 struct Lens { float4 a,b,c; };
 cbuffer Setup : register(b0) {
@@ -11,6 +12,8 @@ cbuffer Setup : register(b0) {
     float lod; float coarse; float hasPose; float fast;
     Lens toOld,toNew;
     Lens midOld,midNew;
+    float fit,stableCamera,padding,hasHistory;
+    float2 pathGrid;float pathStep,dense;
 };
 struct V {float4 p:SV_POSITION;float2 uv:TEXCOORD;};
 V screenVS(uint id:SV_VertexID){
@@ -28,6 +31,27 @@ float2 project(float2 uv,Lens m) {
     return .5+t*m.b.w*size.x*inv/max(.02,dot(m.c.xyz,ray));
 }
 bool inside(float2 uv) {return all(abs(uv-.5)<.5);}
+float4 fixedMask(V v):SV_TARGET {
+    float2 p=v.uv;
+    float2 a=project(p,toOld),b=project(p,toNew);
+    float3 l=A(p,.75),r=B(p,.75);
+    float same=err(l,r);
+    float patch=err(A(p,2.35),B(p,2.35));
+    float stationary=.65*same+.35*patch;
+    float olderError=inside(b)?err(l,B(b,1)):.2;
+    float newerError=inside(a)?err(r,A(a,1)):.2;
+    float3 hl=l-A(p,3.8),hr=r-B(p,3.8);
+    float energy=min(err(hl,0),err(hr,0));
+    float anchor=smoothstep(.04,.17,energy-err(hl,hr))*(1-smoothstep(.014,.052,same));
+    float gain=min(olderError,newerError)+.18*max(olderError,newerError);
+    float direct=smoothstep(.031,.134,gain-1.22*stationary)*(1-smoothstep(.042,.094,stationary));
+    float fixedNow=max(direct,anchor);
+    float prev=screenSpace.SampleLevel(edges,p,0).x;
+    float olderSupport=screenSpace.SampleLevel(edges,p,2.6).x;
+    float persistent=(1-smoothstep(.056,.135,stationary))*max(prev*.975,olderSupport*.75);
+    float history=max(fixedNow*(hasHistory>.5?.44+.56*saturate(prev*1.8+olderSupport):1),persistent);
+    return float4(history,anchor,direct,1);
+}
 float2 cell(float2 p){return vectors.SampleLevel(edges,(p+.5)/grid,0).xy;}
 float sampleCost(float2 a,float2 b,float2 offs) {
     return min(.32,err(A(a+offs,lod),B(b+offs,lod)));
@@ -147,11 +171,152 @@ void resolve(float2 a0,float2 b0,float2 offset,float bias,inout float4 best) {
     float quality=e*.33+coarseError*.67+bias;
     if(!la || !lb)quality=bias+.048;
     if(quality<best.w) {
-        float use=lerp(phase,step(.5,phase),smoothstep(.075,.235,e*.5+coarseError*.5));
+        float use=lerp(phase,step(.5,phase),smoothstep(.118,.355,e*.4+coarseError*.6));
         if(!la)use=1;if(!lb)use=0;
         best=float4(lerp(l,r,use),quality);
     }
 }
+float3 fillEdge(float2 x,bool fromLeft,float3 original) {
+    float2 delta=inv*max(3.,size.y*.006);
+    float3 sum=0;float total=0;
+    [loop]for(int level=0;level<7;level++){
+        [unroll]for(uint k=0;k<9u;k++){
+            if(k==4)continue;
+            float2 p=x+delta*(float2(k%3u,k/3u)-1.);
+            float m=screenSpace.SampleLevel(edges,p,2.5).x;
+            float z=screenSpace.SampleLevel(edges,p,.9).x;
+            float t=inside(p)?(1-smoothstep(.025,.22,m+z)):0;
+            if(t>0){
+                sum+=t*(fromLeft?A(p,level*.42+1.5):B(p,level*.42+1.5));
+                total+=t;
+            }
+        }
+        if(total>2.2)break;
+        delta*=1.72;
+        sum*=2.2;total*=2.2;
+    }
+    return total>0?sum/total:original;
+}
+bool fixedLine(float2 p,float3 l,float3 r){
+    if(err(l,r)>.052)return false;
+    float3 c=l-A(p,2.1),d=r-B(p,2.1);
+    return min(err(c,0),err(d,0))>.145 && err(c,d)<.13;
+}
+
+// Endpoint flow lives on two separate coordinate systems, one anchored to
+// each captured image. Reject inconsistent trajectories after both searches.
+Texture2D<float4> paths : register(t4);
+struct Cross {
+    float3 c,l,r,u,d;
+};
+float3 readAt(float2 p,bool left,float scale) {
+    return left?A(p,scale):B(p,scale);
+}
+Cross taps(float2 p,float2 x,float2 y,bool left) {
+    Cross t;
+    t.c=readAt(p,left,lod);
+    t.l=readAt(p-x,left,lod);t.r=readAt(p+x,left,lod);
+    t.u=readAt(p-y,left,lod);t.d=readAt(p+y,left,lod);
+    return t;
+}
+float difference(float3 a,float3 b){
+    float3 d=abs(a-b);
+    return min(.30,dot(d,float3(.3,.4,.3)));
+}
+void compareDirection(Cross fixedData,float2 p,float2 h,float2 v,bool left,float2 guide,
+                      float2 proposal,float step,inout float3 best) {
+    float2 loc=p+proposal*inv;
+    if(!inside(loc))return;
+    Cross t=taps(loc,h,v,!left);
+    float raw=2*difference(fixedData.c,t.c)
+             +difference(fixedData.l,t.l)+difference(fixedData.r,t.r)
+             +difference(fixedData.u,t.u)+difference(fixedData.d,t.d);
+    float penalize=.0014*min(length(guide-proposal)/step,7.)+.00035*min(length(proposal)/step,8.);
+    float cost=raw/6.+penalize;
+    if(cost<best.z)best=float3(proposal,cost);
+}
+float2 endpoints(float4 v,bool left){return left?v.xy:v.zw;}
+float2 traceDirection(float2 p,bool left,float2 tile) {
+    float stepSize=exp2(lod);
+    float2 h=stepSize*float2(2.44*inv.x,0),v=stepSize*float2(0,2.44*inv.y);
+    Cross sample0=taps(p,h,v,left);
+    float2 flow=0;
+    if(hasPose>.5)flow=((left?project(p,toNew):project(p,toOld))-p)*size;
+    float2 parent=float2(floor(tile*.5)+.5);
+    float2 predictor=flow;
+    if(coarse<.5)predictor=endpoints(vectors.SampleLevel(edges,parent/grid,0),left);
+    float3 best=float3(0,0,2.);
+    compareDirection(sample0,p,h,v,left,predictor,0,stepSize,best);
+    if(hasPose>.5)compareDirection(sample0,p,h,v,left,predictor,flow,stepSize,best);
+    if(coarse<.5){
+        compareDirection(sample0,p,h,v,left,predictor,predictor,stepSize,best);
+        float2 average=endpoints(vectors.SampleLevel(edges,tile*.5/grid,0),left);
+        compareDirection(sample0,p,h,v,left,predictor,average,stepSize,best);
+        if(best.z>.01){
+            [loop]for(int u=0;u<4;++u){
+                float2 d=(parent+float2(u==0?1:(u==1?-1:0),u==2?1:(u==3?-1:0)))/grid;
+                float2 alt=endpoints(vectors.SampleLevel(edges,d,0),left);
+                if(length(alt-predictor)>.36*stepSize)
+                    compareDirection(sample0,p,h,v,left,predictor,alt,stepSize,best);
+            }
+        }
+    }
+    if(best.z>.005 || coarse>.5){
+        [loop]for(uint step=coarse>.5?8u:2u;step>0u;step>>=1u){
+            float2 center=best.xy;
+            [loop]for(uint j=0u;j<9u;j++){
+                if(j==4u)continue;
+                float2 alt=center+stepSize*step*(float2(j%3u,j/3u)-1.);
+                compareDirection(sample0,p,h,v,left,predictor,alt,stepSize,best);
+            }
+        }
+    }
+    return best.xy;
+}
+float4 endpointFlow(V v):SV_TARGET {
+    float2 p=min(v.p.xy*spacing*inv,1-.5*inv);
+    return float4(traceDirection(p,true,v.p.xy),traceDirection(p,false,v.p.xy));
+}
+
+struct Scatter {
+    float4 pos:SV_POSITION;
+    float2 relative:TEXCOORD;
+    nointerpolation float4 data:TEXCOORD1;
+};
+Scatter scatterVS(uint vertex:SV_VertexID,uint instance:SV_InstanceID){
+    bool left=(instance&1u)==0u;
+    uint index=instance>>1;
+    int2 cellAt=int2(index%uint(grid.x),index/uint(grid.x));
+    float2 p=min((cellAt+.5)*spacing*inv,1-.5*inv);
+    float2 m=endpoints(vectors.Load(int3(cellAt,0)),left);
+    float2 q=p+m*inv;
+    float2 reverse=endpoints(vectors.SampleLevel(edges,q*size/spacing/grid,0),!left);
+    float2 u=left?p:q;
+    float2 t=left?q:p;
+    float2 middle=.5*(u+t);
+    float2 camera=0;
+    if(hasPose>.5) {
+        middle=.5*(project(u,toOld)+project(t,toNew));
+        camera=(project(middle,midNew)-project(middle,midOld))*size;
+    }
+    float2 offset=(t-u)*size-camera;
+    float mismatch=err(A(u,1.5),B(t,1.5))*.62+err(A(u,2.9),B(t,2.9))*.38;
+    float consistency=length(m+reverse)/(2.8+.046*length(m));
+    float reliable=exp2(-min(12.,mismatch*18.+.84*consistency));
+    float weight=reliable+.004;
+    float2 d=2.*float2(vertex&1u,vertex>>1u)-1.;
+    float2 uv=(middle*size/spacing+1.28*d)/grid;
+    Scatter o;
+    o.pos=float4(uv*float2(2,-2)+float2(-1,1),0,1);
+    o.relative=d;
+    o.data=float4(offset,1,reliable)*weight;
+    return o;
+}
+float4 scatterPS(Scatter p):SV_TARGET {
+    float2 w=saturate(1-abs(p.relative));
+    return p.data*w.x*w.y;
+}
+
 float4 synth(V v):SV_TARGET {
     float2 uv=v.uv;
     float3 ra=A(uv,0),rb=B(uv,0);
@@ -194,6 +359,38 @@ float4 synth(V v):SV_TARGET {
     float raw=err(ra,rb);
     float2 a=uv,b=uv;
     if(hasPose>.5){a=project(uv,toOld);b=project(uv,toNew);}
+    [branch] if(stableCamera>.5){
+        float4 curr=screenSpace.SampleLevel(edges,uv,0);
+        float4 nearM=screenSpace.SampleLevel(edges,uv,1.8);
+        float4 farM=screenSpace.SampleLevel(edges,uv,3.8);
+        float mask=curr.x,around=nearM.x,region=farM.x;
+        float overlay=mask*.25+around*.38+region*.37;
+        bool detailed=(raw<.034 && mask>.7 && nearM.y>.08) ||
+                (mask>.09 && fixedLine(uv,ra,rb));
+        if((overlay>.38 && raw<.11 && mask>.08 && region>.30) ||
+           (region>.51 && raw<.12 && around>.31) || detailed)
+            return float4(lerp(ra,rb,phase),1);
+        float3 l=A(a,0),r=B(b,0);
+        bool la=inside(a),lb=inside(b);
+        float sA=screenSpace.SampleLevel(edges,a,1).x;
+        float sB=screenSpace.SampleLevel(edges,b,1).x;
+        float cA=screenSpace.SampleLevel(edges,a,3.3).x;
+        float cB=screenSpace.SampleLevel(edges,b,3.3).x;
+        [branch]if(!la || !lb){
+            float sm=la?sA:sB,cm=la?cA:cB;
+            float3 one=la?l:r;
+            [branch]if(sm+cm>.68 && cm>.18)return float4(fillEdge(la?a:b,la,one),1);
+            return float4(one,1);
+        }
+        float margin=(sA-sB)*.54+(cA-cB)*.46;
+        if(cA>.20 && (margin>.115||sA>.66))return float4(r,1);
+        if(cB>.20 && (margin<-.115||sB>.66))return float4(l,1);
+        if(sA>.06 && fixedLine(a,l,B(a,0)))return float4(r,1);
+        if(sB>.06 && fixedLine(b,A(b,0),r))return float4(l,1);
+        float disagreement=err(A(a,2.8),B(b,2.8));
+        if(disagreement<.034 || fit>.83)
+            return float4(lerp(l,r,phase),1);
+    }
     float2 pos=v.p.xy;
     // Trust the intermediate camera only when it explains the background.
     // Local objects use the unrotated estimate as another candidate.
@@ -220,6 +417,36 @@ float4 synth(V v):SV_TARGET {
                 resolve(a,b,z.xy,.43*z.z+.006*length(p+.5-initial),best);
         }
     }
+    [branch] if(dense>.5) {
+        float2 center=middle;
+        float4 walk=paths.SampleLevel(edges,center/(pathStep*pathGrid),0);
+        float2 residual=walk.xy/max(.0001,walk.z);
+        if(phase!=.5){
+            walk=paths.SampleLevel(edges,(center+(.5-phase)*residual)/(pathStep*pathGrid),0);
+            residual=walk.xy/max(.0001,walk.z);
+        }
+        float confidence=walk.w/max(.0001,walk.z);
+        float2 x=a-phase*residual*inv,y=b+(1-phase)*residual*inv;
+        float3 l=A(x,0),r=B(y,0);
+        float error=err(A(x,2.4),B(y,2.4));
+        float middleErr=err(A(x,1.25),B(y,1.25));
+        float validity=.33*middleErr+.67*error;
+        float weight=smoothstep(.015,.18,confidence)*smoothstep(.035,.40,walk.z)*
+                     (1-smoothstep(.018,.16,validity));
+        // Keep separate trajectories at disocclusions. At flat colour
+        // boundaries, the two high-frequency contrasts are usually low.
+        float fineContrast=min(err(l,A(x,2.4)),err(r,B(y,2.4)));
+        float noisy=smoothstep(.014,.08,fineContrast)*smoothstep(.032,.15,err(.5*(l+r),best.rgb));
+        weight*=1.-.84*noisy;
+        if(inside(x)&&inside(y)){
+            float3 midL=A(x,1.65),midR=B(y,1.65);
+            float3 highL=l-midL,highR=r-midR;
+            float detailMix=lerp(phase,step(.5,phase),smoothstep(.10,.29,middleErr));
+            float3 detail=lerp(highL,highR,detailMix);
+            float3 proposed=lerp(midL,midR,phase)+detail;
+            best.rgb=lerp(best.rgb,proposed,weight);
+        }
+    }
     // Fixed HUD: require stable neighbourhood or stable local contrast as
     // well as matching color. Merely matching a sky pixel is not enough.
     if(raw<.028) {
@@ -232,4 +459,58 @@ float4 synth(V v):SV_TARGET {
     }
     if(best.w>.20 && hasPose<.5 && raw<best.w*.55)return float4(phase<.5?ra:rb,1);
     return float4(best.rgb,1);
+}
+
+// Match a narrow feature using colour relative to its own local direction.
+// Both images must support the stroke, including a second check just across
+// its minor axis to accommodate subpixel edges and changing widths.
+float strengthAt(float3 color,float2 tone){
+    float2 c=float2(color.r-.5*(color.g+color.b),.8660254*(color.g-color.b));
+    float saturation=dot(c,tone);
+    float off=abs(dot(c,float2(-tone.y,tone.x)));
+    return smoothstep(.070,.205,saturation-.58*off);
+}
+float4 featureAt(float2 delta,Lens m,bool old){
+    float2 dir=m.a.zw;
+    float2 perp=float2(-dir.y,dir.x);
+    float2 p=(m.a.xy+dir*delta.x+perp*delta.y*m.b.y)/grid;
+    float3 sample0=old?A(p,0):B(p,0);
+    float2 tone=m.b.zw;
+    if(!inside(p))return 0;
+    float support=strengthAt(sample0,tone);
+    float4 best=float4(sample0,support);
+    // A rotating edge passes between texels. Check the normal without
+    // expanding the footprint of the stroke beyond the two input widths.
+    [unroll]for(int i=0;i<4;i++){
+        float stepSize=(i<2?.29:.70)*(i%2==0?1:-1)*m.b.y;
+        float2 q=p+perp*stepSize/grid;
+        float3 c=old?A(q,1):B(q,1);
+        float found=inside(q)?strengthAt(c,tone)*(i<2?.84:.50):0;
+        if(found>best.w)best=float4(c,found);
+    }
+    return float4(lerp(best.xyz,sample0,saturate(support*1.3)),support+best.w*.55);
+}
+float4 restoreDetail(V v):SV_TARGET{
+    float2 position=(v.p.xy*inv)*grid-midOld.a.xy;
+    float2 axis=midOld.a.zw;
+    float2 delta=float2(dot(position,axis),dot(position,float2(-axis.y,axis.x)));
+    float2 radius=abs(delta)/(midOld.b.xy*float2(1.28,1.2));
+    float weight=1-smoothstep(.58,1,max(radius.x,radius.y));
+    clip(weight-.005);
+    float4 l=featureAt(delta,toOld,true),r=featureAt(delta,toNew,false);
+    float strength=max(l.w,r.w);
+    float exposure=dot(abs(l.rgb-r.rgb),float3(.25,.55,.2));
+    float overlap=min(l.w,r.w);
+    float paired=smoothstep(.05,.56,overlap);
+    float extra=smoothstep(.89,1.52,strength);
+    float confidence=midOld.b.z;
+    // Isolated support can recover highlights but should not paint
+    // the entire hidden length over a foreground silhouette.
+    float both=smoothstep(.25,1.22,strength)*paired;
+    float partial=extra*lerp(.50,.84,1.-smoothstep(.14,.38,exposure));
+    float mix=max(both,partial);
+    float alpha=weight*mix*min(1.,confidence*1.22)*smoothstep(.90,1.52,midOld.b.w);
+    float t=phase*r.w/max(.001,lerp(l.w,r.w,phase));
+    t=lerp(t,t*t*(3.-2.*t),.65);
+    return float4(lerp(l.rgb,r.rgb,t),alpha);
 }

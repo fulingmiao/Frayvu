@@ -13,7 +13,8 @@ call "%vs%\VC\Auxiliary\Build\vcvars64.bat" >nul || goto :bad
 set "cf=/nologo /std:c++20 /permissive- /utf-8 /Zc:__cplusplus /EHsc /W4 /wd4324 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /O2 /Oi /Gw /Gy /MT /DNDEBUG"
 set "libs=user32.lib gdi32.lib advapi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib comctl32.lib uuid.lib windowsapp.lib runtimeobject.lib dwmapi.lib dcomp.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib windowscodecs.lib winmm.lib avrt.lib"
 fxc /nologo /O3 /Ges /T vs_5_0 /E screenVS /Fh "%dest%\triangle.h" /Vn lv_triangle src\live.hlsl >nul || goto :bad
-for %%S in (locate realFrame synth badge shiftCost) do (
+fxc /nologo /O3 /Ges /T vs_5_0 /E scatterVS /Fh "%dest%\scatterVS.h" /Vn lv_scatterVS src\live.hlsl >nul || goto :bad
+for %%S in (locate realFrame synth badge shiftCost fixedMask restoreDetail endpointFlow scatterPS) do (
  fxc /nologo /O3 /Ges /T ps_5_0 /E %%S /Fh "%dest%\%%S.h" /Vn lv_%%S src\live.hlsl >nul || goto :bad
 )
 if /I "%~2"=="shaders" goto :ok

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{0B06D3C0-1498-498B-8178-CB9F468DBBD9}" Name="Frayvu Live" Language="2052" Codepage="936" Version="$(var.Version)"
+  <Product Id="{9C53123F-DFB0-4085-9F7F-655C2423F773}" Name="Frayvu Live" Language="2052" Codepage="936" Version="$(var.Version)"
            Manufacturer="Frayvu" UpgradeCode="{F0F82099-0765-451A-B44E-B6279E4FC28E}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
              Platform="x64" SummaryCodepage="936" Description="Frayvu Live Windows x64" />

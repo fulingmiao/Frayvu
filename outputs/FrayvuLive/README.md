@@ -1,8 +1,16 @@
-# Frayvu Live 1.0.0
+# Frayvu Live 1.1.0
 
-[安装包](../FrayvuLive-1.0.0-x64.msi) · [SHA-256 校验值](../FrayvuLive-1.0.0-x64.sha256) · [本机验证](docs/验证记录.md) · [与 LSFG 4 的同素材测试](../实测/FrayvuLive-1.0.0-对比-LSFG4/补帧对比.md)
+[安装包](../FrayvuLive-1.1.0-x64.msi) · [SHA-256 校验值](../FrayvuLive-1.1.0-x64.sha256) · [本机验证](docs/验证记录.md) · [本次画质实测](../实测/FrayvuLive-1.1.0-实测/验证结果.md) · [逐帧对照](../实测/FrayvuLive-1.1.0-实测/新版与旧版逐帧对照.mp4)
 
 Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相邻的真实画面，在选定的显卡上估计运动、生成中间帧，并把结果覆盖在原窗口的内容区。系统鼠标仍由 Windows 显示，键鼠操作留在原应用。软件不向游戏进程注入代码，不更改游戏设置，也不保存录屏文件。录制、剪辑与导出仍可使用 [Frayvu 录屏版](../QingFrame/README.md)。
+
+## 1.1.0 的变化
+
+- 快速转身时，程序从连续画面识别固定文字、状态栏和准星。对新露出的边缘，优先使用看得到背景的一侧。近景和远景运动不一致时，降低整体转向补偿对局部画面的影响。
+- 自动画质在负载允许时和精细画质会分别从前后两帧跟踪物体，核对运动方向后再混合。细长的彩色物体可以借用附近同步移动的轮廓来估计加速度。性能档保留轻量转向保护，跳过这两项额外分析。
+- 仅凭相邻画面无法准确判断所有遮挡。武器与怪物交错、烟雾、快速闪光和动画停格仍可能出现断裂、偏移或残影。更高的倍数也会增加画面等待时间。
+
+已有 1.0.0 时先退出程序，再使用同一 Windows 账户运行新版安装包。若要回退，先卸载 1.1.0，再用 [1.0.0 安装包](../FrayvuLive-1.0.0-x64.msi) 安装。
 
 ## 第一次使用
 
@@ -71,7 +79,7 @@ $env:LIVE_OBSERVE='1'
 .\build.cmd "$PWD\build\quality" quality
 .\tools\package.ps1 -CompilerFolder '..\..\work\wix314'
 .\tools\check-package.ps1
-.\tools\check-payload.ps1 -Package .\build\FrayvuLive-1.0.0-x64.msi -Release .\build\FrayvuLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
+.\tools\check-payload.ps1 -Package .\build\FrayvuLive-1.1.0-x64.msi -Release .\build\FrayvuLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
 ```
 
 测试版只捕获本进程创建的图案窗口，使用与正式版分离的临时设置。更多参数和测试边界见[验证记录](docs/验证记录.md)。Git 仅保存源码和小型文档，测试视频、安装包与本机的评测材料单独存放。

@@ -2,9 +2,9 @@
 
 ## Frayvu Live　实时窗口补帧
 
-[使用与构建](outputs/FrayvuLive/README.md) · [验证记录](outputs/FrayvuLive/docs/验证记录.md) · [Windows x64 安装包](outputs/FrayvuLive-1.0.0-x64.msi)
+[使用与构建](outputs/FrayvuLive/README.md) · [验证记录](outputs/FrayvuLive/docs/验证记录.md) · [1.1.0 Windows x64 安装包](outputs/FrayvuLive-1.1.0-x64.msi) · [逐帧实测](outputs/实测/FrayvuLive-1.1.0-实测/验证结果.md)
 
-独立运行。支持 2、3、4 倍和目标帧率，可按应用选择补帧显卡。默认用 **Ctrl + Alt + G** 启停，**Ctrl + Shift + End** 紧急停止。首个版本可用 Git 标签 `live-v1.0.0` 回退。
+独立运行。支持 2、3、4 倍和目标帧率，可按应用选择补帧显卡。默认用 **Ctrl + Alt + G** 启停，**Ctrl + Shift + End** 紧急停止。1.1.0 改进快速转向时的界面与边缘保护，并在自动与精细档加入细长物体追踪。可通过 Git 标签 `live-v1.1.0` 和 `live-v1.0.0` 找回两个版本的源码。
 
 ## Frayvu　录屏与剪辑
 

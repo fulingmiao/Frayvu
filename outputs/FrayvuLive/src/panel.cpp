@@ -265,7 +265,7 @@ struct Tools{
         step(4,L"停止并恢复原画面",L"再按一次快捷键，或切出游戏。紧急停止用 Ctrl + Shift + End。");
         stroke(47,423,557,423,line,1);
         text(box(47,427,510,25),L"适用 SDR 窗口。补帧会增加延迟，不改变游戏的输入响应速度。",12.2f,dim);
-        text(box(28,480,355,48),L"Frayvu Live   1.0.0     ·     Windows x64",13,dim,500,0,L"Segoe UI");
+        text(box(28,480,355,48),L"Frayvu Live   1.1.0     ·     Windows x64",13,dim,500,0,L"Segoe UI");
         primary(Act::Back,box(426,482,152,44),L"知道了");
     }
 };

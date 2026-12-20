@@ -1,4 +1,4 @@
-param([string]$Package="$PSScriptRoot\..\build\FrayvuLive-1.0.0-x64.msi")
+param([string]$Package="$PSScriptRoot\..\build\FrayvuLive-1.1.0-x64.msi")
 $ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @"
 using System;

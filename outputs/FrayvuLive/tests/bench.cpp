@@ -1,5 +1,6 @@
 #include "gpu.hpp"
 #include "cadence.hpp"
+#include "details.hpp"
 #include <cstdio>
 #include <fstream>
 #include <filesystem>
@@ -122,6 +123,134 @@ void smoke(Device& d){
     }
     printf("PASS pan, endpoints, duplicates, scene cut, exposure, HUD, manual scales\n");fflush(stdout);
 }
+// Rotate a pinhole camera across a textured wall. Reference pixels come
+// from the intermediate ray, independently of the motion estimator.
+void turningWithOverlay(Device& d){
+    const Size s{976,544};
+    auto wall=[&](float angle){
+        Pixels p(s.pixels());
+        for(int y=0;y<s.h;y++)for(int x=0;x<s.w;x++){
+            float u=(x+.5f-s.w*.5f)/s.w;
+            float v=(y+.5f-s.h*.5f)/s.w;
+            float depth=.54f*std::cos(angle)-u*std::sin(angle);
+            int i=int(2200+745*(std::cos(angle)*u+.54f*std::sin(angle))/depth);
+            int j=int(1900+745*v/depth);
+            auto pixel=paper(i/39,j/35);
+            if(i%39<3 || j%35<3)pixel=0xff303244;
+            if(x>=22 && x<196 && y>=438 && y<488)
+                pixel=(x%11<5 && y>447 && y<478)?0xffe6f8ff:0xff152639;
+            p[y*s.w+x]=pixel;
+        }
+        return p;
+    };
+    SurfaceTest rig(d,s,Options{});
+    auto a=wall(-.23f);
+    rig.set(a,true);
+    int turns=0;
+    double error=0,held=0;
+    long long overlayError=0;
+    for(int j=0;j<4;j++){
+        auto b=wall(-.23f+(j+1)*.115f),ref=wall(-.23f+(j+.5f)*.115f);
+        expect(rig.set(b)==Change::Normal,"rotating pair mistaken for cut");
+        turns+=rig.mixer.analyze();
+        rig.mixer.draw(rig.view.get(),.5f);
+        auto out=rig.finish();
+        error+=diff(out,ref,s);held+=diff(a,ref,s);
+        for(int y=443;y<483;y++)for(int x=28;x<190;x++)
+            for(int shift:{0,8,16}){
+                int at=y*s.w+x;
+                overlayError+=std::abs(int((out[at]>>shift)&255)-int((ref[at]>>shift)&255));
+            }
+        a.swap(b);
+    }
+    double fixedError=double(overlayError)/(4*40*162*3);
+    printf("camera %d/4 rotated MAE %.2f vs hold %.2f, fixed text %.2f\n",turns,error/4,held/4,fixedError);
+    expect(turns>=3 && error<held*.48,"perspective motion recovery");
+    expect(fixedError<4.,"stationary corner text dragged with camera");
+    auto other=pattern(s,0);
+    expect(rig.set(other,true)==Change::Initial,"rotation history reset");
+    rig.mixer.draw(rig.view.get(),.5f);
+    expect(rig.finish()==other,"old motion leaked after discontinuity");
+}
+void thinForeground(Device& d){
+    // Exercise the public renderer on flat backgrounds. The old midpoint
+    // search could match identical background on both sides of a moving line.
+    const Size s{400,240};
+    auto bars=[&](int x,int width,int height,uint32_t ink){
+        Pixels p(s.pixels(),0xff686868);
+        for(int y=68;y<68+height;++y)for(int u=x;u<x+width;++u)p[y*s.w+u]=ink;
+        return p;
+    };
+    const uint32_t red=0xfff83020,cyan=0xff08dfef;
+    auto a=bars(72,4,60,red),b=bars(112,4,60,red),c=bars(160,4,60,red);
+    detail::Tracker track;
+    track.match(a,b,s);
+    expect(track.valid.size()==1 && track.valid[0].ax==0,"moving elongated detail");
+    track.match(b,c,s);
+    expect(track.valid.size()==1 && std::abs(track.valid[0].ax-8)<.01f,"detail acceleration");
+    track.clear();
+    track.match(b,c,s);
+    expect(track.valid.size()==1 && track.valid[0].ax==0,"detail history after reset");
+    track.match(c,c,s);
+    expect(track.valid.empty(),"stationary label");
+    track.match(c,bars(190,4,60,cyan),s);
+    expect(track.valid.empty(),"unrelated colours");
+    track.clear();
+    track.match(bars(72,49,60,red),bars(112,49,60,red),s);
+    expect(track.valid.empty(),"large filled region");
+    track.clear();
+    auto ambiguous=bars(92,4,60,red);
+    auto twin=bars(52,4,60,red);
+    for(size_t i=0;i<twin.size();i++)if(twin[i]==red)ambiguous[i]=red;
+    track.match(a,ambiguous,s);
+    expect(track.valid.empty(),"ambiguous parallel strokes");
+    auto blade=[&](int x,int handle,bool visible){
+        Pixels pixels=bars(x,4,60,visible?red:0xff686868);
+        for(int y=135;y<139;y++)for(int u=handle-8;u<handle+12;u++)pixels[y*s.w+u]=cyan;
+        return pixels;
+    };
+    auto follow=[&](int off,bool stable){
+        track.clear();
+        auto before=blade(72,72+off,stable);
+        auto left=blade(100,76+off,true);
+        auto right=blade(128,104+off,true);
+        track.match(before,left,s);
+        track.match(left,right,s);
+        for(auto& pair:track.valid)if(pair.a.length>12)return pair.ax;
+        return -1000.f;
+    };
+    expect(std::abs(follow(24,false)-24)<.01f,"occluded stroke lost its co-moving anchor");
+    expect(follow(80,false)==0,"unrelated motion used as anchor");
+    const float steady=follow(24,true);
+    printf("uniform speed, normal acceleration %.7f\n",steady);
+    expect(std::abs(steady)<.001f,"constant motion overridden by anchor");
+    track.clear();
+    Options o;
+    SurfaceTest surface(d,s,o);
+    for(auto ink:{red,cyan}){
+        auto l=bars(72,4,60,ink),r=bars(112,4,60,ink);
+        expect(surface.set(l,true)==Change::Initial && surface.set(r)==Change::Normal,"stroke pair");
+        surface.mixer.analyze();
+        for(int phase:{1,2,3}){
+            surface.mixer.draw(surface.view.get(),phase*.25f);
+            auto interpolated=surface.finish();
+            int keep=0,foreign=0;
+            for(int y=78;y<118;y++)for(int x=0;x<s.w;x++){
+                auto color=interpolated[y*s.w+x];
+                int chroma=int((color>>16)&255)-int(color&255);
+                if((ink==red?chroma:-chroma)>120){
+                    if(x>=72+phase*10 && x<76+phase*10)keep++;
+                    if(std::abs(x-(73+phase*10))>5)foreign++;
+                }
+            }
+            expect(keep>130,"projected line disappeared");
+            expect(foreign<32,"projected line left a second copy");
+        }
+        surface.mixer.draw(surface.view.get(),1);
+        expect(surface.finish()==r,"detail altered endpoint");
+    }
+    puts("PASS thin foreground, colour, acceleration, ambiguity, phase and history reset");
+}
 void speed(Device& d,Size s,Quality q,int multiplier){
     Options o;o.quality=q;
     SurfaceTest t(d,s,o);
@@ -175,7 +304,8 @@ int wmain(int argc,wchar_t** argv){
         Device d;d.init();
         printf("GPU %s\n",winrt::to_string(d.name).c_str());
         if(argc>1){files(d,argv[1],argc>2?_wtoi(argv[2]):0,argc>3?argv[3]:L".");return 0;}
-        smoke(d);
+        smoke(d);thinForeground(d);turningWithOverlay(d);
+        if(GetEnvironmentVariableW(L"LIVE_SMOKE",nullptr,0))return 0;
         for(Size s:std::array<Size,3>{{{1280,720},{1920,1080},{2560,1600}}})
             for(Quality q:{Quality::Adaptive,Quality::Fast,Quality::Fine})speed(d,s,q,2);
         speed(d,{2560,1600},Quality::Adaptive,4);
