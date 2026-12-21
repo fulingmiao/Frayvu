@@ -76,6 +76,9 @@ void colors(const Image& image) {
 #include "paper.hpp"
 #include "display.hpp"
 #include "rates.hpp"
+#include "quality.hpp"
+#include "encoders.hpp"
+#include "storage.hpp"
 #include "endurance.hpp"
 void encodeTone(const Target& target, Options o, bool gpu) {
     // Only synthesize the stereo waveform. No WASAPI endpoint is opened by this test.
@@ -177,6 +180,26 @@ void knownMotion() {
     expect(flow.render(.5f),L"motion resumes after a static interval");
     flow.push(data(0,0xffeeeedd));
     expect(flow.cut() && !flow.render(.5f),L"no blend across hard cut");
+    // These textures have identical box-filtered mipmaps, but none of the
+    // full-resolution colours agree. A solid shot must not bleed into the grid.
+    auto pattern=data(0),neutral=data(0),flash=data(0);
+    for(int y=0;y<432;y++)for(int x=0;x<768;x++){
+        size_t index=(size_t(y)*768+x)*4;
+        int base=((x/48+y/48)&1)?96:40;
+        for(int c=0;c<3;c++){
+            pattern.bgra[index+c]=((x+y)&1)?240:16;
+            neutral.bgra[index+c]=128;
+            flash.bgra[index+c]=BYTE(base);
+        }
+    }
+    flow.push(pattern);flow.push(neutral);
+    expect(flow.cut() && !flow.render(.5f) && graph.pixels().bgra==pattern.bgra,L"cut hidden by downsampling");
+    auto brighter=flash;
+    for(size_t i=0;i<brighter.bgra.size();i++)if(i%4!=3)brighter.bgra[i]+=90;
+    flow.push(flash);flow.push(brighter);
+    expect(!flow.cut() && flow.render(.5f),L"exposure ramp retains structure");
+    auto illumination=graph.pixels();
+    expect(illumination.bgra[0]>60 && illumination.bgra[0]<112,L"gradual flash interpolation");
     expect(abs(center-287.5)<2 && wrong<450 && staticDiff==0,L"intermediate position, preserved bars");
 }
 void testWindow(Target t) {
@@ -262,6 +285,26 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     dir=fs::current_path()/L"test-clips";
     fs::create_directories(dir);
     logFile.open(dir/L"result.txt",std::ios::trunc);
+    if(wstring(args)==L"codecs" || wstring(args)==L"motion" || wstring(args)==L"storage"){
+        int code=0;
+        std::thread test([&]{
+            try{
+                winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                Finally release([]{winrt::uninit_apartment();});
+                if(wstring(args)==L"motion")knownMotion();
+                else if(wstring(args)==L"storage")storageTests();
+                else codecTests();
+                logLine(L"PASS");
+            }catch(...){logLine(L"ERROR  "+describe());code=1;}
+        });
+        test.join();MFShutdown();winrt::uninit_apartment();return code;
+    }
+    if(wstring(args)==L"quality" || wstring(args)==L"quality4") {
+        int code=0;
+        try{scoreClips(wstring(args)==L"quality4"?4:2);logLine(L"PASS");}
+        catch(...){logLine(L"ERROR  "+describe());code=1;}
+        MFShutdown();winrt::uninit_apartment();return code;
+    }
     if (wstring(args)==L"display-child") {
         int code=0;
         try{displayChecks(instance);logLine(L"PASS");}
@@ -461,7 +504,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
             Sleep(420);
             Target t; t.mode=Mode::Window; t.window=h; t.pid=GetCurrentProcessId();
             expect(validate(t),L"fixture visible");
-            if (extended) endurance(t); else testWindow(t);
+            if(extended)endurance(t);
+            else if(wstring(args)==L"record-codecs")recordedCodecs(t);
+            else testWindow(t);
             logLine(L"PASS");
         } catch (...) { logLine(L"ERROR  "+describe()); status=1; }
         PostThreadMessageW(ui,WM_QUIT,0,0);

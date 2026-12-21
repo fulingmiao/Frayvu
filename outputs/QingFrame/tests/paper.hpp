@@ -116,6 +116,7 @@ void paperWorkflow(App& app) {
     auto png=recent(paper);
     auto found=std::find_if(png.begin(),png.end(),[](const auto& f){return f.extension()==L".png";});
     expect(found!=png.end(),L"saved board PNG exists");
+    expect(found->parent_path().parent_path()==paper/L"白板截图"/L"自由书写",L"board PNG topic");
     auto still=readPng(*found,0);
     expect(still.w==width(box) && still.h==height(box),L"PNG matches writing surface");
     measure(still,true);
@@ -279,6 +280,7 @@ void paperWorkflow(App& app) {
     until(state.elapsed.load()+1100*ms);
     invoke(RecordStop);wait([&]{return app.page==Page::Result;});
     app.unbind();
+    expect(app.clip.file.parent_path().parent_path()==materials/L"白板录制"/L"角度 01",L"recording topic follows the first visible handout");
     expect(app.materials.empty() && !app.reading && !app.clip.hasAudio && !app.clip.hasProject && !pointerReads,L"no materials retained or pointer access");
     for(auto [time,page]:{std::pair<Tick,const Image*>{0,&written},{middle,&notes},{tail,&last}}) {
         auto decoded=readVideo(app.clip.file,time,1280);

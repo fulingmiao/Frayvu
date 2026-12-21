@@ -37,7 +37,10 @@ public:
     void reset(Size size);
     void lightweight(bool enabled);
     Change accept(ID3D11Texture2D* capture,const RECT& box,bool discontinuity);
-    bool analyze();
+    // Offline decoder supplies distinct, already mipmapped BGRA frames.
+    // Keep the current and previous views alive until the pair is rendered.
+    Change acceptDecoded(ID3D11ShaderResourceView* input,bool discontinuity);
+    bool analyze(POINT scrollOffset={});
     void draw(ID3D11RenderTargetView* out,float phase);
     void hud(ID3D11RenderTargetView* out,int input,int output,int dpi);
     bool turning() const;

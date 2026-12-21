@@ -189,16 +189,16 @@ struct Interpolator::Data {
             if(field.back().size.w<=8 || field.back().size.h<=5)break;
         }
     }
-    void reset(Size s){
+    void reset(Size s,bool borrowed=false){
         if(!s.valid())fail(L"窗口尺寸超出支持范围，请调整窗口大小。");
-        d.dc->ClearState();
+        if(!borrowed)d.dc->ClearState();
         size=s;levelReset();
         mip=0;
         while((std::max(size.w,size.h)>>mip)>430 && (std::min(size.w,size.h)>>(mip+1))>=60)++mip;
         levels=std::max(mip+1,std::min(size.w,size.h)>=640?6:5);
         probe={s.w>>mip,s.h>>mip};
         incoming=before=after=Layer{};
-        for(auto* l:{&before,&after,&incoming}){
+        if(!borrowed)for(auto* l:{&before,&after,&incoming}){
             l->size=size;
             l->tex=d.image(size,bgra,D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET,levels);
             l->srv=d.source(l->tex.get());
@@ -215,14 +215,32 @@ struct Interpolator::Data {
     Change accept(ID3D11Texture2D* src,const RECT& area,bool discontinuity){
         if(discontinuity)levelReset();
         const Size sz{width(area),height(area)};
-        if(sz!=size)reset(sz);
+        if(sz!=size || !incoming.tex)reset(sz);
         D3D11_TEXTURE2D_DESC desc{};src->GetDesc(&desc);
         if(area.left<0 || area.top<0 || UINT(area.right)>desc.Width || UINT(area.bottom)>desc.Height ||
            desc.Format!=bgra)fail(L"输入画面格式或范围发生变化，请重新选择窗口。");
         D3D11_BOX box{UINT(area.left),UINT(area.top),0,UINT(area.right),UINT(area.bottom),1};
         d.dc->CopySubresourceRegion(incoming.tex.get(),0,0,0,0,src,0,&box);
         d.dc->GenerateMips(incoming.srv.get());
-        d.dc->CopySubresourceRegion(staging.get(),0,0,0,0,incoming.tex.get(),mip,nullptr);
+        return classify(incoming.tex.get(),true);
+    }
+    Change acceptDecoded(ID3D11ShaderResourceView* input,bool discontinuity){
+        // The recorder owns both full-size textures. Only read their tiny
+        // analysis mip, without allocating or copying another capture ring.
+        com_ptr<ID3D11Resource> resource;
+        input->GetResource(resource.put());
+        D3D11_TEXTURE2D_DESC desc{};
+        resource.as<ID3D11Texture2D>()->GetDesc(&desc);
+        Size sz{int(desc.Width),int(desc.Height)};
+        if(sz!=size || incoming.tex)reset(sz,true);
+        if(discontinuity)levelReset();
+        if(desc.Format!=bgra || desc.MipLevels<UINT(levels) || desc.ArraySize!=1 || desc.SampleDesc.Count!=1)
+            fail(L"解码画面格式或纹理层级不匹配。");
+        incoming.srv.copy_from(input);
+        return classify(resource.get(),false);
+    }
+    Change classify(ID3D11Resource* source,bool checkRepeat){
+        d.dc->CopySubresourceRegion(staging.get(),0,0,0,0,source,mip,nullptr);
         Summary& a=summary[0];Summary& b=summary[1];
         {
             D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -232,7 +250,7 @@ struct Interpolator::Data {
         }
         // WGC may deliver the same frame again before all phases of a pair
         // have been presented. Keep the prior two live textures in that case.
-        if(previous && b.colors==scratch.colors)return Change::Still;
+        if(checkRepeat && previous && b.colors==scratch.colors)return Change::Still;
         std::swap(before,after);std::swap(after,incoming);
         std::swap(a,b);std::swap(b,scratch);
         continuing=ready && previous;
@@ -397,7 +415,7 @@ struct Interpolator::Data {
         k.am.row[1]*=at-radius;
         return true;
     }
-    bool analyze(){
+    bool analyze(POINT scrollOffset){
         if(ready)return usedTurn;
         if(!continuing)tracker.clear();
         k.dense=k.stableCamera=0;
@@ -405,7 +423,12 @@ struct Interpolator::Data {
             tracker.clear();k.pose=-1.f;ready=true;pose={};
             return false;
         }
-        if(canTurn && scrolling()){
+        const bool scrolled=scrollOffset.x||scrollOffset.y;
+        if(scrolled || (canTurn && scrolling())){
+            if(scrolled) {
+                k.am.row[0]=float(scrollOffset.x);
+                k.am.row[1]=float(scrollOffset.y);
+            }
             tracker.clear();pose={};k.pose=2.f;
             ready=true;return false;
         }
@@ -530,7 +553,8 @@ Interpolator::~Interpolator()=default;
 void Interpolator::reset(Size size){s->reset(size);}
 void Interpolator::lightweight(bool enabled){if(s->easy!=enabled)s->textures(enabled);}
 Change Interpolator::accept(ID3D11Texture2D* src,const RECT& region,bool discontinuity){return s->accept(src,region,discontinuity);}
-bool Interpolator::analyze(){return s->analyze();}
+Change Interpolator::acceptDecoded(ID3D11ShaderResourceView* input,bool discontinuity){return s->acceptDecoded(input,discontinuity);}
+bool Interpolator::analyze(POINT scrollOffset){return s->analyze(scrollOffset);}
 void Interpolator::draw(ID3D11RenderTargetView* out,float phase){s->draw(out,phase);}
 void Interpolator::hud(ID3D11RenderTargetView* out,int input,int output,int dpi){s->hud(out,input,output,dpi);}
 bool Interpolator::turning()const{return s->usedTurn;}

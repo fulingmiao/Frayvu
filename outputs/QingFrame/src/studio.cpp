@@ -253,7 +253,7 @@ bool App::confirmLeave() {
 void App::stillFrame() {
     stopPlay();
     fs::create_directories(opt.folder);
-    auto out=newName(opt.folder,true);
+    auto out=derivedName(opt,clip.file,L"_截图",L".png");
     auto temp=out;temp+=L"."+to_wstring(clockNow())+L".part";
     HANDLE file=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(file==INVALID_HANDLE_VALUE)fail(L"截图无法写入，请检查保存文件夹。");
@@ -908,10 +908,14 @@ void App::studio() {
     link({26,596,430+dx,30},opt.folder.wstring(),[this]{stopPlay();changeFolder();});
     c.translate(dx,dy);
     const int fps=targetFrames();
+    Box encode{472,562,159,30};
+    if(link(encode,L"更改导出编码",[this]{openEncoding();}))c.box(encode,8,ink::hint);
+    c.text(wstring(L"编码  ")+codecName(opt.exportCodec),{479,562,123,30},12.5f,ink::accent,550);
+    c.symbol(Mark::Next,605,570,14,ink::accent);
     if(fps) {
-        auto label=wstring(opt.engine?L"本机 LSFG":L"内置补帧")+(opt.turnGuard?L"   ·   转向保护":L"");
-        bool hoverEngine=link({491,563,405,29},L"更改补帧引擎",[this]{openEngine();});
-        c.text(label,{490,562,384,31},12.5f,hoverEngine?ink::accent:ink::muted,500,right);
+        auto label=wstring(opt.engine?L"本机 LSFG":L"内置 Live 1.1")+(opt.turnGuard?L"   ·   转向保护":L"");
+        bool hoverEngine=link({642,563,254,29},L"更改补帧引擎",[this]{openEngine();});
+        c.text(label,{640,562,234,31},12.5f,hoverEngine?ink::accent:ink::muted,500,right);
         c.symbol(Mark::Next,881,570,14,ink::muted);
         button({472,593,140,42},L"按原帧率导出",[this]{renderStudio(false);});
         Box rate{621,593,113,42};

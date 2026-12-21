@@ -16,8 +16,8 @@ constexpr float W=454,H=556;
 constexpr Box barSize{0,0,286,54},boardBarSize{0,0,514,54},paletteSize{0,0,514,182};
 constexpr Box trimRange{22,329,410,51},gifRange{22,252,410,50};
 constexpr Box studioSize{0,0,920,654};
-enum class Page { Home, Settings, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
-                  Convert, Engine, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error, BoardDesk };
+enum class Page { Home, Settings, Storage, Keys, Effects, Sound, Webcam, Windows, Library, Result, Trim,
+                  Convert, Engine, Encoding, Studio, Decor, TipImage, Gif, Exporting, Countdown, Recording, Error, BoardDesk };
 using Action=std::function<void()>;
 struct Hit {Box bounds; wstring hint; Action call;};
 struct Choice {wstring label; bool selected{};};
@@ -107,6 +107,7 @@ struct App {
     Page page=Page::Home,goBack=Page::Home,returnTo=Page::Home;
     Options opt;
     Page engineBack=Page::Settings;
+    std::array<bool,3> encoderAvailable{};
     EngineInfo detected;
     bool lookedUp{};
     StudioState desk;
@@ -299,6 +300,8 @@ struct App {
     void expandStudio(bool large);
     void smooth();
     void openEngine();
+    void openEncoding();
+    void encoding();
     void checkEngine(bool choose=false);
     void chooseEngineFolder();
     void engine();
@@ -338,6 +341,9 @@ struct App {
     void boardTools(bool ready);
     void settings();
     void advanced();
+    void storagePage();
+    void editTopic();
+    wstring boardSubject() const;
     void sound();
     void webcam();
     void recordingModes(Box);

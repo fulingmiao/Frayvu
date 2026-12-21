@@ -208,13 +208,21 @@ void App::prepareBoard() {
         auto why=describe();restoreHome();tell(why);
     }
 }
+wstring App::boardSubject() const {
+    if(sketch.page>=0 && sketch.page<int(materials.size())){
+        const auto& source=materials[sketch.page].source;
+        if(source)return fs::path(source->name).stem().wstring();
+    }
+    return {};
+}
 void App::boardFile() {
     if(page!=Page::BoardDesk || !sketch.white)return;
     try {
         auto im=sketch.snapshot();
         fs::create_directories(opt.folder);
-        auto name=newName(opt.folder,true);
-        fs::path part=name.parent_path()/(L"."+name.stem().wstring()+L".partial.png");
+        auto source=boardTarget;source.handout=boardSubject();
+        auto name=recordingName(opt,source,BoardSession::WhiteOnly,true);
+        auto part=pendingName(name);
         HANDLE f=CreateFileW(part.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(f==INVALID_HANDLE_VALUE)fail(L"无法写入保存位置，请检查文件夹。");
         CloseHandle(f);

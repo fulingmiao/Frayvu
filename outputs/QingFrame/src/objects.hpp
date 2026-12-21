@@ -51,7 +51,7 @@ class Tracker {
     // Find one dominant integer translation for scrolling panes. We compare
     // high-contrast changed locations in both directions. A stationary toolbar
     // and the blank areas between lines do not get to vote for the displacement.
-    bool scroll(Hints& result) const {
+    bool scroll(Hints& result,bool strict=false) const {
         struct Probe { int x,y; ptrdiff_t offset; unsigned oldColor,newColor; };
         std::array<Probe,768> samples{};
         int n=0,maxX=0,minX=w,maxY=0,minY=h;
@@ -81,6 +81,7 @@ class Tracker {
                 if (!shift) continue;
                 const ptrdiff_t delta=ptrdiff_t(shift)*(axis?w:1)*4;
                 int error=std::abs(shift)*n/10,well=0;
+                int interior=0,matched=0;
                 for(int i=0;i<n && error<best;i++) {
                     auto& s=samples[i];
                     int pos=axis?s.y:s.x;
@@ -90,8 +91,15 @@ class Tracker {
                         channelError(s.newColor,colorAt(a->bgra.data()+(s.offset-delta))):65;
                     error+=std::min(138,fwd)+std::min(138,back);
                     if (fwd<46 && back<46) well++;
+                    if(strict){
+                        // Out-of-bounds pixels and a fixed header can hide a
+                        // large part of a scroll at low capture frame rates.
+                        int lo=axis?minY:minX,hi=axis?maxY:maxX;
+                        if(pos+shift>=lo && pos+shift<=hi){++interior;matched+=fwd<32;}
+                        if(pos-shift>=lo && pos-shift<=hi){++interior;matched+=back<32;}
+                    }
                 }
-                if(error<best && well>n*.47) {best=error;bx=axis?0:shift;by=axis?shift:0;}
+                if(error<best && (strict?(well>n*.38 && interior>=n && matched>interior*.83):well>n*.47)) {best=error;bx=axis?0:shift;by=axis?shift:0;}
             }
         }
         result.scrollX=bx;result.scrollY=by;
@@ -205,6 +213,14 @@ class Tracker {
     }
 public:
     void reset() {surfaces.reset();}
+    // Account for small scrolling panes surrounded by a stationary desktop.
+    // Motion must agree in both directions on most high-contrast samples.
+    POINT scrollOffset(const Image& from,const Image& to) {
+        a=&from;b=&to;w=from.w;h=from.h;
+        Hints m{};
+        scroll(m,true);
+        return {m.scrollX,m.scrollY};
+    }
     Hints find(const Image& from,const Image& to,bool layered=false) {
         Hints hints{};
         a=&from;b=&to;

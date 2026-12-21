@@ -1,5 +1,6 @@
 #pragma once
 #include "base.hpp"
+#include "../codecs/api.hpp"
 #include "focus.hpp"
 #include <mfapi.h>
 #include <mfobjects.h>
@@ -85,11 +86,14 @@ public:
     static void checkSynthetic();
 #endif
 };
+const frmedia::Api& codecApi();
+void codecCheck(int result,const wstring& message);
+bool systemEncoder(int codec);
 class Movie {
     struct Impl;
     std::unique_ptr<Impl> data;
 public:
-    Movie(const fs::path&, const Options&, CaptureGraph&, Clip&, IMFMediaType* passthrough=nullptr);
+    Movie(const fs::path&, const Options&, CaptureGraph&, Clip&, IMFMediaType* passthrough=nullptr,bool exporting=false);
     ~Movie();
     void video(CaptureGraph&, Tick, Tick);
     void audio(const AudioBlock&, Tick);

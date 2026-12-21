@@ -14,11 +14,16 @@ struct Reader {
     com_ptr<IMFSample> current;
     Tick pts{}, len{};
     Reader(const fs::path& path,DWORD stream) : index(stream) {
+        if(!fs::is_regular_file(path))fail(L"找不到视频文件，请确认文件位置。");
         auto a=attributes();
         if (stream==videoStream) check_hresult(a->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE));
-        check_hresult(MFCreateSourceReaderFromURL(path.c_str(),a.get(),reader.put()));
-        check_hresult(reader->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS),FALSE));
-        check_hresult(reader->SetStreamSelection(index,TRUE));
+        auto hr=MFCreateSourceReaderFromURL(path.c_str(),a.get(),reader.put());
+        if(SUCCEEDED(hr))hr=reader->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS),FALSE);
+        if(SUCCEEDED(hr))hr=reader->SetStreamSelection(index,TRUE);
+        if(FAILED(hr)){
+            if(stream==audioStream)fail(L"无法打开原片的音轨，已取消导出。",hr);
+            reader=nullptr;
+        }
     }
     bool next() {
         current=nullptr;
@@ -41,48 +46,105 @@ struct Video : Reader {
     Tick total{};
     FrameFormat layout{};
     double rate{};
-    explicit Video(const fs::path& path) :Reader(path,videoStream) {
+    int codec{frmedia::Unknown};
+    bool hasAudio{},preview{};
+    const frmedia::Api* media{};
+    std::unique_ptr<frmedia::Reader,void(*)(frmedia::Reader*)> software{nullptr,nullptr};
+    explicit Video(const fs::path& path,bool thumb=false) :Reader(path,videoStream),preview(thumb) {
+        com_ptr<IMFMediaType> native,audio;
+        GUID subtype{};
+        if(reader && SUCCEEDED(reader->GetNativeMediaType(index,0,native.put()))) {
+            native->GetGUID(MF_MT_SUBTYPE,&subtype);
+            if(subtype==MFVideoFormat_H264)codec=frmedia::H264;
+            if(subtype==MFVideoFormat_HEVC || subtype==MFVideoFormat_HEVC_ES)codec=frmedia::HEVC;
+            if(subtype==MFVideoFormat_AV1)codec=frmedia::AV1;
+            if(!thumb && MFGetAttributeUINT32(native.get(),MF_MT_VIDEO_ROTATION,0))
+                fail(L"请先将视频旋转到正确方向再导出。");
+        }
         auto type=typeOf(MFMediaType_Video,MFVideoFormat_RGB32);
-        require(reader->SetCurrentMediaType(index,nullptr,type.get()),L"无法解码这个视频，请选择普通 H.264 MP4 文件。");
+        if(!reader || codec==frmedia::HEVC || codec==frmedia::AV1 ||
+           FAILED(reader->SetCurrentMediaType(index,nullptr,type.get()))){
+            // MP4 video support is independent of Windows Store extensions.
+            media=&codecApi();
+            frmedia::Info desc{};
+            frmedia::Reader* ptr{};
+            codecCheck(media->input(path.c_str(),&desc,&ptr),L"无法解码此文件，请使用 H.264、HEVC 或 AV1 的 MP4。");
+            software=decltype(software)(ptr,media->close);
+            size={desc.width,desc.height};
+            layout={size,{0,0,size.w,size.h},size.w*4};
+            hasAudio=desc.audio!=0;rate=desc.fps;total=desc.duration;codec=desc.codec;
+            reader=nullptr;
+            return;
+        }
+        hasAudio=SUCCEEDED(reader->GetNativeMediaType(audioStream,0,audio.put()));
         com_ptr<IMFMediaType> format;
         check_hresult(reader->GetCurrentMediaType(index,format.put()));
         UINT w{},h{},n{},d{};
         check_hresult(MFGetAttributeSize(format.get(),MF_MT_FRAME_SIZE,&w,&h));
-        if (w<32 || h<32 || w>4096 || h>4096 || (w&1) || (h&1) || uint64_t(w)*h>4096ull*2160)
+        if (!thumb && (w<32 || h<32 || w>4096 || h>4096 || (w&1) || (h&1) || uint64_t(w)*h>4096ull*2160))
             fail(L"暂不支持此画面尺寸。请使用宽和高为偶数、最大 4K 的视频。");
         layout=displayLayout(format.get());
         size=layout.visible();
         if (SUCCEEDED(MFGetAttributeRatio(format.get(),MF_MT_FRAME_RATE,&n,&d)) && d) rate=double(n)/d;
         UINT32 rot=MFGetAttributeUINT32(format.get(),MF_MT_VIDEO_ROTATION,0);
-        if (rot) fail(L"请先将视频旋转到正确方向再补帧。");
+        if (rot && !thumb) fail(L"请先将视频旋转到正确方向再补帧。");
         PROPVARIANT duration{};
-        check_hresult(reader->GetPresentationAttribute(DWORD(MF_SOURCE_READER_MEDIASOURCE),MF_PD_DURATION,&duration));
+        auto hr=reader->GetPresentationAttribute(DWORD(MF_SOURCE_READER_MEDIASOURCE),MF_PD_DURATION,&duration);
+        if(!thumb)check_hresult(hr);
         total=duration.hVal.QuadPart;
         PropVariantClear(&duration);
-        if (total<sec/60 || total>72*3600*sec) fail(L"视频时长无效。");
+        if (!thumb && (total<sec/60 || total>72*3600*sec)) fail(L"视频时长无效。");
     }
-    Image image(Image reuse={}) {
+    bool seek(Tick t){
+        if(software)codecCheck(media->seek(software.get(),t),L"无法定位视频时间。");
+        else {
+            PROPVARIANT pos{};pos.vt=VT_I8;pos.hVal.QuadPart=t;
+            if(FAILED(reader->SetCurrentPosition(GUID_NULL,pos)))return false;
+        }
+        ended=false;current=nullptr;return true;
+    }
+    bool next() {
+        if(software) {
+            current=nullptr;
+            if(ended)return false;
+            const int bytes=size.w*size.h*4;
+            auto frame=makeSample(bytes);
+            com_ptr<IMFMediaBuffer> buffer;
+            check_hresult(frame->GetBufferByIndex(0,buffer.put()));
+            BYTE* data{};
+            check_hresult(buffer->Lock(&data,nullptr,nullptr));
+            Finally unlock([&]{buffer->Unlock();});
+            int state=media->read(software.get(),data,bytes,&pts,&len);
+            codecCheck(state,L"视频帧解码失败。");
+            if(!state){ended=true;return false;}
+            current=std::move(frame);
+            return true;
+        }
+        if(!Reader::next())return false;
         if (changed) {
             com_ptr<IMFMediaType> format;
             check_hresult(reader->GetCurrentMediaType(index,format.put()));
             layout=displayLayout(format.get(),size);
-            if (layout.visible().w!=size.w || layout.visible().h!=size.h)
+            if (!preview && (layout.visible().w!=size.w || layout.visible().h!=size.h))
                 fail(L"视频的有效画面尺寸改变了，无法继续补帧。");
             changed=false;
         }
+        return true;
+    }
+    Image image(Image reuse={}) {
         return sampleBgra(current.get(),layout.buffer,layout.stride,0,layout.crop,std::move(reuse));
     }
 };
 struct Sound : Reader {
     com_ptr<IMFMediaType> pass;
     UINT bytesPerSecond{},frequency{};
-    Tick lead{};
-    explicit Sound(const fs::path& path):Reader(path,audioStream) {
+    Tick lead{},begin{},end{};
+    explicit Sound(const fs::path& path,Tick start=0,Tick stop=0):Reader(path,audioStream),begin(start),end(stop) {
         com_ptr<IMFMediaType> format;
         check_hresult(reader->GetNativeMediaType(index,0,format.put()));
         GUID codec{};
         check_hresult(format->GetGUID(MF_MT_SUBTYPE,&codec));
-        if (codec==MFAudioFormat_AAC) {
+        if (!end && codec==MFAudioFormat_AAC) {
             check_hresult(reader->SetCurrentMediaType(index,nullptr,format.get()));
             frequency=MFGetAttributeUINT32(format.get(),MF_MT_AUDIO_SAMPLES_PER_SECOND,audioRate);
             pass=std::move(format);
@@ -96,10 +158,37 @@ struct Sound : Reader {
             check_hresult(pcm->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,bytesPerSecond));
             require(reader->SetCurrentMediaType(index,nullptr,pcm.get()),L"音轨格式不支持转换，请使用带 AAC 音轨的 MP4。");
         }
+        if(begin>sec) {
+            PROPVARIANT position{};position.vt=VT_I8;position.hVal.QuadPart=begin-250*ms;
+            reader->SetCurrentPosition(GUID_NULL,position);
+        }
         next();
         if (pass && current && pts==0) lead=AudioLead{}.read(path,frequency);
     }
+    void partial(Movie& film){
+        // AAC access units straddle arbitrary cuts. Slice decoded stereo PCM
+        // in samples and restart the audio clock at the selected in point.
+        com_ptr<IMFMediaBuffer> buffer;
+        check_hresult(current->ConvertToContiguousBuffer(buffer.put()));
+        DWORD bytes{};BYTE* data{};
+        check_hresult(buffer->Lock(&data,nullptr,&bytes));
+        Finally unlock([&]{buffer->Unlock();});
+        const Tick n=bytes/4;
+        auto frameIndex=[&](Tick t){
+            return std::clamp<Tick>(Tick(std::llround((t-pts)*(double(audioRate)/sec))),0,n);
+        };
+        Tick first=frameIndex(begin),last=frameIndex(end);
+        if(first>=last)return;
+        auto block=makeSample(DWORD(4*(last-first)),data+first*4);
+        film.packet(block.get(),std::max<Tick>(0,pts+first*sec/audioRate-begin),(last-first)*sec/audioRate);
+    }
     void through(Tick time,Movie& film) {
+        if(end){
+            while(current && pts<std::min(end,begin+time)){
+                partial(film);next();
+            }
+            return;
+        }
         while (current && pts-lead<time) {
             if (len<=0) {
                 DWORD bytes{};
@@ -124,14 +213,8 @@ void animated(const Clip& original,const Options& o,Export& job) {
     result.duration=end-begin;
     auto canvas=job.project?job.project->edits.backdrop.output(source.size):source.size;
     result.size=fit(canvas,settings.maxSide,false);
-    auto stem=newName(o.folder,false).stem().wstring();
-    fs::path temp;
-    for(int i=0;;++i){
-        auto base=stem+(i?L"_"+to_wstring(i):L"");
-        result.file=o.folder/(base+L".gif");
-        temp=o.folder/(L"."+base+L".partial.gif");
-        if(!fs::exists(result.file)&&!fs::exists(temp))break;
-    }
+    result.file=derivedName(o,original.file,L"_动图",L".gif");
+    auto temp=pendingName(result.file);
     HANDLE reservation=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(reservation==INVALID_HANDLE_VALUE)fail(L"GIF 无法写入，请选择其他文件夹。");
     CloseHandle(reservation);
@@ -139,9 +222,7 @@ void animated(const Clip& original,const Options& o,Export& job) {
     GifWriter writer(temp,result.size,settings.loop);
     auto epoch=source.pts;
     if(begin>sec) {
-        PROPVARIANT pos{};pos.vt=VT_I8;pos.hVal.QuadPart=begin;
-        if(SUCCEEDED(source.reader->SetCurrentPosition(GUID_NULL,pos))) {
-            source.ended=false;
+        if(source.seek(begin)) {
             if(!source.next())fail(L"无法定位所选片段。");
         }
     }
@@ -162,14 +243,6 @@ void animated(const Clip& original,const Options& o,Export& job) {
         // Do not decode beyond a trim boundary into the animation.
         while(source.current && source.pts-epoch<end && (source.pts-epoch<=t+ms/10 || !image) && active()) {
             candidate=source.current;
-            if(source.changed) {
-                com_ptr<IMFMediaType> fmt;
-                check_hresult(source.reader->GetCurrentMediaType(source.index,fmt.put()));
-                source.layout=displayLayout(fmt.get(),source.size);
-                if(source.layout.visible().w!=source.size.w || source.layout.visible().h!=source.size.h)
-                    fail(L"视频分辨率发生变化，无法继续导出 GIF。");
-                source.changed=false;
-            }
             format=source.layout;
             if(!source.next() || source.pts-epoch>t+ms/10)break;
         }
@@ -198,12 +271,28 @@ void animated(const Clip& original,const Options& o,Export& job) {
 }
 void process(const Clip& original, Options o, Export& job) {
     Video src(original.file);
+    const Tick from=job.trim?std::clamp<Tick>(job.begin,0,src.total):0;
+    const Tick until=job.trim?std::clamp<Tick>(job.end,0,src.total):src.total;
+    if(job.trim && (job.interpolate || until-from<150*ms))fail(L"请至少保留 0.2 秒的内容。");
+    const bool mute=job.trim && job.mute;
     std::unique_ptr<Sound> audio;
-    com_ptr<IMFMediaType> soundType;
-    if (SUCCEEDED(src.reader->GetNativeMediaType(audioStream,0,soundType.put())))
-        audio=std::make_unique<Sound>(original.file);
-    if (original.hasAudio && !audio) fail(L"原片的音轨无法读取，已取消补帧。");
+    if (src.hasAudio && !mute)audio=std::make_unique<Sound>(original.file,from,job.trim?until:0);
+    if (original.hasAudio && !mute && !audio) fail(L"原片的音轨无法读取，已取消导出。");
     if (!src.next()) fail(L"此视频里没有可用画面。");
+    // The first timestamp can include a composition offset. Seek to a
+    // keyframe before the cut, retaining the picture visible at that instant.
+    const Tick epoch=src.pts+from;
+    bool pending=false;
+    Image trimmed;
+    if(job.trim){
+        if(from>sec && src.seek(from-250*ms) && !src.next())fail(L"未找到剪辑起点。");
+        do {
+            if(job.cancel)return;
+            if(src.pts>epoch+ms/10 && trimmed){pending=true;break;}
+            trimmed=src.image(std::move(trimmed));
+        }while(src.next());
+        src.total=until-from;
+    }
     if(job.interpolate && !higherRate(src.rate,o.smoothFps))
         fail(L"目标帧率需要高于原视频，且在 24 到 240 帧/秒之间。");
     o.fps=job.interpolate?o.smoothFps:std::clamp(src.rate>0?int(std::lround(src.rate)):30,1,240);
@@ -221,14 +310,10 @@ void process(const Clip& original, Options o, Export& job) {
     result.original=original.file;
     result.edited=bool(job.project);result.fps=o.fps;
     result.size=job.project?job.project->edits.backdrop.output(src.size):src.size;
-    auto name=newName(o.folder,false);
-    fs::path part;
-    for (int i=0;;i++) {
-        wstring base=name.stem().wstring()+(result.edited?L"_镜头":L"")+(job.interpolate?L"_"+to_wstring(o.fps)+L"帧":L"")+(i?L"_"+to_wstring(i):L"");
-        result.file=o.folder/(base+L".mp4");
-        part=o.folder/(L"."+base+L".partial.mp4");
-        if (!fs::exists(result.file) && !fs::exists(part)) break;
-    }
+    wstring suffix=job.trim?L"_剪辑":result.edited?L"_镜头":L"";
+    if(job.interpolate)suffix+=L"_"+to_wstring(o.fps)+L"帧";
+    result.file=derivedName(o,original.file,suffix);
+    auto part=pendingName(result.file);
     HANDLE reserve=CreateFileW(part.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if (reserve==INVALID_HANDLE_VALUE) fail(L"保存文件夹不可写，请更改保存位置。");
     CloseHandle(reserve);
@@ -256,16 +341,13 @@ void process(const Clip& original, Options o, Export& job) {
         if (result.interpolation==3) result.warning=L"已改用内置补帧。"+job.fallback;
         motion->push(src.image());
         motion->render(1);
-    } else {spare=src.image();graph.upload(spare);}
+    } else {spare=job.trim?std::move(trimmed):src.image();graph.upload(spare);}
     auto composite=[&](Tick time) {
         if(job.project)graph.apply(viewAt(*job.project,time));
     };
     composite(0);
-    Movie film(part,o,graph,result,audio?audio->pass.get():nullptr);
+    Movie film(part,o,graph,result,audio?audio->pass.get():nullptr,true);
     int count=1;
-    // Some H.264 decoders expose a composition offset (e.g. two B-frames)
-    // as the timestamp of the first visible sample. Place that sample at zero.
-    const Tick epoch=src.pts;
     Tick previous=0, lastDuration=src.len;
     auto send=[&](float ratio) {
         const Tick ts=timeline(count);
@@ -280,9 +362,11 @@ void process(const Clip& original, Options o, Export& job) {
     };
     Image future;
     Tick prevGap=0;
-    while (running() && (future || src.next())) {
+    while (running() && (pending || future || src.next())) {
+        pending=false;
         const Tick now=src.pts-epoch;
         if (now<=previous) {future={};continue;}
+        if (job.trim && now>=src.total)break;
         if (now>src.total+sec) fail(L"视频时间戳无效，已停止导出。");
         if(!job.interpolate) {
             // Editing alone keeps variable presentation times and never needs
@@ -328,17 +412,42 @@ void process(const Clip& original, Options o, Export& job) {
     result.turnPairs=job.turns;result.localFrames=job.localFrames;
     Clip verified{};
     auto thumb=readVideo(part,0,256,&verified);
-    if (!thumb || (job.interpolate && abs(verified.fps-o.fps)>.1) || verified.hasAudio!=bool(audio) ||
+    if (!thumb || verified.codec!=result.codec || (job.interpolate && abs(verified.fps-o.fps)>.1) || verified.hasAudio!=bool(audio) ||
         abs(verified.duration-src.total)>std::max<Tick>(150*ms,src.total/1000))
         fail(L"成片校验未通过，已保留原视频。");
     if (job.cancel) return;
     require(MoveFileExW(part.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH)?S_OK:HRESULT_FROM_WIN32(GetLastError()),
             L"保存失败，请检查磁盘空间。");
     result.duration=verified.duration;result.fps=verified.fps;
+    if(job.trim)trimProject(original,from,result);
     job.result=result;
     job.progress=100;
 }
 } // namespace
+Image readVideo(const fs::path& path,Tick when,int cap,Clip* info) {
+    Video src(path,true);
+    if(!src.next())fail(L"视频中没有可读取的画面。");
+    Tick offset=src.pts;
+    if(when>0 && src.total>0)when=std::min(when,std::max<Tick>(0,src.total-1));
+    if(when>0 && src.seek(std::max<Tick>(0,when-125*ms))) {
+        if(!src.next())fail(L"无法定位所选画面。");
+    }
+    // Keep the picture at or immediately before the requested timestamp.
+    auto last=src.current;
+    auto layout=src.layout;
+    int limit=std::clamp(int(std::min(720.,std::ceil(2.5*src.rate))),360,720);
+    for(int i=0;i<limit;i++) {
+        if(i && src.pts-offset>when+ms/10)break;
+        last=src.current;layout=src.layout;
+        if(src.pts-offset+ms/10>=when || !src.next())break;
+    }
+    if(info){
+        info->file=path;info->size=layout.visible();info->duration=src.total;
+        info->fps=src.rate;info->png=false;info->hasAudio=src.hasAudio;
+        info->codec=src.codec;
+    }
+    return layout.image(last.get(),cap);
+}
 // The wallpaper has its own clock, tied to recorded (pause-free) media time.
 // Media Foundation selects only the video stream. Never open an audio sink.
 // Keep one decoded image and one pending sample, including on long recordings.
@@ -372,9 +481,7 @@ struct BackdropSource::State {
         auto t=std::max<Tick>(0,time)%v.total;
         if(last==t)return false;
         if(t<last || t-last>sec) {
-            PROPVARIANT pos{};pos.vt=VT_I8;pos.hVal.QuadPart=t;
-            check_hresult(v.reader->SetCurrentPosition(GUID_NULL,pos));
-            v.ended=false;v.current=nullptr;
+            if(!v.seek(t))fail(L"无法定位背景视频。");
             if(!v.next())fail(L"无法定位背景视频的帧。");
             last=-1;
         }
@@ -383,12 +490,6 @@ struct BackdropSource::State {
         unsigned guard=0;
         while(v.current && (v.pts-epoch<=t+ms/10 || (last<0 && !chosen))) {
             if(++guard>4096)fail(L"背景视频的时间戳异常。");
-            if(v.changed) {
-                com_ptr<IMFMediaType> fmt;
-                check_hresult(v.reader->GetCurrentMediaType(v.index,fmt.put()));
-                v.layout=displayLayout(fmt.get(),v.size);
-                v.changed=false;
-            }
             chosen=v.current;
             format=v.layout;
             if(!v.next())break;
@@ -420,9 +521,7 @@ void playPreview(const fs::path& file,Tick start,std::atomic<bool>& stop,std::fu
     if(stop || !src.next())return;
     const Tick epoch=src.pts;
     if(start>sec) {
-        PROPVARIANT seek{};seek.vt=VT_I8;seek.hVal.QuadPart=start;
-        if(SUCCEEDED(src.reader->SetCurrentPosition(GUID_NULL,seek))) {
-            src.ended=false;
+        if(src.seek(start)) {
             if(!src.next())return;
         }
     }
@@ -434,12 +533,6 @@ void playPreview(const fs::path& file,Tick start,std::atomic<bool>& stop,std::fu
         if(!begun)begun=clockNow()-t;
         Tick delay=begun+t-clockNow();
         if(delay< -105*ms) continue;
-        if(src.changed) {
-            com_ptr<IMFMediaType> fmt;
-            check_hresult(src.reader->GetCurrentMediaType(src.index,fmt.put()));
-            src.layout=displayLayout(fmt.get(),src.size);
-            src.changed=false;
-        }
         auto frame=src.layout.image(src.current.get(),1120);
         while(!stop && (delay=begun+t-clockNow())>ms)Sleep(DWORD(std::min<Tick>(delay/ms,10)));
         if(!stop)display(std::move(frame),t);

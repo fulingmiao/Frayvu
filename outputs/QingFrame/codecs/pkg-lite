@@ -1,0 +1,12 @@
+#!/bin/sh
+# Libraries for the local, pinned MSVC build.
+case "$1" in
+    --version) echo 1.0;;
+    --exists)
+        case "$*" in *" dav1d "*|*" aom "*|*" kvazaar "*|*" ffnvcodec "*) exit 0;; *) exit 1;; esac;;
+    --cflags) case "$2" in kvazaar) echo -DKVZ_STATIC_LIB;; esac;;
+    --libs) case "$2" in kvazaar) echo -llibkvazaar;; dav1d) echo -ldav1d;; aom) echo -laom;; esac;;
+    --variable=includedir) echo "$INCDIR";;
+    --modversion) case "$2" in kvazaar) echo 2.3.2;; dav1d) echo 1.5.5;; aom) echo 3.15.3;; ffnvcodec) echo 13.0.19.0;; esac;;
+    *) exit 1;;
+esac

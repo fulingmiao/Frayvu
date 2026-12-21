@@ -78,6 +78,42 @@ void App::chooseDevice(int which,Box anchor) {
         store();
     });
 }
+namespace {
+INT_PTR CALLBACK topicDialog(HWND dialog,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_INITDIALOG){
+        auto text=reinterpret_cast<wchar_t*>(lp);
+        SetWindowLongPtrW(dialog,DWLP_USER,lp);
+        SendDlgItemMessageW(dialog,202,EM_SETLIMITTEXT,42,0);
+        SetDlgItemTextW(dialog,202,text);
+        return TRUE;
+    }
+    if(msg!=WM_COMMAND)return FALSE;
+    switch(LOWORD(wp)){
+    case 203:
+        SetDlgItemTextW(dialog,202,L"");
+        SetFocus(GetDlgItem(dialog,202));
+        return TRUE;
+    case IDOK:
+        GetDlgItemTextW(dialog,202,reinterpret_cast<wchar_t*>(GetWindowLongPtrW(dialog,DWLP_USER)),43);
+        [[fallthrough]];
+    case IDCANCEL:
+        EndDialog(dialog,LOWORD(wp));return TRUE;
+    }
+    return FALSE;
+}
+}
+void App::editTopic() {
+    wchar_t text[43]{};
+    wcsncpy_s(text,opt.topic.c_str(),_TRUNCATE);
+    blocked=true;
+    Finally reset([this]{blocked=false;});
+    auto result=DialogBoxParamW(instance,MAKEINTRESOURCEW(201),hwnd,topicDialog,reinterpret_cast<LPARAM>(text));
+    if(result==-1)fail(L"无法打开录制主题设置。");
+    if(result!=IDOK)return;
+    opt.topic=safeSubject(text);
+    store();
+    tell(opt.topic.empty()?L"已恢复自动识别内容":L"已保存录制主题");
+}
 void App::changeFolder() {
     blocked=true;
     Finally reset([this]{blocked=false;});
@@ -335,6 +371,7 @@ void App::newExport(bool interpolate,bool studioJob) {
     job=std::make_unique<Export>();
     job->begin=begin;job->end=end;job->mute=muting;
     job->interpolate=interpolate;
+    job->trim=!exportSmooth && (clip.codec>0 || opt.exportCodec>0 || opt.bitrateMbps>0);
     if(exportGif)job->gif=gifSettings;
     if(studioJob) job->project=std::make_unique<Project>(desk.data);
     startExport=clockNow();pauseStarted=0;
@@ -344,7 +381,7 @@ void App::newExport(bool interpolate,bool studioJob) {
     auto output=opt;
     if(interpolate)output.smoothFps=exportFps;
     worker=std::thread([window=hwnd,input=clip,o=std::move(output),exportJob=job.get(),useVideo=exportSmooth]{
-        if(useVideo) smoothVideo(input,o,*exportJob); else trimVideo(input,*exportJob,o.folder);
+        if(useVideo || exportJob->trim) smoothVideo(input,o,*exportJob); else trimVideo(input,*exportJob,o.folder,o.storage);
         PostMessageW(window,wmFinished,0,0);
     });
 }
@@ -432,8 +469,8 @@ void App::back() {
         return;
     case Page::Gif:enter(gifBack);return;
     case Page::Trim:case Page::Convert:enter(Page::Result);return;
-    case Page::Engine:enter(engineBack);return;
-    case Page::Keys:settingsTab=2;enter(Page::Settings);return;
+    case Page::Encoding:case Page::Engine:enter(engineBack);return;
+    case Page::Storage:case Page::Keys:settingsTab=2;enter(Page::Settings);return;
     case Page::Error:enter(goBack);return;
     case Page::Result:if(returnTo==Page::Library) {library();return;}break;
     case Page::Home:
@@ -759,7 +796,9 @@ void App::start() {
         if(inBoard())tray(true);
         DwmFlush();
         SetTimer(hwnd,1,100,nullptr);
-        worker=std::thread([t=recordingTarget(),o=opt,still=shooting,window=hwnd,state=&control]{
+        auto source=recordingTarget();
+        if(inBoard())source.handout=boardSubject();
+        worker=std::thread([t=std::move(source),o=opt,still=shooting,window=hwnd,state=&control]{
             capture(t,o,*state,still);
             PostMessageW(window,wmFinished,0,0);
         });

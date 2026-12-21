@@ -115,6 +115,8 @@ Options loadOptions() {
         return std::find(allowed.begin(),allowed.end(),v)!=allowed.end()?v:def;
     };
     auto flag=[&](const wchar_t* key,bool def) { return num(key,def,0,1)!=0; };
+    o.storage=choice(L"storage",0,{0,1,2});
+    o.topic=safeSubject(read(L"topic"));
     o.folder=read(L"folder");
     if (!o.folder.is_absolute()) {
 #ifdef QF_TEST
@@ -130,6 +132,9 @@ Options loadOptions() {
     o.fps=choice(L"fps",30,{15,24,30,60});
     o.smoothFps=num(L"smoothFps",60,minOutputFps,maxOutputFps);
     o.quality=num(L"quality",1,0,2);
+    o.recordCodec=choice(L"recordCodec",0,{0,1,2});
+    o.exportCodec=choice(L"exportCodec",0,{0,1,2});
+    o.bitrateMbps=choice(L"bitrateMbps",0,{0,2,4,6,8,12,16,24,32,48,64,80,100,120});
     o.countdown=choice(L"countdown",3,{0,3,5,10});
     o.limitMinutes=num(L"limit",0,0,1440);
     o.loopback=flag(L"system",true);
@@ -180,6 +185,7 @@ void saveOptions(const Options& o) {
         if (v.find_first_of(L"\r\n") == wstring::npos) s+=k+L"="+v+L"\r\n";
     };
     auto n=[&](const wstring& key,int val){add(key,to_wstring(val));};
+    n(L"storage",o.storage);add(L"topic",safeSubject(o.topic));
     add(L"folder",o.folder.wstring()); add(L"outputId",o.outputId);
     add(L"micId",o.micId); add(L"cameraId",o.cameraId);
     n(L"side",o.maxSide); n(L"fps",o.fps); n(L"quality",o.quality); n(L"countdown",o.countdown);
@@ -187,6 +193,7 @@ void saveOptions(const Options& o) {
     n(L"corner",o.corner); n(L"cameraSize",o.cameraSize); n(L"mirror",o.mirror);
     n(L"cursor",o.cursor); n(L"ripple",o.ripple); n(L"follow",o.follow); n(L"zoom",o.zoomPercent);
     n(L"appearance",o.appearance);n(L"smoothFps",o.smoothFps);
+    n(L"recordCodec",o.recordCodec);n(L"exportCodec",o.exportCodec);n(L"bitrateMbps",o.bitrateMbps);
     n(L"chooseAfter",o.review);n(L"studio",o.studio);n(L"editCursor",o.editCursor); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
     n(L"flowScale",o.flowScale); add(L"lsFolder",o.lsFolder);
     auto& b=o.backdrop;
@@ -207,39 +214,11 @@ void saveOptions(const Options& o) {
     if (!file || !MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
         fail(L"无法保存偏好设置。");
 }
-fs::path newName(const fs::path& folder,bool png,bool trim) {
-    SYSTEMTIME t{};
-    GetLocalTime(&t);
-    wchar_t name[80]{};
-    swprintf_s(name,L"Frayvu_%04d%02d%02d_%02d%02d%02d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
-    wstring stem=name;
-    if (trim) stem+=L"_剪辑";
-    for (int i=0;i<10000;i++) {
-        wstring base=stem+(i?L"_"+to_wstring(i):L"");
-        wstring ext=png ? L".png" : L".mp4";
-        auto p=folder/(base+ext);
-        if (!fs::exists(p) && !fs::exists(folder/(L"."+base+L".partial"+ext))) return p;
-    }
-    fail(L"无法生成唯一文件名。");
-}
 void ensureSpace(const fs::path& dir,uint64_t minimum) {
     ULARGE_INTEGER avail{};
     if (!GetDiskFreeSpaceExW(dir.c_str(),&avail,nullptr,nullptr))
         fail(L"无法访问保存文件夹，请检查磁盘连接。",HRESULT_FROM_WIN32(GetLastError()));
     if (avail.QuadPart<minimum) fail(L"保存盘空间不足，请清理磁盘或更换文件夹。");
-}
-vector<fs::path> recent(const fs::path& dir) {
-    vector<fs::path> paths;
-    std::error_code ec;
-    for (auto& d:fs::directory_iterator(dir,fs::directory_options::skip_permission_denied,ec)) {
-        auto& p=d.path();
-        auto filename=p.filename().wstring();
-        if (!filename.starts_with(L"Frayvu_") && !filename.starts_with(L"轻帧_")) continue;
-        if ((p.extension()==L".mp4" || p.extension()==L".png" || p.extension()==L".gif") && d.is_regular_file(ec))
-            paths.push_back(p);
-    }
-    std::sort(paths.begin(),paths.end(),std::greater<>{});
-    return paths;
 }
 wstring fileSizeText(const fs::path& p) {
     std::error_code ec;
@@ -422,71 +401,5 @@ Image sampleBgra(IMFSample* smp,Dims size,int stride,int cap,RECT visible,Image 
         }
     }
     return im;
-}
-Image readVideo(const fs::path& p,Tick when,int cap,Clip* info) {
-    auto a=attributes();
-    check_hresult(a->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE));
-    com_ptr<IMFSourceReader> r;
-    require(MFCreateSourceReaderFromURL(p.c_str(),a.get(),r.put()),L"无法读取视频。");
-    constexpr DWORD stream=DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
-    r->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS),FALSE);
-    check_hresult(r->SetStreamSelection(stream,TRUE));
-    auto rgb=typeOf(MFMediaType_Video,MFVideoFormat_RGB32);
-    check_hresult(r->SetCurrentMediaType(stream,nullptr,rgb.get()));
-    com_ptr<IMFMediaType> current;
-    check_hresult(r->GetCurrentMediaType(stream,current.put()));
-    UINT w{},h{};
-    check_hresult(MFGetAttributeSize(current.get(),MF_MT_FRAME_SIZE,&w,&h));
-    auto initial=displayLayout(current.get());
-    PROPVARIANT duration{};
-    Tick total=0;
-    if (SUCCEEDED(r->GetPresentationAttribute(DWORD(MF_SOURCE_READER_MEDIASOURCE),MF_PD_DURATION,&duration))) {
-        total=duration.hVal.QuadPart;
-        PropVariantClear(&duration);
-    }
-    if (info) {
-        info->file=p; info->duration=total; info->size={int(w),int(h)}; info->png=false;
-        UINT rate{},div{};
-        if (SUCCEEDED(MFGetAttributeRatio(current.get(),MF_MT_FRAME_RATE,&rate,&div)) && div)
-            info->fps=double(rate)/div;
-        com_ptr<IMFMediaType> audio;
-        info->hasAudio=SUCCEEDED(r->GetNativeMediaType(DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM),0,audio.put()));
-    }
-    Tick offset=0;
-    if (when>0) {
-        if (total>0) when=std::min(when,std::max<Tick>(0,total-1));
-        com_ptr<IMFSample> first;
-        DWORD flags{};
-        check_hresult(r->ReadSample(stream,0,nullptr,&flags,&offset,first.put()));
-        if(!first)offset=0;
-        first=nullptr;
-        PROPVARIANT seek{}; seek.vt=VT_I8; seek.hVal.QuadPart=std::max<Tick>(0,when-125*ms);
-        if (FAILED(r->SetCurrentPosition(GUID_NULL,seek))) when=0;
-    }
-    com_ptr<IMFSample> last;
-    // Allow for two-second GOPs at 240 fps plus the seek preroll.
-    UINT fpsN{},fpsD{};
-    int limit=360;
-    if(SUCCEEDED(MFGetAttributeRatio(current.get(),MF_MT_FRAME_RATE,&fpsN,&fpsD)) && fpsD)
-        limit=std::clamp(int(std::min(720.,std::ceil(2.5*fpsN/fpsD))),360,720);
-    for (int i=0;i<limit;i++) {
-        com_ptr<IMFSample> smp;
-        DWORD flags{}; LONGLONG ts{};
-        check_hresult(r->ReadSample(stream,0,nullptr,&flags,&ts,smp.put()));
-        if (smp) {
-            if(last && ts-offset>when+ms/10)break;
-            last=std::move(smp);
-            if(ts-offset+ms/10>=when)break;
-        }
-        if (flags&(MF_SOURCE_READERF_ENDOFSTREAM|MF_SOURCE_READERF_ERROR)) break;
-    }
-    if (last) {
-        current=nullptr;
-        check_hresult(r->GetCurrentMediaType(stream,current.put()));
-        auto actual=displayLayout(current.get(),initial.visible());
-        if (info) info->size=actual.visible();
-        return actual.image(last.get(),cap);
-    }
-    fail(L"视频中没有可读取的画面。");
 }
 } // namespace qf

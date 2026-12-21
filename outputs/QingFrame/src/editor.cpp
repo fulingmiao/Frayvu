@@ -12,7 +12,7 @@ using namespace winrt::Windows;
 namespace edit = winrt::Windows::Media::Editing;
 namespace props = winrt::Windows::Media::MediaProperties;
 namespace {
-void render(const Clip& in, Export& job,const fs::path& destination) {
+void render(const Clip& in, Export& job,const fs::path& destination,int storage) {
     const fs::path folder=destination.empty()?in.file.parent_path():destination;
     fs::create_directories(folder);
     ensureSpace(folder,64ull*1024*1024);
@@ -33,8 +33,9 @@ void render(const Clip& in, Export& job,const fs::path& destination) {
     const uint32_t rate=std::clamp(v.Width()*v.Height()*5u,1000000u,55000000u);
     v.Bitrate(std::max(rate,v.Bitrate()));
     if (job.mute || !in.hasAudio) encoding.Audio(nullptr);
-    auto out=newName(folder,false,true);
-    auto parent=Storage::StorageFolder::GetFolderFromPathAsync(folder.native()).get();
+    Options options;options.folder=folder;options.storage=destination.empty()?2:storage;
+    auto out=derivedName(options,in.file,L"_剪辑");
+    auto parent=Storage::StorageFolder::GetFolderFromPathAsync(out.parent_path().native()).get();
     auto dest=parent.CreateFileAsync(L"."+out.stem().wstring()+L".partial.mp4",Storage::CreationCollisionOption::FailIfExists).get();
     auto pending=fs::path(dest.Path().c_str());
     bool keep=false;
@@ -68,12 +69,11 @@ void render(const Clip& in, Export& job,const fs::path& destination) {
     job.progress=100;
 }
 }
-void trimVideo(const Clip& original, Export& job,const fs::path& destination) {
+void trimVideo(const Clip& original, Export& job,const fs::path& destination,int storage) {
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         Finally release([]{winrt::uninit_apartment();});
-        render(original,job,destination);
+        render(original,job,destination,storage);
     } catch (...) { if (!job.cancel) job.error=describe(); }
 }
 } // namespace qf
-

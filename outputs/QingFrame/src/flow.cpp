@@ -2,6 +2,7 @@
 #include "objects.hpp"
 #include "ls_local.hpp"
 #include "view_motion.hpp"
+#include "../../FrayvuLive/src/gpu.hpp"
 #include "stationary.h"
 #include "expandUI.h"
 #include "reproject.h"
@@ -45,6 +46,19 @@ struct Sketch {
         for(int j=0;j<64;j++) variation+=abs(histogram[j]-prev.histogram[j]);
         return (variation>count*.68 && total>count*98 && changed>count*.26) ||
                (changed>count*.83 && total>count*315);
+    }
+    // A cut can leave similar block averages on both sides of a letterbox
+    // or behind a fixed HUD. Test the original (unfiltered) samples too.
+    // Retain exposure ramps only if the scene structure survives the change.
+    bool sameExposurePattern(const Sketch& prev) const {
+        double a=0,b=0,aa=0,ab=0,bb=0,delta=0;
+        for(int j=0;j<count;++j){
+            auto luma=[](const std::array<BYTE,3>& p){return (19*p[0]+183*p[1]+54*p[2])/256.;};
+            double x=luma(prev.rgb[j]),y=luma(rgb[j]);
+            a+=x;b+=y;aa+=x*x;bb+=y*y;ab+=x*y;delta+=std::abs(x-y);
+        }
+        double va=aa-a*a/count,vb=bb-b*b/count,cov=ab-a*b/count;
+        return std::abs(a-b)>.70*delta && std::min(va,vb)>count*225. && cov>.46*std::sqrt(va*vb);
     }
     bool widespread(const Sketch& prev) const {
         int active=0;
@@ -109,6 +123,10 @@ struct Flow::Impl {
     Image lastImage;
     motion::Tracker tracker;
     std::unique_ptr<LocalFlow> external;
+    live::Device shared;
+    std::unique_ptr<live::Interpolator> detail;
+    bool resetDetail{true};
+    POINT scroll{};
     Export* report{};
     motion::Hints hints{};
     int count=0;
@@ -119,7 +137,7 @@ struct Flow::Impl {
         desc.Width=s.w; desc.Height=s.h;
         desc.Format=rgb?DXGI_FORMAT_B8G8R8A8_UNORM:DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.SampleDesc.Count=desc.ArraySize=1;
-        desc.MipLevels=rgb?UINT(levels.size()):1;
+        desc.MipLevels=rgb?std::max<UINT>(UINT(levels.size()),std::min(s.w,s.h)>=640?6:5):1;
         desc.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
         if (rgb) desc.MiscFlags=D3D11_RESOURCE_MISC_GENERATE_MIPS;
         check_hresult(device->CreateTexture2D(&desc,nullptr,surface.tex.put()));
@@ -444,6 +462,16 @@ Flow::Flow(CaptureGraph& graph,const Options* options,Export* report) : impl(std
             if(report){report->fallback=describe();report->activeEngine=3;}
         }
     }
+    auto& f=*impl;
+    // Use the same D3D device and the same two mip chains throughout
+    // decoding, interpolation, project composition and NV12 conversion.
+    if(!f.external && live::Size{f.res.w,f.res.h}.valid()) {
+        f.shared.gpu.copy_from(f.device);
+        f.shared.dc=f.dc;
+        live::Options config;
+        config.camera=f.turnGuard;
+        f.detail=std::make_unique<live::Interpolator>(f.shared,config);
+    }
 }
 Flow::~Flow()=default;
 Image Flow::push(Image im,bool anticipated) {
@@ -458,6 +486,7 @@ Image Flow::push(Image im,bool anticipated) {
         f.futureKnown=false;f.futurePose={};
         f.tracker.reset();
         f.olderPose=f.lastPose=f.estimate={};f.camera.reset();f.steadyMask=false;
+        f.resetDetail=true;
         if(f.external)f.external->feed(f.b.read.get(),false);
         return im;
     }
@@ -489,6 +518,23 @@ Image Flow::push(Image im,bool anticipated) {
     else f.dc->UpdateSubresource(f.b.tex.get(),0,nullptr,im.bgra.data(),im.w*4,0);
     f.dc->GenerateMips(f.b.read.get());
     if(f.external)f.external->feed(f.b.read.get(),f.count==0||f.scene);
+    else if(f.detail && f.reliableTurn()) {
+        // The look-ahead path does not consume Live's motion fields. Skip
+        // the probe readback and seed it from the preceding real image once
+        // the camera settles. Never reuse a stale overlay or color track.
+        f.resetDetail=true;
+    }
+    else if(f.detail) {
+        if(f.count>0 && f.resetDetail)f.detail->acceptDecoded(f.a.read.get(),true);
+        auto change=f.detail->acceptDecoded(f.b.read.get(),f.count==0);
+        f.resetDetail=false;
+        // Correlated changes of exposure are interpolated. Strong global
+        // motion can also account for an apparent cut in the thumbnail.
+        bool cut=change==live::Change::Transition || (f.scene && !f.current.sameExposurePattern(f.previous));
+        f.scene=cut && !(f.estimate.valid && f.estimate.improvement>.54f);
+        if(f.scene)f.resetDetail=true;
+        f.scroll=f.count>0 && !f.scene?f.tracker.scrollOffset(f.lastImage,im):POINT{};
+    }
     else if(f.reliableTurn())f.tracker.reset();
     else f.hints=(f.count>0 && !f.scene)?f.tracker.find(f.lastImage,im,f.layeredScene):motion::Hints{};
     std::swap(f.lastImage,im);
@@ -528,6 +574,14 @@ bool Flow::render(float phase) {
         generated.read.copy_from(f.external->make(f.a.read.get(),f.b.read.get(),phase));
         f.draw(f.destination,f.res,f.direct,generated,nullptr,0,1);
         if(f.report) f.report->localFrames++;
+        return true;
+    }
+    if(f.detail) {
+        if(!f.prepared) {
+            if(f.detail->analyze(f.scroll) && f.report)f.report->turns++;
+            f.prepared=true;
+        }
+        f.detail->draw(f.destination,phase);
         return true;
     }
     if (!f.prepared) {

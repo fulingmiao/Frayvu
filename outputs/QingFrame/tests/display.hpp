@@ -220,6 +220,16 @@ void displayChecks(HINSTANCE instance) {
         expect(app.hit({130,467})>=0,L"record target on scaled window");
     }
     click(333,30);expect(app.page==Page::Settings && !app.settingsTab,L"recording tab");
+    click(301,330);expect(app.page==Page::Encoding,L"codec panel");
+    click(223,118);click(356,248);
+    expect(app.opt.recordCodec==1 && app.opt.exportCodec==2,L"independent record and export codecs");
+    click(335,393);expect(app.pop.items.size()==14,L"automatic and custom bitrate menu");
+    app.select(5);
+    SendMessageW(win,WM_TIMER,4,0);
+    auto formats=loadOptions();
+    expect(formats.recordCodec==1 && formats.exportCodec==2 && formats.bitrateMbps==12,L"codec preferences persist");
+    click(91,118);click(91,248);click(335,393);app.select(0);
+    key(VK_ESCAPE);expect(app.page==Page::Settings && !app.settingsTab,L"return from codec panel");
     click(333,30);
     expect(app.pop.items.size()==3,L"appearance choices");
     key(VK_DOWN);key(VK_RETURN);
@@ -230,6 +240,28 @@ void displayChecks(HINSTANCE instance) {
     expect(app.opt.appearance==0,L"system theme");
     click(333,30);app.select(1);expect(!app.canvas.dark,L"light theme");
     click(365,88);expect(app.settingsTab==2,L"general tab");
+    click(270,217);expect(app.page==Page::Storage && app.opt.storage==0,L"storage settings");
+    click(220,195);SendMessageW(win,WM_TIMER,4,0);
+    expect(loadOptions().storage==1,L"private filenames survive restart");
+    click(345,192);expect(app.opt.storage==2,L"flat storage");
+    click(78,188);expect(app.opt.storage==0,L"content grouping");
+    auto topic=[&](UINT_PTR action){
+        auto timer=SetTimer(win,action,60,[](HWND owner,UINT,UINT_PTR event,DWORD){
+            HWND dialog=GetLastActivePopup(owner);
+            if(dialog==owner || !GetDlgItem(dialog,202))return;
+            KillTimer(owner,event);
+            if(event==703)SendMessageW(dialog,WM_COMMAND,203,0);
+            else SetDlgItemTextW(dialog,202,event==701?L"录制/第 1 课":L"不保存");
+            SendMessageW(dialog,WM_COMMAND,event==702?IDCANCEL:IDOK,0);
+        });
+        expect(timer!=0,L"timer for private desktop dialog");
+        click(294,316);
+        KillTimer(win,action);
+    };
+    topic(701);expect(app.opt.topic==L"录制 第 1 课",L"fixed topic through native text input");
+    topic(702);expect(app.opt.topic==L"录制 第 1 课",L"cancel topic editing");
+    topic(703);expect(app.opt.topic.empty(),L"restore automatic topic");
+    click(313,512);expect(app.page==Page::Settings && app.settingsTab==2,L"return from storage settings");
     click(330,275);expect(app.page==Page::Keys,L"shortcut page");
     key(VK_ESCAPE);expect(app.page==Page::Settings && app.settingsTab==2,L"return to general");
     key(VK_ESCAPE);expect(app.page==Page::Home,L"return home");
@@ -354,6 +386,8 @@ void displayChecks(HINSTANCE instance) {
     app.opt.folder=dir/L"display";
     app.file(tone);click(358,445);
     expect(app.page==Page::Convert,L"video interpolation entry");
+    click(316,425);expect(app.page==Page::Encoding,L"encoding shortcut on conversion");
+    click(255,512);expect(app.page==Page::Convert,L"return to conversion");
     click(330,300);paint();
     expect(app.rates.open && !app.rates.defaults && app.rates.number()==60,L"current video only");
     click(174,221);expect(app.rates.number()==60,L"30 fps is disabled");

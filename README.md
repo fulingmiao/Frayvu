@@ -12,6 +12,12 @@
 
 录屏版的源码位于 `outputs/QingFrame/`，包括 Windows 安装项目、测试和文档。安装包、录屏文件、测试素材与临时构建目录留在 Git 之外。文档里部分示例和安装包链接指向本地交付文件，在单独检出的历史目录中可能不可用。
 
+## 1.8.0 分类保存、视频编码与补帧
+
+[Windows x64 安装包](outputs/Frayvu-1.8.0-x64.msi) · [安装包校验值](outputs/Frayvu-1.8.0-x64.sha256) · [源代码与构建依赖](outputs/Frayvu-1.8.0-source.zip)
+
+**设置 → 通用 → 保存与分类** 默认按录制方式、内容和开始日期整理文件。可以固定主题、隐藏内容名或使用旧版平铺方式。**设置 → 录制 → 视频编码** 可以为原片和副本分别选 H.264、HEVC 或 AV1。录后补帧已集成 Frayvu Live 1.1 的运动估计以及录后转向预判。详见[实测与限制](outputs/QingFrame/docs/测试记录.md)。
+
 ## 1.7.0 白板课件与录制快捷键
 
 Frayvu 是轻帧录屏的新名称，沿用旧版的安装升级标识和工程兼容路径。蓝色界面保留独立白板入口。普通录制使用精简悬浮条，点红底白方块停止并保存。白板可先导入图片、PowerPoint、Word 和 PDF，逐页书写再开始录制。默认只录板书。按 **Ctrl + Alt + R** 开始或停止，可在 **设置 → 通用 → 全局快捷键** 改成两组独立的按键。参见[界面和验证数据](outputs/QingFrame/docs/测试记录.md)。
@@ -20,21 +26,21 @@ Frayvu 是轻帧录屏的新名称，沿用旧版的安装升级标识和工程�
 
 在项目根目录打开 PowerShell。先用 `git status --short --branch` 查看当前分支和本地修改，`git tag --list --sort=-v:refname` 列出版本，`git log --oneline --decorate --graph` 查看记录。
 
-要对照旧版并保留手头所有修改，可以将指定版本检出到一个新的同级目录。下面的例子使用 1.6.0。
+要对照旧版并保留手头所有修改，可以将指定版本检出到一个新的同级目录。下面的例子使用 1.7.0。
 
 ```powershell
-git worktree add --detach ..\Frayvu-v1.6.0 v1.6.0
+git worktree add --detach ..\Frayvu-v1.7.0 v1.7.0
 ```
 
-要基于旧版继续开发，可在新目录中运行 `git switch -c codex/restore-1.6.0`。若只需要一份可复制的历史源码，可在主项目运行 `git archive --format=zip --output=..\Frayvu-v1.6.0-source.zip v1.6.0`。已安装的应用不会因切换 Git 版本而改变。
+要基于旧版继续开发，可在新目录中运行 `git switch -c codex/restore-1.7.0`。若只需要一份可复制的历史源码，可在主项目运行 `git archive --format=zip --output=..\Frayvu-v1.7.0-source.zip v1.7.0`。已安装的应用不会因切换 Git 版本而改变。
 
 如果尚未配置 Git 作者，提交前请为当前仓库设置自己的 `user.name` 和 `user.email`。需要把当前分支的项目内容恢复到某个版本时，先确认工作区干净，保存自己的改动。下列命令先新建分支，再恢复项目并检查差异。在检查结果符合预期后提交，新旧历史都会保留。
 
 ```powershell
-git switch -c codex/rollback-1.6.0
-git restore --source=v1.6.0 --staged --worktree -- README.md outputs/QingFrame outputs/使用说明.md
+git switch -c codex/rollback-1.7.0
+git restore --source=v1.7.0 --staged --worktree -- README.md outputs/QingFrame outputs/使用说明.md
 git diff --cached --stat
-git commit -m "将 Frayvu 项目恢复到 v1.6.0"
+git commit -m "将 Frayvu 项目恢复到 v1.7.0"
 ```
 
 ## 版本来源

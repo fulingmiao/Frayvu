@@ -159,6 +159,7 @@ void testInkRecording(HINSTANCE instance,HWND fixture,bool prepared) {
     state.finish=true;worker.join();
     if(!state.error.empty())fail(state.error);
     const auto& out=state.result;note(out);
+    expect(out.file.parent_path().parent_path()==opt.folder/(prepared?L"白板录制":L"白板与屏幕")/L"自由书写",L"board categories");
     expect(!out.hasProject && !out.hasAudio && out.size.w==1280 && out.size.h==720,L"clean board recording");
     expect(!fs::exists(focusPath(out.file)),L"no desktop cursor metadata for board");
     auto read=[&](Tick at,const wchar_t* name) {

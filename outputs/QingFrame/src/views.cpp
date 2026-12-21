@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "media.hpp"
 namespace qf {
 namespace {
 constexpr float pad=22, panel=W-pad*2, rowH=48;
@@ -28,7 +29,7 @@ wstring shortPath(const fs::path& dir) {
 }
 wstring engineStatus(int mode,int frames,int turns) {
     if(mode==0)return L"正在准备引擎…";
-    wstring name=mode==2?L"本机 LSFG  "+to_wstring(frames)+L" 帧":mode==3?L"已回退到内置引擎":L"内置引擎";
+    wstring name=mode==2?L"本机 LSFG  "+to_wstring(frames)+L" 帧":mode==3?L"已回退到内置引擎":L"内置 Live 1.1";
     if(turns>0)name+=L"    ·    转向保护  "+to_wstring(turns)+L" 组";
     return name;
 }
@@ -37,7 +38,10 @@ wstring mediaInfo(const Clip& c) {
     if(c.gif)s+=L"   ·   GIF";
     if (!c.png && c.fps>0) s+=L"   ·   "+sourceFpsLabel(c.fps);
     s+=L"   ·   "+fileSizeText(c.file);
-    if (c.hardware) s+=L"   ·   硬件编码";
+    if (!c.still() && c.codec>=0) {
+        s+=wstring(L"   ·   ")+codecName(c.codec);
+        if(!c.encoder.empty())s+=c.hardware?L" 硬编":L" 软编";
+    }
     return s;
 }
 }
@@ -48,6 +52,7 @@ void App::paint(HDC dc,int w,int h,float forced) {
     if(!rates.open || wide(page))switch(page) {
     case Page::Home: home();break;
     case Page::Settings:settings();break;
+    case Page::Storage:storagePage();break;
     case Page::Keys:shortcuts();break;
     case Page::Effects:effects();break;
     case Page::Sound:sound();break;
@@ -58,6 +63,7 @@ void App::paint(HDC dc,int w,int h,float forced) {
     case Page::Trim:trim();break;
     case Page::Convert:convert();break;
     case Page::Engine:engine();break;
+    case Page::Encoding:encoding();break;
     case Page::Studio:studio();break;
     case Page::TipImage:pointerPage();break;
     case Page::Decor:if(decor.sizing)canvasSizePage();else if(decor.gallery)galleryPage();else decorPage();break;
@@ -367,7 +373,7 @@ void App::settings() {
         wstring targetLabel=fpsLabel(opt.smoothFps);
         if((boardSelected || !opt.reviewFirst()) && opt.autoSmooth && !higherRate(opt.fps,opt.smoothFps))targetLabel+=L"  ·  自动跳过";
         row(296,L"补帧目标",targetLabel,[this]{showRates();});
-        row(354,L"补帧引擎",opt.engine?L"LSFG":L"内置引擎",[this]{openEngine();});
+        row(354,L"补帧引擎",opt.engine?L"LSFG":L"内置 Live 1.1",[this]{openEngine();});
         c.text(boardSelected?L"白板单独录制，补帧只处理录好的视频。":
             opt.reviewFirst()?L"录后选择模式下，在编辑器里决定是否补帧。":L"目标帧率需要高于录制帧率，原视频会保留。",
             {34,426,386,48},13,ink::muted,450,Align::Left,true);
@@ -380,13 +386,68 @@ void App::settings() {
         {L"15 帧/秒",L"24 帧/秒",L"30 帧/秒  ·  推荐",L"60 帧/秒"});});
     row(245,L"视频画质",qualityNames[opt.quality],[this]{menuValue({220,245,190,44},opt.quality,{0,1,2},
         {L"节省空间",L"均衡",L"精细"});});
-    row(303,L"优先硬件编码",L"",[this]{opt.gpu=!opt.gpu;store();},&opt.gpu);
+    wstring formats=codecName(opt.recordCodec);
+    if(opt.recordCodec!=opt.exportCodec)formats+=wstring(L"  /  ")+codecName(opt.exportCodec);
+    row(303,L"视频编码",formats,[this]{openEncoding();});
     group(383,2);
     row(383,L"开始倒计时",seconds(opt.countdown),[this]{menuValue({220,383,190,44},opt.countdown,{0,3,5,10},
         {L"无倒计时",L"3 秒",L"5 秒",L"10 秒"});});
     row(441,L"自动停止",opt.limitMinutes?to_wstring(opt.limitMinutes)+L" 分钟":L"不限时",
         [this]{menuValue({220,441,190,44},opt.limitMinutes,{0,1,3,5,10,15,30,45,60,90,120,180},
             {L"不限时",L"1 分钟",L"3 分钟",L"5 分钟",L"10 分钟",L"15 分钟",L"30 分钟",L"45 分钟",L"60 分钟",L"90 分钟",L"120 分钟",L"180 分钟"});});
+}
+void App::openEncoding() {
+    engineBack=page;
+    for(int i=0;i<3;++i)encoderAvailable[i]=systemEncoder(i);
+    enter(Page::Encoding);
+}
+void App::encoding() {
+    auto& c=canvas;
+    header(L"视频编码");
+    auto format=[&](float y,bool exporting){
+        int selected=exporting?opt.exportCodec:opt.recordCodec;
+        const wchar_t* heading=exporting?L"导出副本":L"录制原片";
+        c.card({22,y,410,116},15);
+        c.text(heading,{39,y+7,136,28},14.5f,ink::title,650);
+        c.text(exporting?L"补帧与编辑导出":L"屏幕与白板录制",{179,y+7,234,28},12,ink::muted,450,right);
+        for(int i=0;i<3;i++) {
+            const bool on=i==selected;
+            Box b{37+129.f*i,y+39,122,36};
+            auto name=i==1?L"H.265 / HEVC":codecName(i);
+            bool hot=link(b,wstring(heading)+L" · "+name,[this,exporting,i]{
+                (exporting?opt.exportCodec:opt.recordCodec)=i;
+                store();redraw();
+            });
+            c.box(b,10,on?ink::active:hot?ink::hover:ink::hoverSoft);
+            c.text(name,b,13,on?ink::onPrimary:ink::title,on?650:500,center);
+        }
+        auto help=selected==0?L"兼容常见播放器，适合分享":
+                  selected==1?L"压缩效率高，播放设备需支持 HEVC":
+                  L"适合压缩存档，软件编码耗时较长";
+        c.text(help,{39,y+79,378,29},12.5f,ink::muted);
+    };
+    format(64,false);format(192,true);
+    group(320,2);
+    row(320,L"优先硬件编码",L"",[this]{opt.gpu=!opt.gpu;store();redraw();},&opt.gpu);
+    row(368,L"目标码率",opt.bitrateMbps?to_wstring(opt.bitrateMbps)+L" Mbps":L"自动 · 随画质调整",[this]{
+        vector<int> list{0,2,4,6,8,12,16,24,32,48,64,80,100,120};
+        vector<wstring> labels;
+        for(int v:list)labels.push_back(v?to_wstring(v)+L" Mbps":L"自动 · 随画质调整");
+        menuValue({170,366,244,46},opt.bitrateMbps,list,labels);
+    });
+    wstring note;
+    bool warn=false;
+    if(!opt.gpu) {
+        note=L"当前使用软件编码。录制掉帧时可尝试启用硬件编码。";
+    }else if(!encoderAvailable[opt.recordCodec] || !encoderAvailable[opt.exportCodec]) {
+        int missing=!encoderAvailable[opt.recordCodec]?opt.recordCodec:opt.exportCodec;
+        note=wstring(L"将尝试 ")+codecName(missing)+L" 显卡编码。若不支持，改用同格式软件编码。";
+        warn=missing==opt.recordCodec;
+    }else {
+        note=L"已检测到硬件编码器。若启动失败，自动切换到软件编码。";
+    }
+    c.text(note,{30,421,394,52},12.5f,warn?ink::warn:ink::muted,450,Align::Left,true);
+    button({22,483,410,50},L"完成",[this]{back();},true);
 }
 void App::engine() {
     header(L"补帧引擎");
@@ -406,7 +467,7 @@ void App::engine() {
         Color hint=local&&lookedUp&&!detected.compatible?ink::warn:chosen?ink::accent:ink::muted;
         c.text(note,{74,y+37,342,29},12.5f,hint);
     };
-    choice(63,false,L"内置引擎",L"直接使用，无需安装其他程序");
+    choice(63,false,L"内置引擎  ·  Live 1.1",L"保留运动细节和固定界面，支持录后转向预判");
     wstring status=!lookedUp?L"点击检测已安装的版本":detected.compatible?
         L"已找到兼容版本  ·  "+shortPath(detected.file.parent_path()):detected.reason+L"  ·  将使用内置补帧";
     choice(149,true,L"Lossless Scaling  ·  LSFG",status);
@@ -428,17 +489,53 @@ void App::engine() {
         {25,402,404,58},12.5f,ink::muted,400,Align::Left,true);
     button({22,483,410,50},L"完成",[this]{back();},true);
 }
+void App::storagePage() {
+    auto& c=canvas;
+    header(L"保存与分类");
+    group(65,1);
+    row(65,L"保存位置",shortPath(opt.folder),[this]{changeFolder();});
+    c.card({22,128,410,146},15);
+    c.text(L"目录结构",{39,137,226,27},14.5f,ink::title,650);
+    constexpr const wchar_t* titles[]={L"按内容分类",L"隐藏内容名",L"不分目录"};
+    for(int i=0;i<3;++i){
+        Box b{37+i*129.f,174,122,36};
+        bool on=opt.storage==i;
+        bool hot=link(b,titles[i],[this,i]{opt.storage=i;resetHits();store();});
+        c.box(b,10,on?ink::active:hot?ink::hover:ink::hoverSoft);
+        c.text(titles[i],b,13,on?ink::onPrimary:ink::title,on?650:500,center);
+    }
+    const wchar_t* hint=opt.storage==2?L"直接保存到所选文件夹。\n沿用旧版命名规则，只记录日期和时间。":
+        opt.storage==1?L"按录制方式和日期归档。\n路径中隐藏应用名、窗口标题、课件名和录制主题。":
+        opt.topic.empty()?L"按录制方式、内容和日期归档。\n内容取自应用名、窗口标题或白板课件名。":
+        L"固定主题用于之后的所有录制。\n清空主题即可恢复自动识别。";
+    c.text(hint,{39,217,376,49},12.5f,ink::muted,400,Align::Left,true);
+    if(!opt.storage) {
+        group(288,1);
+        row(288,L"录制主题",opt.topic.empty()?L"自动识别":opt.topic,[this]{editTopic();});
+    } else {
+        c.text(L"仅影响新文件。原有录屏仍可在最近文件中打开。",{31,286,400,51},12.5f,ink::muted);
+    }
+    auto example=recordingExample(opt);
+    c.card({22,350,410,114},15);
+    c.text(L"保存示例",{39,359,213,26},14,ink::title,600);
+    c.symbol(Mark::Folder,40,396,16,ink::accent);
+    c.text(opt.storage==2?shortPath(opt.folder):example.parent_path().wstring(),{63,389,351,29},13,ink::accent,500);
+    c.text(example.filename().wstring(),{39,421,375,28},12.5f,ink::muted);
+    button({22,484,162,48},L"打开文件夹",[this]{openFolder();},false,Mark::Folder);
+    button({196,484,236,48},L"完成",[this]{back();},true);
+}
 void App::advanced() {
     group(129,3);
     row(129,L"界面外观",opt.appearance==0?L"跟随系统":opt.appearance==1?L"浅色":L"深色",[this]{appearanceMenu({206,132,207,44});});
-    row(187,L"保存位置",shortPath(opt.folder),[this]{changeFolder();});
+    row(187,L"保存与分类",opt.storage==2?L"不分目录":opt.storage==1?L"方式 / 日期":L"方式 / 内容 / 日期",
+        [this]{enter(Page::Storage);});
     row(245,L"全局快捷键",opt.shortcuts?L"已开启":L"已关闭",[this]{enter(Page::Keys);});
     group(323,2);
     row(323,L"普通录制悬浮条",L"",[this]{opt.toolbar=!opt.toolbar;store();},&opt.toolbar);
     row(381,L"锁屏时停止并保存",L"",[this]{opt.stopOnLock=!opt.stopOnLock;store();},&opt.stopOnLock);
     canvas.symbol(Mark::Logo,37,478,29,ink::accent);
     canvas.text(L"Frayvu",{78,475,155,34},15,ink::title,650);
-    canvas.text(L"v1.7.0",{306,475,108,34},13,ink::muted,450,right);
+    canvas.text(L"v1.8.0",{306,475,108,34},13,ink::muted,450,right);
 }
 void App::shortcuts() {
     header(L"全局快捷键");
@@ -630,9 +727,11 @@ void App::videos() {
         c.card(b,12,hot?ink::hoverSoft:ink::paper);
         c.box({36,b.y+11,38,38},10,still?ink::peach:ink::hint);
         c.symbol(still?Mark::Image:project?Mark::Layers:Mark::Video,45,b.y+20,20,still?ink::warn:ink::accent);
-        c.text(path.stem().wstring(),{87,b.y+4,project?237.f:300.f,28},13.5f,ink::text,550);
+        auto label=recordingLabel(path);
+        c.text(label.title,{87,b.y+4,project?237.f:300.f,28},13.5f,ink::text,550);
         wstring type=kind==4?L"GIF":still?L"PNG":project?L"MP4  ·  含工程":L"MP4";
-        c.text(type+L"   ·   "+fileSizeText(path),{87,b.y+29,234,25},12,ink::muted);
+        wstring details=label.when.empty()?type:label.when+L"  ·  "+(still?type:L"MP4");
+        c.text(details+L"  ·  "+fileSizeText(path),{87,b.y+29,project?239.f:306.f,25},12,ink::muted);
         if(project) {
             Box jump{332,b.y+14,86,32};
             bool open=link(jump,L"打开配套的镜头工程",[this,path]{file(focusPath(path),true);});
@@ -665,7 +764,9 @@ void App::result() {
         c.text(timeText(clip.duration,true),{342,258,79,28},12,0xffffff,500,center);
     }
     if (h) c.stroke(b.inset(.5f),13,ink::active,1);
-    c.text(clip.file.filename().wstring(),{24,310,360,30},14,ink::title,600);
+    auto label=recordingLabel(clip.file);
+    c.text(label.when.empty()?clip.file.filename().wstring():label.title+L"  ·  "+label.when,
+        {24,310,360,30},14,ink::title,600);
     iconButton({395,308,36,33},Mark::Folder,L"打开所在位置",[this]{reveal(clip.file,true);},18);
     c.text(mediaInfo(clip),{24,341,400,23},12.5f,ink::muted);
     if (!clip.warning.empty()) {
@@ -750,11 +851,15 @@ void App::trim() {
         iconButton({x+163,388,32,32},Mark::Plus,L"增加 0.1 秒",[shift]{shift(100*ms);},16);
     };
     adjust(22,false);adjust(234,true);
+    Box format{22,430,181,44};
+    if(link(format,L"更改剪辑编码",[this]{openEncoding();}))c.box(format,10,ink::hint);
+    c.text(wstring(L"编码    ")+codecName(opt.exportCodec),{31,434,140,38},13,ink::accent,550);
+    c.symbol(Mark::Next,167,445,16,ink::accent);
     if (clip.hasAudio) {
-        c.text(L"移除声音",{25,434,188,38},13,ink::text);
-        bool h=link({22,430,410,44},L"静音导出",[this]{muting=!muting;});
+        c.text(L"移除声音",{256,434,115,38},13,ink::text,450,right);
+        bool h=link({233,430,199,44},L"静音导出",[this]{muting=!muting;});
         c.toggle({390,442,39,22},muting,h);
-    } else c.text(L"原片没有音轨",{26,434,396,38},12.5f,ink::muted);
+    } else c.text(L"原片没有音轨",{211,434,212,38},12.5f,ink::muted,450,right);
     button({22,484,229,48},clip.hasProject?L"原片和工程另存":L"另存剪辑副本",[this]{process(false);},true);
     button({262,484,170,48},L"导出 GIF",[this]{gifStart();},false,Mark::Image);
 }
@@ -912,14 +1017,16 @@ void App::convert() {
     c.text(fpsLabel(targetRate),{241,275,159,35},18,ink::accent,650,center);
     c.text(L"选择目标帧率",{241,308,159,28},12.5f,ink::accent,500,center);
     c.symbol(Mark::Drop,393,297,18,ink::accent);
-    group(360,1);
-    row(360,L"补帧引擎",wstring(opt.engine?L"本机 LSFG":L"内置引擎")+(opt.turnGuard?L"  ·  转向保护":L""),[this]{openEngine();});
-    c.text(L"原片保留，时长不变。快速运动或遮挡仍可能失真。",{26,414,402,30},12.5f,ink::muted);
-    Box folder{23,444,407,32};
+    group(354,2);
+    row(354,L"补帧引擎",wstring(opt.engine?L"本机 LSFG":L"内置 Live 1.1")+(opt.turnGuard?L"  ·  转向保护":L""),[this]{openEngine();});
+    auto mbps=videoBudget(clip.size,targetRate,std::max(1,opt.quality),opt.exportCodec,opt.bitrateMbps)/100000.;
+    row(402,L"导出编码",wstring(codecName(opt.exportCodec))+L"  ·  "+to_wstring(int(mbps+.5)/10)+L"."+
+        to_wstring(int(mbps+.5)%10)+L" Mbps",[this]{openEncoding();});
+    Box folder{23,450,407,32};
     if(link(folder,opt.folder.wstring(),[this]{changeFolder();}))c.box(folder,9,ink::hint);
-    c.symbol(Mark::Folder,26,451,18,ink::accent);
-    c.text(shortPath(opt.folder),{52,444,295,32},13,ink::accent);
-    c.text(L"更改位置",{345,444,80,32},13,ink::accent,500,right);
+    c.symbol(Mark::Folder,26,457,18,ink::accent);
+    c.text(shortPath(opt.folder),{52,450,295,32},13,ink::accent);
+    c.text(L"更改位置",{345,450,80,32},13,ink::accent,500,right);
     button({22,485,410,50},L"补到 "+to_wstring(targetRate)+L" 帧并另存",[this]{process(true);},true,Mark::Build);
 }
 void App::progress() {

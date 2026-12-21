@@ -62,10 +62,10 @@ void run(const Target& target, Options o, State& st, bool still) {
     fs::create_directories(o.folder);
     ensureSpace(o.folder,(still ? 12ull : 128ull)*1024*1024);
     Clip clip;
-    clip.file=newName(o.folder,still);
+    clip.file=recordingName(o,t,st.board,still);
     clip.png=still;
     // Reserve a sibling before opening the encoder, then publish with a no-overwrite rename.
-    fs::path part = clip.file.parent_path() / (L"."+clip.file.stem().wstring()+L".partial"+clip.file.extension().wstring());
+    fs::path part=pendingName(clip.file);
     HANDLE reservation=CreateFileW(part.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if (reservation==INVALID_HANDLE_VALUE) fail(L"无法写入保存文件夹，请选择其他位置。",HRESULT_FROM_WIN32(GetLastError()));
     CloseHandle(reservation);

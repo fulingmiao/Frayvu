@@ -3,13 +3,20 @@ param(
     [Parameter(Mandatory=$true)][string]$CompilerFolder,
     [string]$Exe,
     [string]$Output,
-    [string]$Version='1.7.0'
+    [string]$Version='1.8.0'
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
 if(!$Exe) { $Exe=Join-Path $project 'build\Frayvu.exe' }
 if(!$Output) { $Output=Join-Path $project "build\Frayvu-$Version-x64.msi" }
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
+$appDir=Split-Path -Parent $exePath
+$media=(Resolve-Path -LiteralPath (Join-Path $appDir 'FrayvuMedia.dll')).Path
+$licenses=(Resolve-Path -LiteralPath (Join-Path $appDir 'ThirdParty.txt')).Path
+$mediaInfo=[Diagnostics.FileVersionInfo]::GetVersionInfo($media)
+if($mediaInfo.ProductVersion -ne $Version -or $mediaInfo.InternalName -ne 'FrayvuMedia'){
+    throw 'The codec library and recorder versions must match.'
+}
 $tools=(Resolve-Path -LiteralPath $CompilerFolder).Path
 $msi=[IO.Path]::GetFullPath($Output)
 if([IO.Path]::GetExtension($msi) -ne '.msi'){throw 'Output must be an MSI file'}
@@ -45,7 +52,7 @@ try {
         break
     }
     if(!(Test-Path -LiteralPath $logo -PathType Leaf)){throw 'Missing the 64-pixel application icon.'}
-    & (Join-Path $tools 'candle.exe') -nologo -arch x64 "-dExe=$exePath" "-dIcon=$icon" "-dLogo=$logo" "-dVersion=$Version" -out $object (Join-Path $PSScriptRoot 'QingFrame.wxs')
+    & (Join-Path $tools 'candle.exe') -nologo -arch x64 "-dExe=$exePath" "-dMedia=$media" "-dLicenses=$licenses" "-dIcon=$icon" "-dLogo=$logo" "-dVersion=$Version" -out $object (Join-Path $PSScriptRoot 'QingFrame.wxs')
     if ($LASTEXITCODE -ne 0) {throw 'candle failed'}
     & (Join-Path $tools 'light.exe') -nologo -spdb -cultures:zh-CN -ext (Join-Path $tools 'WixUIExtension.dll') -out $payload $object
     if ($LASTEXITCODE -ne 0) {throw 'light failed'}

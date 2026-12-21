@@ -102,6 +102,7 @@ struct Target {
     wstring title;
     wstring device;
     bool primary{};
+    wstring handout; // Whiteboard document at recording start, without its path.
     Dims size() const { return sizeOf(mode == Mode::Area ? area : screen); }
 };
 struct Device { wstring name, id; };
@@ -171,7 +172,11 @@ struct Binding {
 };
 struct Options {
     fs::path folder;
+    int storage{}; // 0 mode/content/day, 1 mode/day without titles, 2 legacy flat
+    wstring topic; // Optional fixed label, never populated from captured windows.
     int fps{30}, maxSide{1920}, quality{1}, countdown{3}, limitMinutes{0};
+    int recordCodec{},exportCodec{}; // 0 AVC, 1 HEVC, 2 AV1. Independent defaults.
+    int bitrateMbps{}; // zero selects a resolution, quality and frame-rate based budget
     bool loopback{true}, mic{false}, camera{false};
     wstring outputId, micId, cameraId;
     int corner{3}, cameraSize{1};
@@ -193,6 +198,16 @@ struct Options {
     std::array<Binding,ShortcutCount> keys{{{'R'}, {'P'}, {'Z'}, {'S'}, {'R'}}};
     bool sharedRecordKey() const {return keys[RecordStart]==keys[RecordStop];}
 };
+inline const wchar_t* codecName(int codec) {
+    return codec==0?L"H.264":codec==1?L"HEVC":codec==2?L"AV1":L"视频";
+}
+inline int videoBudget(Dims size,int fps,int quality,int codec,int fixedMbps) {
+    if(fixedMbps>0)return std::clamp(fixedMbps,1,120)*1000000;
+    constexpr double bpp[]={.056,.116,.218};
+    double scale=codec==1?.72:codec==2?.62:1.;
+    double bits=size.w*double(size.h)*30*std::sqrt(std::max(fps,1)/30.)*bpp[std::clamp(quality,0,2)]*scale;
+    return int(std::clamp(bits,500000.,65000000.));
+}
 struct Image {
     int w{}, h{};
     vector<BYTE> bgra;
@@ -205,6 +220,7 @@ struct Clip {
     Dims size{};
     int frames{};
     bool hardware{}, hasAudio{}, png{};
+    int codec{-1};
     wstring encoder;
     wstring warning;
     int interpolation{}; // 1 built-in, 2 installed LSFG, 3 built-in fallback
@@ -292,7 +308,14 @@ bool validate(Target&);
 fs::path configPath();
 Options loadOptions();
 void saveOptions(const Options&);
+wstring safeSubject(const wstring&,size_t limit=42);
 fs::path newName(const fs::path& folder, bool png, bool trim = false);
+fs::path recordingName(const Options&,const Target&,BoardSession,bool png,SYSTEMTIME time={});
+fs::path recordingExample(const Options&);
+fs::path derivedName(const Options&,const fs::path& input,const wstring& suffix,const wstring& extension=L".mp4");
+fs::path pendingName(const fs::path&);
+struct RecordingLabel {wstring title,when;};
+RecordingLabel recordingLabel(const fs::path&);
 void ensureSpace(const fs::path&, uint64_t minBytes);
 void savePng(const fs::path&, const Image&);
 Image readPng(const fs::path&, int maxSide, Dims* actual=nullptr);
@@ -350,13 +373,13 @@ struct Export {
     std::atomic<int> cuts{};
     std::atomic<int> activeEngine{},turns{},localFrames{};
     std::unique_ptr<Project> project;
-    bool interpolate{true};
+    bool interpolate{true},trim{};
     std::optional<GifOptions> gif;
     wstring fallback;
     Clip result;
     wstring error;
 };
-void trimVideo(const Clip& original, Export& job, const fs::path& destination={});
+void trimVideo(const Clip& original, Export& job, const fs::path& destination={},int storage=0);
 void smoothVideo(const Clip&, const Options&, Export&);
 void playPreview(const fs::path&,Tick start,std::atomic<bool>& stop,std::function<void(Image&&,Tick)> display);
 void renderStill(const Clip&,const Project&,Tick,const fs::path& out);

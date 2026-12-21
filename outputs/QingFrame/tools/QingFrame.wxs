@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{F0BD7BBA-58DD-4744-AB45-6FB7676BF024}" Name="Frayvu" Language="2052" Codepage="936" Version="$(var.Version)"
+  <Product Id="{943A6F45-6810-433E-AF4C-4C362A600FC4}" Name="Frayvu" Language="2052" Codepage="936" Version="$(var.Version)"
            Manufacturer="Frayvu" UpgradeCode="{9AD1FDE2-F93F-4D55-81F7-167E98E8D51B}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
              Platform="x64" SummaryCodepage="936" Description="Frayvu Windows x64" />
@@ -37,6 +37,8 @@
         <Directory Id="INSTALLFOLDER" Name="Frayvu">
             <Component Id="App" Guid="{C9248AAA-8AF1-4A7C-A743-58FB15C7D3FE}" Win64="yes">
               <File Id="Recorder" Source="$(var.Exe)" Name="Frayvu.exe" />
+              <File Id="MediaLibrary" Source="$(var.Media)" Name="FrayvuMedia.dll" />
+              <File Id="MediaNotices" Source="$(var.Licenses)" Name="ThirdParty.txt" />
               <RegistryValue Root="HKCU" Key="Software\Frayvu\Installer" Name="Location"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
               <RemoveFolder Id="RemoveProgramDir" On="uninstall" />
@@ -81,7 +83,7 @@
       <Dialog Id="QFStart" Width="344" Height="201" Title="[ProductName] 安装">
         <Control Id="Logo" Type="Icon" IconSize="48" X="16" Y="13" Width="28" Height="28" Text="QFLogo" />
         <Control Id="Heading" Type="Text" X="50" Y="17" Width="278" Height="24" Text="{\QFTitle}Frayvu   [ProductVersion]" />
-        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="录制屏幕，或导入图片和课件在白板上讲解。&#13;&#10;录完再调整放大、鼠标和背景，支持 24 至 240 帧/秒补帧。" />
+        <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="录制屏幕或白板，支持 H.264、HEVC 和 AV1。&#13;&#10;录后可调整放大、鼠标和背景，支持 24 至 240 帧/秒补帧。" />
         <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]Frayvu\" />
         <Control Id="Desktop" Type="CheckBox" X="17" Y="111" Width="310" Height="17"
                  Property="DESKTOPLINK" CheckBoxValue="1" Text="在桌面创建快捷方式" />

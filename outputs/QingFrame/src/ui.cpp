@@ -401,7 +401,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(_wcsicmp(extension.c_str(),L".mp4") && _wcsicmp(extension.c_str(),L".qfz")) {
             tell(L"请拖入 MP4 视频或 .mp4.qfz 工程");return 0;
         }
-        if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
+        if((page==Page::Studio || ((page==Page::Engine || page==Page::Encoding) && engineBack==Page::Studio) ||
            (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
         file(path);
         return 0;
@@ -451,7 +451,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(rates.open){closeRates(false);return 0;}
         if(page==Page::TipImage){back();return 0;}
         if(page==Page::Decor){finishDecor(false);return 0;}
-        if((page==Page::Studio || (page==Page::Engine && engineBack==Page::Studio) ||
+        if((page==Page::Studio || ((page==Page::Engine || page==Page::Encoding) && engineBack==Page::Studio) ||
            (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
         if(page==Page::BoardDesk){leaveBoard();return 0;}
         if(active) {stop();return 0;}
@@ -538,9 +538,14 @@ void App::snapshots(const fs::path& dir) {
     target.mode=Mode::Window;target.title=L"用于验证超长标题的演示窗口 — Frayvu";
     render(L"long");
     enter(Page::Settings);render(L"settings");
+    openEncoding();render(L"encoding",1);opt.exportCodec=2;
+    canvas.dark=true;render(L"encodingDark",1);canvas.dark=false;
+    opt.exportCodec=0;back();
     press({301,154});release({301,154});render(L"choices");hideMenu();
     settingsTab=1;showRates();render(L"defaultRates",1);closeRates(false);
     settingsTab=2;render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
+    enter(Page::Storage);render(L"storage",1);opt.storage=1;
+    canvas.dark=true;render(L"storageDark",1);canvas.dark=false;opt.storage=0;back();
     enter(Page::Keys);cursor={-100,-100};render(L"keys");render(L"keys100",1);
     opt.keys[RecordStart]={VK_F8,0};opt.keys[RecordStop]={VK_F9,0};
     render(L"keysSplit",1);opt.keys=Options{}.keys;

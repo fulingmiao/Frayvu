@@ -86,6 +86,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     pump([&]{return app.page==Page::Exporting;},20000);
     auto original=app.control.result;
     note(original);
+    expect(original.file.parent_path().parent_path()==app.opt.folder/L"窗口录制"/safeSubject(app.target.title),L"capture labeled by window title");
     expect(original.frames>=70 && original.duration>=3*sec && original.duration<42*sec/10,L"1080p pace");
     auto before=clockNow();
     click(330,507);
@@ -101,6 +102,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     logLine(L"1080p interpolation with 400ms pause took "+to_wstring((clockNow()-before)/ms)+L" ms");
     expect(app.clip.fps>59.9 && app.clip.file!=original.file && fs::exists(original.file) && !app.clip.hasAudio,L"automatic conversion");
     expect(app.clip.original==original.file,L"source playback link");
+    expect(app.clip.file.parent_path()==original.file.parent_path() && app.clip.file.stem().wstring().starts_with(original.file.stem().wstring()),L"auto conversion next to original");
     click(327,29);
     expect(app.page==Page::Library,L"library button");
     auto found=std::find(app.history.begin(),app.history.end(),original.file);
@@ -114,6 +116,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     click(185,506);
     pump([&]{return app.page==Page::Result;},60000);
     note(app.clip);
+    expect(app.clip.file.parent_path()==original.file.parent_path(),L"trim grouped with original");
     expect(abs(app.clip.duration-1500*ms)<100*ms && !app.clip.hasAudio,L"save silent trim");
     click(344,441);expect(app.page==Page::Convert,L"manual interpolation entry");
     click(189,507);expect(app.page==Page::Exporting,L"manual export started");
@@ -122,7 +125,7 @@ void testWorkflow(HINSTANCE instance,HWND fixture) {
     click(185,507);
     pump([&]{return app.page==Page::Convert;},30000);
     expect(fs::exists(original.file),L"cancel left original intact");
-    for(auto& p:fs::directory_iterator(app.opt.folder))
+    for(auto& p:fs::recursive_directory_iterator(app.opt.folder))
         expect(p.path().wstring().find(L".partial.")==wstring::npos,L"cancel removed its temporary file");
     app.enter(Page::Home);
     app.opt.folder=dir/L"capture-project";
