@@ -1,4 +1,5 @@
 #include "draw.hpp"
+#include "../../FrayvuLive/src/brand.hpp"
 namespace qf {
 void Canvas::translate(float x,float y) {
     origin={x,y};
@@ -186,6 +187,9 @@ void Canvas::image(const Image& im,Box r,float radius,bool cover,Effects crop) {
     if (radius>0) dc->PopLayer(); else unclip();
 }
 
+void Canvas::appIcon(float size,bool live,bool detail) {
+    winknya::art::Pen{dc.get(),factory.get(),solid.get()}.icon(0,0,size,live,dark,detail);
+}
 void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     D2D1_MATRIX_3X2_F old;
     dc->GetTransform(&old);
@@ -260,25 +264,9 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
         rect(7,8.5f,14.5f,11.5f,2.4f);
         fill({{12.2f,11.6f},{12.2f,17.1f},{17,14.3f}});break;
     case Mark::ZoomOut:ring(10,10,7.1f,c,s);bar(15.5f,15.5f,21.5f,21.5f);bar(7,10,13,10);break;
-    case Mark::Logo: {
-        gradient({0,0,24,24},6,0x409bff,0x0c53ca,true);
-        if(dark)stroke({.4f,.4f,23.2f,23.2f},5.7f,0xffffff,.8f,.35f);
-        com_ptr<ID2D1PathGeometry> cornersPath;
-        com_ptr<ID2D1GeometrySink> cornersSink;
-        check_hresult(factory->CreatePathGeometry(cornersPath.put()));
-        check_hresult(cornersPath->Open(cornersSink.put()));
-        for(float side:{1.f,-1.f}) {
-            auto pt=[side](float u,float v){return Pt{12+u*side,12+v*side};};
-            cornersSink->BeginFigure(pt(-7.1f,-1.2f),D2D1_FIGURE_BEGIN_HOLLOW);
-            cornersSink->AddLine(pt(-7.1f,-4.4f));
-            cornersSink->AddArc({pt(-4.4f,-7.1f),{2.7f,2.7f},0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL});
-            cornersSink->AddLine(pt(0,-7.1f));
-            cornersSink->EndFigure(D2D1_FIGURE_END_OPEN);
-        }
-        check_hresult(cornersSink->Close());
-        dc->DrawGeometry(cornersPath.get(),brush(0xffffff),1.7f,round.get());
-        dot(12,12,4.1f,0xffffff); dot(18.9f,5.1f,1.72f,0xff5156);break;
-    }
+    case Mark::Logo:
+        appIcon(24,false,size>=24);
+        break;
     case Mark::Library:
         wire({{3,5},{3,10},{8,10}});
         wire({{3.3f,9.7f},{4.3f,6.8f},{7,4.1f},{10,3},{14,3},{17,4.1f},{19.9f,7},{21,10},{21,14},

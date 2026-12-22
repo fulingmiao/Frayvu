@@ -93,7 +93,7 @@ HWND createSink(HINSTANCE instance){
     wc.hInstance=instance;wc.lpfnWndProc=sinkProc;wc.lpszClassName=surfaceClass;
     if(!RegisterClassExW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)fail(L"无法建立显示层。");
     auto hwnd=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_LAYERED,
-        surfaceClass,L"Frayvu Live · 帧生成",WS_POPUP,0,0,32,32,nullptr,nullptr,instance,nullptr);
+        surfaceClass,L"WinkNya Live · 帧生成",WS_POPUP,0,0,32,32,nullptr,nullptr,instance,nullptr);
     if(!hwnd)fail(L"无法创建显示窗口。");
     if(!SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA)){
         DestroyWindow(hwnd);fail(L"当前系统不支持透明输入层。");

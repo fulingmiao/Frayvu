@@ -82,25 +82,30 @@ bool validate(Target& t) {
     }
     return true;
 }
+namespace {
+fs::path preferencesUnder(const fs::path& root) {
+    // Keep the cursor and settings together. Leave existing files where they are.
+    for(auto name:{L"WinkNya",L"Frayvu",L"QingFrame"}) {
+        auto dir=root/name;
+        if(GetFileAttributesW((dir/L"prefs.ini").c_str())!=INVALID_FILE_ATTRIBUTES ||
+           GetFileAttributesW((dir/L"pointer.qfp").c_str())!=INVALID_FILE_ATTRIBUTES)
+            return dir/L"prefs.ini";
+    }
+    return root/L"WinkNya"/L"prefs.ini";
+}
+}
 fs::path configPath() {
 #ifdef QF_TEST
-    return fs::current_path()/L"test-config"/L"prefs.ini";
+    return preferencesUnder(fs::current_path()/L"test-config");
 #else
-    // Keep prior installs' preferences and opted-in cursor together. Do not
-    // copy, move or overwrite any legacy files just by launching Frayvu.
-    auto root=known(FOLDERID_LocalAppData);
-    auto old=root/L"QingFrame",fresh=root/L"Frayvu";
-    const auto hasData=[](const fs::path& p) {
-        return GetFileAttributesW((p/L"prefs.ini").c_str())!=INVALID_FILE_ATTRIBUTES ||
-               GetFileAttributesW((p/L"pointer.qfp").c_str())!=INVALID_FILE_ATTRIBUTES;
-    };
-    return (!hasData(fresh) && hasData(old)?old:fresh)/L"prefs.ini";
+    return preferencesUnder(known(FOLDERID_LocalAppData));
 #endif
 }
 Options loadOptions() {
     Options o;
     auto p=configPath();
-    const auto section=p.parent_path().filename()==L"QingFrame"?L"QingFrame":L"Frayvu";
+    const auto sectionName=p.parent_path().filename().wstring();
+    const auto section=sectionName.c_str();
     auto read=[&](const wchar_t* key) {
         wchar_t s[4096]{};
         GetPrivateProfileStringW(section,key,L"",s,DWORD(std::size(s)),p.c_str());
@@ -124,7 +129,11 @@ Options loadOptions() {
 #else
         auto video=known(FOLDERID_Videos);
         std::error_code ec;
-        o.folder=fs::is_directory(video/L"轻帧录屏",ec)?video/L"轻帧录屏":video/L"Frayvu";
+        o.folder=video/L"WinkNya";
+        if(!fs::is_directory(o.folder,ec)) {
+            for(auto name:{L"Frayvu",L"轻帧录屏"})
+                if(fs::is_directory(video/name,ec)){o.folder=video/name;break;}
+        }
 #endif
     }
     o.appearance=num(L"appearance",0,0,2);
@@ -180,7 +189,7 @@ void saveOptions(const Options& o) {
     auto p=configPath(), temp=p;
     fs::create_directories(p.parent_path());
     temp += L".new";
-    wstring s=p.parent_path().filename()==L"QingFrame"?L"\xfeff[QingFrame]\r\n":L"\xfeff[Frayvu]\r\n";
+    wstring s=L"\xfeff["+p.parent_path().filename().wstring()+L"]\r\n";
     auto add=[&](const wstring& k, const wstring& v) {
         if (v.find_first_of(L"\r\n") == wstring::npos) s+=k+L"="+v+L"\r\n";
     };
@@ -285,7 +294,7 @@ fs::path pickFolder(HWND hwnd,const fs::path& folder,const wchar_t* title) {
 fs::path pickVideo(HWND hwnd) {
     com_ptr<IFileOpenDialog> dialog;
     check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_ALL,IID_PPV_ARGS(dialog.put())));
-    COMDLG_FILTERSPEC filters[]={{L"视频和 Frayvu 工程",L"*.mp4;*.mp4.qfz"},{L"MP4 视频",L"*.mp4"},{L" Frayvu 工程",L"*.mp4.qfz"}};
+    COMDLG_FILTERSPEC filters[]={{L"视频和 WinkNya 工程",L"*.mp4;*.mp4.qfz"},{L"MP4 视频",L"*.mp4"},{L"WinkNya 工程",L"*.mp4.qfz"}};
     dialog->SetFileTypes(UINT(std::size(filters)),filters);
     dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
     dialog->SetTitle(L"选择本地视频或镜头工程");

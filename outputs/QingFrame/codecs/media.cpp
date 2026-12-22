@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Built and distributed separately from Frayvu. Only the public C interface
+// Built and distributed separately from WinkNya. Only the public C interface
 // in api.hpp is visible to the recorder. No child process or system codec pack.
 #include "api.hpp"
 #include <windows.h>
@@ -414,6 +414,6 @@ static const Api functions{
 };
 } // namespace frmedia
 
-extern "C" __declspec(dllexport) const frmedia::Api* FrayvuMedia(uint32_t abi) {
+extern "C" __declspec(dllexport) const frmedia::Api* WinkNyaMedia(uint32_t abi) {
     return abi==frmedia::abi?&frmedia::functions:nullptr;
 }

@@ -30,9 +30,9 @@ using std::to_wstring;
 using winrt::com_ptr;
 using winrt::check_hresult;
 
-constexpr wchar_t product[]=L"Frayvu Live";
-constexpr wchar_t appClass[]=L"Frayvu.Live.1.Panel";
-constexpr wchar_t surfaceClass[]=L"Frayvu.Live.1.Sink";
+constexpr wchar_t product[]=L"WinkNya Live";
+constexpr wchar_t appClass[]=L"WinkNya.Live.1.Panel";
+constexpr wchar_t surfaceClass[]=L"WinkNya.Live.1.Sink";
 constexpr UINT msgPresent=WM_APP+1, msgDone=WM_APP+2, msgShow=WM_APP+3;
 constexpr UINT hotToggle=0x3101, hotEscape=0x3102, hotAlternate=0x3103;
 constexpr int minWidth=160,minHeight=90;

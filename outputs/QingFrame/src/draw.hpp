@@ -73,6 +73,7 @@ public:
     void text(const wstring&,Box,float,Color,int weight=400,Align align=Align::Left,bool wrap=false);
     float measure(const wstring&,float,int weight=400);
     void symbol(Mark,float x,float y,float size,Color);
+    void appIcon(float size,bool live,bool detail);
     void landscape(Box,float radius=-1);
     void illustration(Box,Mark);
     void action(Box,float radius,bool hot,bool down,bool record=false);

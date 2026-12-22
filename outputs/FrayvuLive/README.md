@@ -1,15 +1,17 @@
-# Frayvu Live 1.2.0
+# WinkNya Live 1.3.0
 
-[下载 Windows x64 安装包](https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/Frayvu/releases/tag/live-v1.2.0) · [提交反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
+[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.0/WinkNyaLive-1.3.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/live-v1.3.0) · [提交反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.0&title=%5BWinkNya%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
 
-Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相邻的真实画面，在选定的显卡上估计运动、生成中间帧，并把结果覆盖在原窗口的内容区。系统鼠标仍由 Windows 显示，键鼠操作留在原应用。软件不向游戏进程注入代码，不更改游戏设置，也不保存录屏文件。录制、剪辑与导出仍可使用 [Frayvu 录屏版](../QingFrame/README.md)。
+WinkNya Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相邻的真实画面，在选定的显卡上估计运动、生成中间帧，并把结果覆盖在原窗口的内容区。系统鼠标仍由 Windows 显示，键鼠操作留在原应用。软件不向游戏进程注入代码，不更改游戏设置，也不保存录屏文件。录制、剪辑与导出仍可使用 [WinkNya 录屏版](../QingFrame/README.md)。
 
-## 1.2.0 的变化
+## 1.3.0 的变化
 
+- Frayvu Live 现名 **WinkNya Live**。开始菜单和任务栏使用深蓝底的眨眼猫图标。目标窗口卡片、使用说明和运行统计换成系红围巾的飞行猫。
+- 从旧版升级时，快捷键、显卡选择和逐个应用保存的偏好继续生效。安装路径改为 `%LOCALAPPDATA%\WinkNya Live`，卸载旧文件由安装程序处理。
 - 主面板跟随 Windows 应用主题，支持[深色外观](docs/home-dark.png)。窗口名称较长时，标题区会扩展到整行。
-- 顶部的 **反馈** 打开 GitHub 的中文表单，预填 Frayvu Live 和当前版本。登录后可以描述问题或给出建议。倒计时和实时补帧期间，先停止再反馈。
+- 顶部的 **反馈** 打开 GitHub 的中文表单，预填 WinkNya Live 和当前版本。登录后可以描述问题或给出建议。倒计时和实时补帧期间，先停止再反馈。
 - 提交内容公开可见。程序不会发送窗口标题、显卡信息、日志或视频。若需要说明补帧异常，请自行补充倍率、画质档位和复现条件。
-- 运动估计、画面合成与显示调度沿用 1.1.0。可对照[历史测试记录](docs/验证记录.md)。
+- 本次更名沿用 1.2.0 的运动估计、画面合成和显示调度。可对照[历史测试记录](docs/验证记录.md)。
 
 ## 1.1.0 的补帧改进
 
@@ -17,11 +19,11 @@ Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 - 自动画质在负载允许时和精细画质会分别从前后两帧跟踪物体，核对运动方向后再混合。细长的彩色物体可以借用附近同步移动的轮廓来估计加速度。连续三帧都有可靠轨迹时，程序还会检查边缘附近的纹理是否也在同步移动。性能档保留轻量转向保护，跳过这两项额外分析。
 - 仅凭相邻画面无法准确判断所有遮挡。武器与怪物交错、烟雾、快速闪光和动画停格仍可能出现断裂、偏移或残影。更高的倍数也会增加画面等待时间。
 
-已有旧版时先退出程序，再使用同一 Windows 账户运行下载的 `FrayvuLive-1.2.0-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
+已有旧版时先退出程序，再使用同一 Windows 账户运行下载的 `WinkNyaLive-1.3.0-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
 
 ## 第一次使用
 
-1. 在 64 位 Windows 10 2004（19041）或更新系统上安装 MSI。从开始菜单打开 **Frayvu Live**。第一次建议用 **固定倍数 → 2× → 自动**。
+1. 在 64 位 Windows 10 2004（19041）或更新系统上安装 MSI。从开始菜单打开 **WinkNya Live**。第一次建议用 **固定倍数 → 2× → 自动**。
 2. 打开窗口化或无边框的游戏或播放器。切回目标窗口，按 **Ctrl + Alt + G** 启动。也可以直接在主页选窗口后点击 **开始补帧**。使用“自动选择前台窗口”并点击开始时，默认有 3 秒切换窗口。
 3. 默认左上角显示捕获和提交帧率。显示 30 → 60 表示最近约一秒捕获到约 30 张变化的画面，并向显示队列提交了约 60 张。系统合成器和显示器实际显示的数量可能更少。
 4. 再按一次快捷键或切出目标窗口即可停止。倒计时或补帧期间可按 **Ctrl + Shift + End** 紧急停止。切回主界面可看 **上次表现**，统计保留到下次补帧或退出程序。
@@ -32,7 +34,7 @@ Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 
 ## 选择显卡
 
-在主页右上角打开 **设置 → 补帧显卡**。自动模式优先使用连接目标屏幕的显卡。下拉列表列出通过 Direct3D 11 检查的硬件显卡，包含没有直连显示器的可用核显或独显。选项只决定 Frayvu Live 在哪张显卡上工作，不会改变游戏的渲染显卡。
+在主页右上角打开 **设置 → 补帧显卡**。自动模式优先使用连接目标屏幕的显卡。下拉列表列出通过 Direct3D 11 检查的硬件显卡，包含没有直连显示器的可用核显或独显。选项只决定 WinkNya Live 在哪张显卡上工作，不会改变游戏的渲染显卡。
 
 - 希望先获得较低的额外延迟时，保留自动模式。游戏占满独显时，可以尝试选核显并将画质切到 **性能**。两张显卡之间搬运图像可能增加延迟，实际效果以同一场景的测试为准。
 - 在 **设置** 打开 **记住应用配置**，返回主页，选中具体窗口，再修改显卡、倍数或其他画质选项。下次对同一可执行程序启动补帧时，就会使用它的配置。同一程序的不同文档和窗口共用配置。自动选择前台窗口时修改的是通用设置。
@@ -66,7 +68,7 @@ Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 - 独占全屏、受保护内容、禁止捕获的窗口和部分叠加层可能不兼容。HDR 画面可能偏色。系统可能显示窗口捕获边框。跨屏移动后如需切换到另一张显卡，请停止后再启动。
 - 生成中间画面需要先拿到后一帧，会增加显示延迟。游戏逻辑和输入采样速度保持原有水平。高速的近景遮挡、树林、透明物和闪光仍可能出现重影或局部变形。延迟敏感时可直接停止补帧。
 - 快捷键可在设置里修改，支持 Ctrl 或 Alt 加字母或数字、Home、End、Insert，以及 F1 至 F11。保留 Alt + F4 和紧急停止键。组合键冲突时保留原快捷键。最小化到托盘可选，点击托盘图标恢复，右键可以退出。
-- 安装目录为 `%LOCALAPPDATA%\Frayvu Live`。开始菜单快捷方式随程序安装，桌面图标可选。程序使用系统组件，运行时无需 Visual Studio、Python、录屏版或 Lossless Scaling。安装包未签名。应用偏好保存在当前用户的 `HKCU\Software\FrayvuLive\Preferences`。应用配置使用本机路径的哈希值做索引。卸载保留偏好，恢复默认不会清空各应用的配置。可选中窗口后单独清除。
+- 安装目录为 `%LOCALAPPDATA%\WinkNya Live`。开始菜单快捷方式随程序安装，桌面图标可选。程序使用系统组件，运行时无需 Visual Studio、Python、录屏版或 Lossless Scaling。安装包未签名。应用偏好保存在当前用户的 `HKCU\Software\FrayvuLive\Preferences`。应用配置使用本机路径的哈希值做索引。卸载保留偏好，恢复默认不会清空各应用的配置。可选中窗口后单独清除。
 
 ## 构建与测试
 
@@ -88,7 +90,9 @@ $env:LIVE_OBSERVE='1'
 .\build.cmd "$PWD\build\quality" quality
 .\tools\package.ps1 -CompilerFolder '..\..\work\wix314'
 .\tools\check-package.ps1
-.\tools\check-payload.ps1 -Package .\build\FrayvuLive-1.2.0-x64.msi -Release .\build\FrayvuLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
+.\tools\check-payload.ps1 -Package .\build\WinkNyaLive-1.3.0-x64.msi -Release .\build\WinkNyaLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
 ```
+
+[图标脚本](tools/icon.ps1)通过同一仓库中的录屏版测试工具生成 10 档尺寸的 Windows 图标。直接编译 Live 可使用仓库内已有的图标，无需先编译录屏版。
 
 测试版只捕获本进程创建的图案窗口，使用与正式版分离的临时设置。更多参数和测试边界见[验证记录](docs/验证记录.md)。Git 仅保存源码和小型文档，测试视频、安装包与本机的评测材料单独存放。

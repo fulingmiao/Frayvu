@@ -85,7 +85,7 @@ struct Parts {
 Parts timestamp(SYSTEMTIME t={}) {
     if(!t.wYear)GetLocalTime(&t);
     wchar_t stamp[48]{},date[16]{};
-    swprintf_s(stamp,L"Frayvu_%04d%02d%02d_%02d%02d%02d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+    swprintf_s(stamp,L"WinkNya_%04d%02d%02d_%02d%02d%02d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
     swprintf_s(date,L"%04d-%02d-%02d",t.wYear,t.wMonth,t.wDay);
     return {stamp,date,{},{},{}};
 }
@@ -101,10 +101,12 @@ std::optional<Parts> parse(const fs::path& file) {
     p.date=parent.filename().wstring();
     if(!day(p.date))return {};
     auto stem=file.stem().wstring();
-    if(!stem.starts_with(L"Frayvu_") || stem.size()<24 || stem[15]!=L'_' ||
-       stem.substr(16,6).find_first_not_of(L"0123456789")!=wstring::npos ||
-       stem.substr(7,8)!=p.date.substr(0,4)+p.date.substr(5,2)+p.date.substr(8))return {};
-    p.stamp=stem.substr(0,22);
+    if(!stem.starts_with(L"WinkNya_") && !stem.starts_with(L"Frayvu_"))return {};
+    const auto start=stem.find(L'_')+1;
+    if(stem.size()<start+17 || stem[start+8]!=L'_' ||
+       stem.substr(start+9,6).find_first_not_of(L"0123456789")!=wstring::npos ||
+       stem.substr(start,8)!=p.date.substr(0,4)+p.date.substr(5,2)+p.date.substr(8))return {};
+    p.stamp=stem.substr(0,start+15);
     auto level=parent.parent_path();
     // Try the longer layout first. The subject can equal the name of its category.
     for(bool withSubject:{true,false}){
@@ -229,8 +231,8 @@ RecordingLabel recordingLabel(const fs::path& path) {
     if(!p)return {path.stem().wstring(),{}};
     auto title=p->subject.empty()?p->mode:p->subject+L"  ·  "+p->mode;
     if(!p->extra.empty())title+=L"  ·  "+p->extra.substr(1);
-    const auto& s=p->stamp;
-    return {title,p->date+L"  "+s.substr(16,2)+L":"+s.substr(18,2)+L":"+s.substr(20,2)};
+    const auto time=p->stamp.substr(p->stamp.size()-6);
+    return {title,p->date+L"  "+time.substr(0,2)+L":"+time.substr(2,2)+L":"+time.substr(4,2)};
 }
 vector<fs::path> recent(const fs::path& root) {
     struct Entry {fs::path file;FILETIME written;};
@@ -253,7 +255,7 @@ vector<fs::path> recent(const fs::path& root) {
                 continue;
             }
             if(depth==1 || (depth==2 && !day(where.filename().wstring())))continue;
-            if(!name.starts_with(L"Frayvu_") && !name.starts_with(L"轻帧_"))continue;
+            if(!name.starts_with(L"WinkNya_") && !name.starts_with(L"Frayvu_") && !name.starts_with(L"轻帧_"))continue;
             if(name.ends_with(L".partial.mp4") || name.ends_with(L".partial.png") || name.ends_with(L".partial.gif"))continue;
             if(name.ends_with(L".mp4") || name.ends_with(L".png") || name.ends_with(L".gif"))
                 entries.push_back({where/name,item.ftLastWriteTime});

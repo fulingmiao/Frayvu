@@ -13,6 +13,6 @@ $proc=Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList @
 if($proc.ExitCode -ne 0){throw "Administrative extraction failed $($proc.ExitCode)"}
 $binary=@(Get-ChildItem -LiteralPath $target -Recurse -Filter '*.exe' -File)
 $libs=@(Get-ChildItem -LiteralPath $target -Recurse -Filter '*.dll' -File)
-if($binary.Count -ne 1 -or $libs.Count -ne 0 -or $binary[0].Name -ne 'FrayvuLive.exe'){throw 'Unexpected installation files'}
+if($binary.Count -ne 1 -or $libs.Count -ne 0 -or $binary[0].Name -ne 'WinkNyaLive.exe'){throw 'Unexpected installation files'}
 if((Get-FileHash -LiteralPath $binary[0].FullName).Hash -ne (Get-FileHash -LiteralPath $exe).Hash){throw 'Release and MSI payload differ'}
 "PASS   $($binary[0].Length) bytes   $($binary[0].Name)   no bundled DLLs"

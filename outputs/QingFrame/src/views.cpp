@@ -142,7 +142,7 @@ void App::systemButtons(Action close) {
 }
 void App::feedbackLink(Box b) {
     bool hot=link(b,L"打开 GitHub 反馈表单，提交后公开可见",[this]{
-        frayvu::feedback::open(hwnd,frayvu::feedback::Product::Recorder);
+        winknya::feedback::open(hwnd,winknya::feedback::Product::Recorder);
     });
     if(hot)canvas.box(b,10,ink::hover);
     const auto tint=hot?ink::accent:ink::muted;
@@ -154,7 +154,7 @@ void App::header(const wstring& title) {
     auto& c=canvas;
     if (page==Page::Home) {
         c.symbol(Mark::Logo,22,16,31,ink::accent);
-        c.text(L"Frayvu",{63,9,115,43},22,ink::title,700);
+        c.text(L"WinkNya",{63,9,115,43},22,ink::title,700);
         Box flow{186,15,76,34};
         bool hot=link(flow,L"选择本地 MP4 和补帧目标",[this]{auto p=pickVideo(hwnd); if (!p.empty()) {file(p); if (page==Page::Result) smooth();}});
         c.box(flow,11,hot?ink::selection:ink::hint);
@@ -568,8 +568,8 @@ void App::advanced() {
     row(Mark::Device,323,L"普通录制悬浮条",L"",[this]{opt.toolbar=!opt.toolbar;store();},&opt.toolbar);
     row(Mark::Lock,381,L"锁屏时停止并保存",L"",[this]{opt.stopOnLock=!opt.stopOnLock;store();},&opt.stopOnLock);
     canvas.symbol(Mark::Logo,37,478,29,ink::accent);
-    canvas.text(L"Frayvu",{78,475,155,34},15,ink::title,650);
-    canvas.text(wstring(L"v")+frayvu::feedback::recorderVersion,{149,475,110,34},13,ink::muted,450);
+    canvas.text(L"WinkNya",{78,475,82,34},15,ink::title,650);
+    canvas.text(wstring(L"v")+winknya::feedback::recorderVersion,{162,475,110,34},13,ink::muted,450);
     feedbackLink({338,475,85,35});
 }
 void App::shortcuts() {

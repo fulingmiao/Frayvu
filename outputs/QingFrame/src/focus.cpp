@@ -301,7 +301,7 @@ fs::path canvasPath(const fs::path& movie,const CanvasRecord& rec) {
     constexpr auto hex=L"0123456789abcdef";
     wstring name=L"bg-";
     for(BYTE n:rec.id){name+=hex[n>>4];name+=hex[n&15];}
-    return movie.parent_path()/L"Frayvu Assets"/(name+formats[rec.format]);
+    return movie.parent_path()/L"WinkNya Assets"/(name+formats[rec.format]);
 }
 bool ordinaryDirectory(const fs::path& folder) {
     auto attr=GetFileAttributesW(folder.c_str());
@@ -343,8 +343,10 @@ Backdrop restoreCanvas(const fs::path& movie,const CanvasRecord& r) {
     if(!r.bytes || (r.format>=10)!=(b.style==4))fail(problem);
     auto path=canvasPath(movie,r);
     if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES) {
-        auto legacy=movie.parent_path()/L"轻帧素材"/path.filename();
-        if(GetFileAttributesW(legacy.c_str())!=INVALID_FILE_ATTRIBUTES)path=legacy;
+        for(auto dir:{L"Frayvu Assets",L"轻帧素材"}){
+            auto legacy=movie.parent_path()/dir/path.filename();
+            if(GetFileAttributesW(legacy.c_str())!=INVALID_FILE_ATTRIBUTES){path=legacy;break;}
+        }
     }
     b.file=path;
     // A quick stamp (start/middle/end) avoids hashing a large movie on every
@@ -388,7 +390,7 @@ CursorStyle preferredPointer() noexcept {
 }
 void saveDefaultPointer(const CursorStyle& s) {
     auto path=defaultTipFile();
-    constexpr auto error=L"无法保存默认图案，请检查 Frayvu 设置目录的写入权限。";
+    constexpr auto error=L"无法保存默认图案，请检查 WinkNya 设置目录的写入权限。";
     if(!s.art) {
         if(!DeleteFileW(path.c_str()) && GetLastError()!=ERROR_FILE_NOT_FOUND && GetLastError()!=ERROR_PATH_NOT_FOUND)fail(error);
         return;

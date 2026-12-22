@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{89278286-D789-4D41-AF51-3D10E5633745}" Name="Frayvu Live" Language="2052" Codepage="936" Version="$(var.Version)"
-           Manufacturer="Frayvu" UpgradeCode="{F0F82099-0765-451A-B44E-B6279E4FC28E}">
+  <Product Id="{0197904A-E695-412E-AB70-021FA2A71B4E}" Name="WinkNya Live" Language="2052" Codepage="936" Version="$(var.Version)"
+           Manufacturer="WinkNya" UpgradeCode="{F0F82099-0765-451A-B44E-B6279E4FC28E}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
-             Platform="x64" SummaryCodepage="936" Description="Frayvu Live Windows x64" />
+             Platform="x64" SummaryCodepage="936" Description="WinkNya Live Windows x64" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <MajorUpgrade Schedule="afterInstallInitialize"
-                  DowngradeErrorMessage="已安装较新版本的 Frayvu Live。" />
+                  DowngradeErrorMessage="已安装较新版本的 WinkNya Live。" />
     <Property Id="OSBUILD">
       <RegistrySearch Id="OSBuildNumber" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
                       Name="CurrentBuildNumber" Type="raw" Win64="yes" />
     </Property>
-    <Condition Message="Frayvu Live 需要 64 位 Windows 10 2004 或更高版本。">
+    <Condition Message="WinkNya Live 需要 64 位 Windows 10 2004 或更高版本。">
         Installed OR (VersionNT64 AND (19041 &lt;= OSBUILD))
     </Condition>
     <Property Id="ARPPRODUCTICON" Value="Frame.ico" />
@@ -19,7 +19,9 @@
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="DESKTOPLINK" Secure="yes" />
     <Property Id="PREVIOUSDESKTOP">
-      <RegistrySearch Id="SavedDesktopShortcut" Root="HKCU" Key="Software\FrayvuLive\Installer"
+      <RegistrySearch Id="PreviousDesktopShortcut" Root="HKCU" Key="Software\FrayvuLive\Installer"
+                      Name="Desktop" Type="raw" Win64="yes" />
+      <RegistrySearch Id="SavedDesktopShortcut" Root="HKCU" Key="Software\WinkNyaLive\Installer"
                       Name="Desktop" Type="raw" Win64="yes" />
     </Property>
     <CustomAction Id="RestoreDesktopChoice" Property="DESKTOPLINK" Value="1" />
@@ -32,32 +34,32 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
-        <Directory Id="INSTALLFOLDER" Name="Frayvu Live">
-            <Component Id="App" Guid="{31BC6AC5-3705-4480-AB7F-40E83A1F6C71}" Win64="yes">
-              <File Id="LiveApp" Source="$(var.Exe)" Name="FrayvuLive.exe" />
-              <RegistryValue Root="HKCU" Key="Software\FrayvuLive\Installer" Name="Location"
+        <Directory Id="INSTALLFOLDER" Name="WinkNya Live">
+            <Component Id="App" Guid="{817AF675-42D8-4C35-960B-A8B892C48DE7}" Win64="yes">
+              <File Id="LiveApp" Source="$(var.Exe)" Name="WinkNyaLive.exe" />
+              <RegistryValue Root="HKCU" Key="Software\WinkNyaLive\Installer" Name="Location"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
               <RemoveFolder Id="RemoveProgramDir" On="uninstall" />
             </Component>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Component Id="StartEntry" Guid="{B4A1E5CF-1B2E-4207-BE86-2B5139438B18}" Win64="yes">
-          <Shortcut Id="StartShortcut" Name="Frayvu Live" Target="[INSTALLFOLDER]FrayvuLive.exe" WorkingDirectory="INSTALLFOLDER"
+        <Component Id="StartEntry" Guid="{83B581F3-74B1-4FC8-8016-033C13FB2884}" Win64="yes">
+          <Shortcut Id="StartShortcut" Name="WinkNya Live" Target="[INSTALLFOLDER]WinkNyaLive.exe" WorkingDirectory="INSTALLFOLDER"
                     Description="为窗口化游戏和视频实时生成中间帧" Icon="Frame.ico" />
-          <RegistryValue Root="HKCU" Key="Software\FrayvuLive\Installer" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
+          <RegistryValue Root="HKCU" Key="Software\WinkNyaLive\Installer" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
       <Directory Id="DesktopFolder">
-        <Component Id="DeskEntry" Guid="{2135EF3A-F1FF-45CB-B79C-72CDFE41155A}" Win64="yes">
+        <Component Id="DeskEntry" Guid="{85385E0E-774B-4A63-9A3A-3390D56EBE46}" Win64="yes">
           <Condition>(DESKTOPLINK = "1") OR (?DeskEntry = 3 AND Installed)</Condition>
-          <Shortcut Id="DeskShortcut" Name="Frayvu Live" Target="[INSTALLFOLDER]FrayvuLive.exe" WorkingDirectory="INSTALLFOLDER"
-                    Description="打开 Frayvu Live" Icon="Frame.ico" />
-          <RegistryValue Root="HKCU" Key="Software\FrayvuLive\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+          <Shortcut Id="DeskShortcut" Name="WinkNya Live" Target="[INSTALLFOLDER]WinkNyaLive.exe" WorkingDirectory="INSTALLFOLDER"
+                    Description="打开 WinkNya Live" Icon="Frame.ico" />
+          <RegistryValue Root="HKCU" Key="Software\WinkNyaLive\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </Directory>
-    <Feature Id="Main" Title="Frayvu Live" Level="1" Absent="disallow">
+    <Feature Id="Main" Title="WinkNya Live" Level="1" Absent="disallow">
       <ComponentRef Id="App" />
       <ComponentRef Id="StartEntry" />
       <ComponentRef Id="DeskEntry" />
@@ -78,12 +80,12 @@
       <DialogRef Id="MsiRMFilesInUse" />
       <Dialog Id="QFStart" Width="344" Height="201" Title="[ProductName] 安装">
         <Control Id="Logo" Type="Icon" IconSize="48" X="16" Y="13" Width="28" Height="28" Text="QFLogo" />
-        <Control Id="Heading" Type="Text" X="50" Y="17" Width="278" Height="24" Text="{\QFTitle}Frayvu Live   [ProductVersion]" />
+        <Control Id="Heading" Type="Text" X="50" Y="17" Width="278" Height="24" Text="{\QFTitle}WinkNya Live   [ProductVersion]" />
         <Control Id="About" Type="Text" X="17" Y="46" Width="310" Height="28" Text="为窗口化游戏和视频实时补帧。&#13;&#10;可选 2 至 4 倍或指定目标帧率，支持快速转向保护。" />
-        <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]Frayvu Live\" />
+        <Control Id="Path" Type="Text" X="17" Y="79" Width="310" Height="30" Text="仅为当前用户安装到 [LocalAppDataFolder]WinkNya Live\" />
         <Control Id="Desktop" Type="CheckBox" X="17" Y="111" Width="310" Height="17"
                  Property="DESKTOPLINK" CheckBoxValue="1" Text="在桌面创建快捷方式" />
-        <Control Id="Note" Type="Text" X="17" Y="134" Width="310" Height="18" Text="独立安装，可与 Frayvu 录屏版同时使用。" />
+        <Control Id="Note" Type="Text" X="17" Y="134" Width="310" Height="18" Text="独立安装，可与 WinkNya 录屏版同时使用。" />
         <Control Id="Line" Type="Line" X="0" Y="157" Width="344" Height="1" />
         <Control Id="Install" Type="PushButton" X="172" Y="169" Width="76" Height="21" Text="安装" Default="yes">
           <Publish Event="EndDialog" Value="Return">1</Publish>
@@ -93,7 +95,7 @@
         </Control>
       </Dialog>
       <Dialog Id="QFManage" Width="344" Height="140" Title="管理 [ProductName]">
-        <Control Id="Heading" Type="Text" X="17" Y="14" Width="312" Height="26" Text="{\QFTitle}管理 Frayvu Live" />
+        <Control Id="Heading" Type="Text" X="17" Y="14" Width="312" Height="26" Text="{\QFTitle}管理 WinkNya Live" />
         <Control Id="Note" Type="Text" X="17" Y="48" Width="310" Height="38" Text="修复可恢复缺失的程序文件。卸载会移除应用和快捷方式。&#13;&#10;本机偏好设置和已保存的应用配置会保留。" />
         <Control Id="Repair" Type="PushButton" X="84" Y="102" Width="76" Height="22" Text="修复" Default="yes">
           <Publish Property="REINSTALL" Value="ALL" Order="1">1</Publish>
@@ -119,13 +121,13 @@
       </Dialog>
       <Dialog Id="QFDone" Width="344" Height="136" Title="[ProductName]">
         <Control Id="Heading" Type="Text" X="17" Y="14" Width="310" Height="28" Text="{\QFTitle}操作已完成" />
-        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开 Frayvu Live。&#13;&#10;按 Ctrl + Alt + G 开始或停止补帧，可在设置里更改。">
+        <Control Id="Ready" Type="Text" X="17" Y="46" Width="310" Height="38" Text="从开始菜单打开 WinkNya Live。&#13;&#10;按 Ctrl + Alt + G 开始或停止补帧，可在设置里更改。">
           <Condition Action="hide">REMOVE="ALL"</Condition>
         </Control>
-        <Control Id="Gone" Type="Text" X="17" Y="46" Width="310" Height="38" Text="Frayvu Live 已卸载。偏好设置和应用配置已保留。">
+        <Control Id="Gone" Type="Text" X="17" Y="46" Width="310" Height="38" Text="WinkNya Live 已卸载。偏好设置和应用配置已保留。">
           <Condition Action="hide">NOT (REMOVE="ALL")</Condition>
         </Control>
-        <Control Id="Open" Type="PushButton" X="139" Y="99" Width="102" Height="22" Text="打开 Frayvu Live">
+        <Control Id="Open" Type="PushButton" X="139" Y="99" Width="102" Height="22" Text="打开 WinkNya Live">
           <Condition Action="hide">Installed OR REMOVE OR REINSTALL OR (ACTION="ADMIN")</Condition>
           <Publish Event="DoAction" Value="OpenLiveApp" Order="1">NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT (ACTION="ADMIN")</Publish>
           <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>

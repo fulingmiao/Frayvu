@@ -3,18 +3,18 @@ param(
     [Parameter(Mandatory=$true)][string]$CompilerFolder,
     [string]$Exe,
     [string]$Output,
-    [string]$Version='1.2.0'
+    [string]$Version='1.3.0'
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
-if(!$Exe) { $Exe=Join-Path $project 'build\FrayvuLive.exe' }
-if(!$Output) { $Output=Join-Path $project "build\FrayvuLive-$Version-x64.msi" }
+if(!$Exe) { $Exe=Join-Path $project 'build\WinkNyaLive.exe' }
+if(!$Output) { $Output=Join-Path $project "build\WinkNyaLive-$Version-x64.msi" }
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
 $tools=(Resolve-Path -LiteralPath $CompilerFolder).Path
 $msi=[IO.Path]::GetFullPath($Output)
 if([IO.Path]::GetExtension($msi) -ne '.msi'){throw 'Output must be an MSI file'}
 $compiled=[Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
-if($compiled.ProductVersion -ne $Version -or $compiled.InternalName -ne 'Frayvu Live') {
+if($compiled.ProductVersion -ne $Version -or $compiled.InternalName -ne 'WinkNya Live') {
     throw "Please build the release executable for version $Version."
 }
 $folder=Split-Path -Parent $msi

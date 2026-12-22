@@ -311,7 +311,7 @@ void App::reportProgress() {
     if(!hwnd || !IsWindow(hwnd))return;
     if(page!=Page::Exporting||!job){
         if(taskbar)taskbar->SetProgressState(hwnd,TBPF_NOPROGRESS);
-        if(lastProgress!=-1)SetWindowTextW(hwnd,L"Frayvu");
+        if(lastProgress!=-1)SetWindowTextW(hwnd,L"WinkNya");
         taskbar=nullptr;lastProgress=-1;return;
     }
     const int done=std::clamp(job->progress.load(),0,100);
@@ -324,7 +324,7 @@ void App::reportProgress() {
     }
     lastProgress=current;
     wstring title=canceled?L"正在取消":paused?L"已暂停":interpolating?L"正在补帧":L"正在导出";
-    title+=L"  "+to_wstring(done)+L"%  ·  Frayvu";
+    title+=L"  "+to_wstring(done)+L"%  ·  WinkNya";
     SetWindowTextW(hwnd,title.c_str());
     if(taskbar) {
         if(canceled)taskbar->SetProgressState(hwnd,TBPF_NOPROGRESS);
@@ -482,7 +482,7 @@ void App::back() {
 }
 void App::showError(const wstring& text) {
     if (page==Page::Recording || page==Page::BoardDesk || page==Page::Exporting || page==Page::Countdown) {
-        MessageBoxW(hwnd,text.c_str(),L"Frayvu",MB_OK|MB_ICONWARNING);
+        MessageBoxW(hwnd,text.c_str(),L"WinkNya",MB_OK|MB_ICONWARNING);
         return;
     }
     failure=text;
@@ -835,8 +835,9 @@ void App::tray(bool show) {
     }
     ni.uFlags=NIF_MESSAGE|NIF_TIP|NIF_ICON;
     ni.uCallbackMessage=wmTray;
-    ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
-    wstring text=inBoard()?L"Frayvu 白板   ":L"Frayvu   ";
+    ni.hIcon=reinterpret_cast<HICON>(GetClassLongPtrW(hwnd,GCLP_HICONSM));
+    if(!ni.hIcon)ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
+    wstring text=inBoard()?L"WinkNya 白板   ":L"WinkNya   ";
     if (control.saving||control.finish) text+=L"正在保存";
     else if (!control.ready) text+=L"准备中";
     else text+=(control.pause||control.hiddenTarget ? L"已暂停  " : L"录制中  ")+timeText(control.elapsed);

@@ -62,7 +62,7 @@ struct Sketch::Surface {
         if(!dc)fail(L"无法创建画布");
         // A separate top-level window stays below the controls. The recorder
         // receives the raster, never the toolbar or the desktop overlay.
-        window=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,sketchClass,L"Frayvu 标注",
+        window=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,sketchClass,L"WinkNya 标注",
             WS_POPUP,0,0,1,1,nullptr,nullptr,app.instance,this);
         if(!window)fail(L"无法打开标注层");
         auto corner=DWMWCP_DONOTROUND;

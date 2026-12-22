@@ -1,7 +1,7 @@
 // Rebuild the Windows icon from the same vector mark as the title bar.
 // This optional test tool writes only inside the test output directory.
-void buildAppIcon() {
-    const auto folder=dir/L"icon";
+void writeIcon(bool live) {
+    const auto folder=dir/(live?L"live-icon":L"icon");
     fs::create_directories(folder);
     constexpr int sizes[]{16,20,24,32,40,48,64,96,128,256};
     Canvas canvas;
@@ -26,7 +26,7 @@ void buildAppIcon() {
         auto render=[&](Color base){
             canvas.begin(dc,size,size,96);
             canvas.box({0,0,float(size),float(size)},0,base);
-            canvas.symbol(Mark::Logo,0,0,float(size),ink::accent);
+            canvas.appIcon(float(size),live,edge>=24);
             canvas.end();GdiFlush();
             auto bytes=static_cast<const BYTE*>(ptr);
             return vector<BYTE>(bytes,bytes+size_t(size)*size*4);
@@ -63,5 +63,9 @@ void buildAppIcon() {
         expect(icon!=nullptr,L"Windows ICO decoder");
         DestroyIcon(icon);
     }
-    logLine(L"10 icon sizes rasterized from Mark::Logo and loaded with Win32");
+}
+void buildAppIcon() {
+    writeIcon(false);
+    writeIcon(true);
+    logLine(L"Both products: 10 icon sizes each rendered and loaded with Win32");
 }

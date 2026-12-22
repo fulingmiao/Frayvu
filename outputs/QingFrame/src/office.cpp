@@ -43,7 +43,7 @@ struct Scratch {
         GUID id{};check_hresult(CoCreateGuid(&id));
         wchar_t name[48]{};
         StringFromGUID2(id,name,int(std::size(name)));
-        dir=fs::temp_directory_path()/(L"Frayvu-"+wstring(name));
+        dir=fs::temp_directory_path()/(L"WinkNya-"+wstring(name));
         file=dir/L"pages.pdf";
         if(!CreateDirectoryW(dir.c_str(),nullptr))fail(L"无法创建临时目录");
     }

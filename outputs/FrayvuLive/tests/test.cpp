@@ -129,7 +129,7 @@ void ui(){
     page.r.seconds=.2;panel(p,page,120,L"report-short");
 }
 void options(){
-    wstring path=L"Software\\FrayvuLive.Tests\\"+to_wstring(GetCurrentProcessId());
+    wstring path=L"Software\\WinkNyaLive.Tests\\"+to_wstring(GetCurrentProcessId());
     AtExit clean{[&]{RegDeleteTreeW(HKEY_CURRENT_USER,path.c_str());}};
     Options o;o.delay=-1;o.quality=Quality(-2);o.multiplier=12;o.target=-1;o.mods=MOD_WIN;o.analysis=20;
     o=canonical(o);

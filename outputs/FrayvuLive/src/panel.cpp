@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "brand.hpp"
 #include "feedback.hpp"
 #include <d2d1helper.h>
 
@@ -96,14 +97,7 @@ struct Tools:Palette {
     }
     void circle(float x,float y,float r,UINT rgb){c->FillEllipse(Ellipse({x,y},r,r),color(rgb));}
     void logo(float x,float y,float sz){
-        gradient(box(x,y,sz,sz),sz*.29f,0x2987ff,0x114cd2,true);
-        for(int i=0;i<3;i++){
-            float m=x+sz*(.23f+.21f*i);
-            float n=y+sz*.5f;
-            float h=sz*(i==1?.30f:.16f);
-            float w=sz*.12f;
-            rect(box(m,n-h,w,2*h),w*.5f,i==0?0xaccbff:white);
-        }
+        winknya::art::Pen{c,p.factory.get(),p.ink.get()}.icon(x,y,sz,true,state.dark);
     }
     bool hover(Act a)const{return state.hover==a;}
     void bind(Act id,Box b,const wstring& name,float rad=9){
@@ -152,7 +146,7 @@ struct Tools:Palette {
     }
     void head(){
         logo(26,18,34);
-        text(box(71,13,148,41),L"Frayvu Live",22,black,650,0,L"Segoe UI");
+        text(box(71,13,181,41),L"WinkNya Live",22,black,650,0,L"Segoe UI");
         if(!state.active && !state.left){
             if(state.section==0 && state.lastValid)link(Act::Report,box(263,17,90,36),L"上次表现",true);
             auto b=box(361,17,87,36);
@@ -199,32 +193,45 @@ struct Tools:Palette {
         text(caption,label,16,ink,650,1);
         bind(id,b,label,14);
     }
-    void flight(float x,float y,float scale){
-        // A folded glider. Speed lines and highlights share the same transform.
-        D2D1_MATRIX_3X2_F old;
-        c->GetTransform(&old);
-        c->SetTransform(Matrix3x2F::Scale(scale,scale)*Matrix3x2F::Translation(x,y)*old);
-        AtExit restore{[&]{c->SetTransform(old);}};
+    void comet(float x,float y,float scale){
+        // A scarf, a few streaks and a pair of paws keep the running cat
+        // recognizable even on the compact version used for long titles.
+        using winknya::art::Transform;
+        using winknya::art::Pen;
+        Transform placement(c,Matrix3x2F::Scale(scale,scale)*Matrix3x2F::Translation(x,y));
+        const Pen pen{c,p.factory.get(),p.ink.get()};
         const bool onPaper=state.section==2 && !state.dark;
-        const auto pale=state.dark?0x497abb:onPaper?0xb7d6ff:0xf6fcff;
-        for(int i=0;i<4;i++){
-            float u=8.f+(i*29)%35,v=34.f+9*i;
-            tint(box(u,v,62.f-5*i,2.2f),1.1f,pale,.84f);
-            tint(box(u+12,v+4,22,1.25f),.6f,blue,.16f);
+        const UINT trail=state.dark?0x6195ed:onPaper?0xb0d4ff:white;
+        const UINT glint=state.dark?0xffcf80:0xff9959;
+        pen.star(43,14,5.5f,glint);
+        pen.star(152,42,4,trail);
+        pen.star(72,77,3,trail);
+        pen.oval(12,48,1.8f,1.8f,trail);
+        pen.oval(59,7,1.5f,1.5f,trail);
+        pen.oval(147,64,2,2,glint);
+        pen.line({4,36},{56,36},2.5f,trail);
+        pen.line({22,64},{67,64},4,trail);
+        pen.line({40,71},{49,71},2,trail);
+        pen.line({23,26},{32,26},2,trail);
+        Transform tilt(c,Matrix3x2F::Rotation(-8,{102,43}));
+        pen.oval(94,67,46,10,0x1c448a,.17f);
+        pen.shape({80,54},{{60,68,41,26,16,40},{37,38,37,60,75,62}},0xff7185);
+        pen.shape({80,52},{{56,56,56,10,26,19},{51,23,38,56,74,61}},0xff4967);
+        pen.shape({85,42},{{72,37,55,45,51,59},{49,68,58,72,75,71},
+                 {102,69,116,76,128,63},{140,50,110,41,85,42}},0x3979e5);
+        pen.oval(100,55,34,15,0xf74d69);
+        pen.oval(99,54,32,12,0xff7c8b);
+        pen.cat(104,33,.93f,0,true);
+        pen.oval(78,62,12,8,0x194997,.20f);
+        pen.oval(78,60,12,8,0xf6faff);
+        pen.oval(126,57,14,9,0x194997,.20f);
+        pen.oval(126,55,14,9,white);
+        for(float u:{0.f,4.f}){
+            pen.line({82+u,60},{81+u,64},1.35f,0xaec6ec);
+            pen.line({131+u,55},{130+u,59},1.5f,0xaec6ec);
         }
-        auto star=[&](float sx,float sy,float r){
-            poly({{sx-r,sy},{sx-1.1f,sy-1.3f},{sx,sy-r*1.3f},{sx+1.1f,sy-1.3f},
-                {sx+r,sy},{sx+1.1f,sy+1.3f},{sx,sy+r*1.3f},{sx-1.1f,sy+1.3f}},white,.9f);
-        };
-        star(53,13,5);star(142,56,4);star(30,70,3.2f);
-        circle(28,22,2.5f,state.dark?0xfbb281:0xf78951);circle(130,67,2.3f,white);
-        poly({{48,48},{156,7},{118,82},{89,64},{74,78},{74,59}},0x144c9d,.15f);
-        poly({{45,42},{156,3},{75,55}},onPaper?0xc6e0ff:state.dark?0xdceeff:white);
-        poly({{75,55},{156,3},{90,57},{75,74}},0x67a3ff);
-        poly({{75,74},{90,57},{107,59}},0x123e8d);
-        poly({{85,53},{156,3},{115,77}},state.dark?0x71afff:0x3d8af8);
-        poly({{94,59},{156,3},{115,77}},state.dark?0x397df4:0x1d63df);
-        poly({{85,53},{156,3},{89,56}},0xa2d2ff);
+        pen.star(142,13,8,glint);
+        pen.star(69,10,3,trail);
     }
     void windowCard(bool busy){
         const bool lit=!busy && (hover(Act::Choose)||state.focus==Act::Choose);
@@ -232,7 +239,7 @@ struct Tools:Palette {
         const auto holder=box(26,69,552,111);
         gradient(holder,18,state.dark?0x1e3451:0xe6f2ff,state.dark?0x1f4d83:0x9eceff);
         outline(inset(holder,.5f),17.5f,lit?accent:outlineBlue,lit?1.5f:1);
-        if(wide)flight(468,75,.45f);else flight(389,83,1.03f);
+        if(wide)comet(468,75,.45f);else comet(389,83,1.03f);
         const auto label=state.active?L"当前窗口":state.specific?L"已选窗口":L"目标窗口";
         text(box(46,81,77,26),label,14,navy,600);
         const wstring rate=to_wstring(state.refresh)+L" Hz";
@@ -392,7 +399,7 @@ struct Tools:Palette {
         };
         gradient(box(26,68,552,142),17,blueSoft,state.dark?0x1c3252:0xd8eaff);
         outline(box(26.5f,68.5f,551,141),16.5f,outlineBlue);
-        flight(424,94,.78f);
+        comet(424,94,.78f);
         text(box(46,83,292,24),L"平均捕获 → 平均提交",13,secondary,500);
         text(box(235,83,169,24),decimal(r.seconds)+L" 秒",13,secondary,500,2);
         auto rate=r.seconds>=.5 ? decimal(r.totalFrames/r.seconds)+L"  →  "+decimal(r.presents/r.seconds)+L"  FPS" :
@@ -422,7 +429,7 @@ struct Tools:Palette {
     void help(){
         card(box(26,68,552,393));
         text(box(47,85,420,35),L"第一次使用实时补帧",20,black,650);
-        flight(440,77,.58f);
+        comet(440,77,.58f);
         auto step=[&](int n,const wchar_t* cap,const wstring& desc){
             float y=136.f+float(n-1)*72.f;
             circle(61,y+14,13,blueSoft);
@@ -436,7 +443,7 @@ struct Tools:Palette {
         step(4,L"停止并恢复原画面",L"再按一次快捷键，或切出游戏。紧急停止用 Ctrl + Shift + End。");
         stroke(47,423,557,423,line,1);
         text(box(47,427,510,25),L"适用 SDR 窗口。补帧会增加延迟，不改变游戏的输入响应速度。",12.2f,dim);
-        text(box(28,480,355,48),wstring(L"Frayvu Live   ")+frayvu::feedback::liveVersion+
+        text(box(28,480,355,48),wstring(L"WinkNya Live   ")+winknya::feedback::liveVersion+
              L"     ·     Windows x64",13,dim,500,0,L"Segoe UI");
         primary(Act::Back,box(426,482,152,44),L"知道了");
     }

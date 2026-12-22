@@ -1,10 +1,10 @@
 name: 使用反馈
-description: 向 Frayvu 录屏版或 Frayvu Live 实时补帧版反馈问题、建议或使用体验
+description: 向 WinkNya 录屏版或 WinkNya Live 实时补帧版反馈问题、建议或使用体验
 body:
   - type: markdown
     attributes:
       value: |
-        感谢你使用 Frayvu。请在标题里简要说明问题或建议。
+        感谢你使用 WinkNya。请在标题里简要说明问题或建议。
 
         **提交后内容将公开。** 请勿填写密码、邮箱或密钥。上传图片或视频前，请遮挡个人信息和私密画面。
   - type: input
@@ -12,7 +12,7 @@ body:
     attributes:
       label: 软件和版本
       description: 从软件点「反馈」时会自动填写，可以修改。
-      placeholder: 例如 Frayvu 1.9.0 或 Frayvu Live 1.2.0
+      placeholder: 例如 WinkNya 1.10.0 或 WinkNya Live 1.3.0
   - type: textarea
     id: details
     attributes:

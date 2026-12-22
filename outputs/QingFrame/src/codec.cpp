@@ -9,10 +9,10 @@ const frmedia::Api& codecApi(){
         wchar_t exe[32768]{};
         DWORD n=GetModuleFileNameW(nullptr,exe,DWORD(std::size(exe)));
         if(!n || n>=std::size(exe))fail(L"无法定位程序目录。");
-        auto library=fs::path(exe).parent_path()/L"FrayvuMedia.dll";
+        auto library=fs::path(exe).parent_path()/L"WinkNyaMedia.dll";
         auto module=LoadLibraryExW(library.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
         if(!module)fail(L"找不到内置 HEVC / AV1 组件。请修复安装，或改选 H.264。");
-        auto get=std::bit_cast<frmedia::GetApi>(GetProcAddress(module,"FrayvuMedia"));
+        auto get=std::bit_cast<frmedia::GetApi>(GetProcAddress(module,"WinkNyaMedia"));
         auto p=get?get(frmedia::abi):nullptr;
         if(!p){FreeLibrary(module);fail(L"视频组件与当前版本不匹配，请重新安装。");}
         return p;

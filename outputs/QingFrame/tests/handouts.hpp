@@ -45,7 +45,7 @@ void makeLessonImage(const fs::path& path) {
     Canvas c;c.begin(dc,w,h,96);
     c.box({0,0,w,h},0,0xf6f9ff);
     c.symbol(Mark::Logo,96,72,46,ink::accent);
-    c.text(L"Frayvu   /   几何课",{161,66,400,60},25,0x15375f,650);
+    c.text(L"WinkNya   /   几何课",{161,66,400,60},25,0x15375f,650);
     c.text(L"01   /   03",{1220,66,280,58},23,ink::accent,600,Align::Right);
     c.line({97,152},{1502,152},0xd6e1f0,2);
     c.text(L"三角形的内角和",{96,218,708,111},66,0x0b2141,700);
@@ -73,7 +73,7 @@ void keyChecks(App& app) {
     fs::create_directories(configPath().parent_path());
     {
         std::ofstream prefs(configPath(),std::ios::binary|std::ios::trunc);
-        wstring s=L"\xfeff[Frayvu]\r\nkey0=84\r\n";
+        wstring s=L"\xfeff[WinkNya]\r\nkey0=84\r\n";
         prefs.write((const char*)s.data(),s.size()*sizeof(wchar_t));
     }
     auto saved=loadOptions();

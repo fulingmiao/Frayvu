@@ -112,7 +112,8 @@ class App{
     NOTIFYICONDATAW iconInfo(){
         NOTIFYICONDATAW ni{};ni.cbSize=sizeof ni;ni.hWnd=h;ni.uID=trayId;
         ni.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;ni.uCallbackMessage=trayEvent;
-        ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
+        ni.hIcon=reinterpret_cast<HICON>(GetClassLongPtrW(h,GCLP_HICONSM));
+        if(!ni.hIcon)ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
         auto tip=wstring(product)+(job?L" · 补帧中":L"")+L"   "+hotkey(page.o);
         wcsncpy_s(ni.szTip,tip.c_str(),_TRUNCATE);
         return ni;
@@ -301,7 +302,7 @@ class App{
         if(act==Act::Go){request();return;}
         if(job || armed)return;
         if(act==Act::Feedback){
-            frayvu::feedback::open(h,frayvu::feedback::Product::Live);
+            winknya::feedback::open(h,winknya::feedback::Product::Live);
             return;
         }
         if(act!=Act::Key)page.captureKey=false;
@@ -476,7 +477,7 @@ class App{
             try{paint.draw(dc,rect,page);}
             catch(...){
                 FillRect(dc,&rect,HBRUSH(GetStockObject(WHITE_BRUSH)));
-                DrawTextW(dc,L"显示初始化失败，请重启 Frayvu Live。",-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+                DrawTextW(dc,L"显示初始化失败，请重启 WinkNya Live。",-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
             }
             return 0;
         }
@@ -530,7 +531,7 @@ class App{
             if(lp==WM_LBUTTONUP)front();
             else if(lp==WM_RBUTTONUP){
                 POINT pt;GetCursorPos(&pt);SetForegroundWindow(h);
-                int item=menuValue(h,pt,{L"打开 Frayvu Live",job?L"停止补帧":L"显示设置",L"退出"},-1);
+                int item=menuValue(h,pt,{L"打开 WinkNya Live",job?L"停止补帧":L"显示设置",L"退出"},-1);
                 if(item==0)front();
                 if(item==1){if(job)job->cancel();else{if(armed)unarm();front();pageTo(1);}}
                 if(item==2)PostMessageW(h,WM_CLOSE,0,0);
@@ -566,7 +567,9 @@ public:
     explicit App(HINSTANCE inst):instance(inst){}
     HWND makeWindow(){
         WNDCLASSEXW w{};w.cbSize=sizeof w;w.hInstance=instance;
-        w.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));w.hIconSm=w.hIcon;
+        w.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
+        w.hIconSm=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,
+                                                GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
         w.hCursor=LoadCursorW(nullptr,IDC_ARROW);w.lpszClassName=appClass;w.lpfnWndProc=proc;
         if(!RegisterClassExW(&w))fail(L"无法创建程序窗口。");
         auto window=CreateWindowExW(0,appClass,product,WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
@@ -588,10 +591,10 @@ public:
         auto confirm=[](bool condition,const wchar_t* why){if(!condition)fail(why);};
         confirm(page.section==0 && !IsWindowVisible(window),L"窗口初始状态");
         action(Act::Feedback);
-        confirm(page.section==0 && !job && !armed && frayvu::feedback::lastDraft==
-            L"https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20",
+        confirm(page.section==0 && !job && !armed && winknya::feedback::lastDraft==
+            L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.0&title=%5BWinkNya%20Live%5D%20",
             L"反馈草稿地址错误");
-        frayvu::feedback::lastDraft.clear();
+        winknya::feedback::lastDraft.clear();
         const bool initialTheme=page.dark;
         page.dark=!initialTheme;command(WM_THEMECHANGED,0);
         confirm(page.dark==initialTheme && page.section==0,L"系统外观切换未生效");
@@ -647,7 +650,7 @@ public:
         command(WM_KEYDOWN,VK_RETURN);
         confirm(armed && page.left==page.o.delay && escape,L"启动倒计时");
         action(Act::Feedback);
-        confirm(frayvu::feedback::lastDraft.empty() && armed,L"倒计时中不应打开浏览器");
+        confirm(winknya::feedback::lastDraft.empty() && armed,L"倒计时中不应打开浏览器");
         action(Act::X2);
         confirm(page.o.multiplier==3,L"倒计时中选项发生更改");
         command(WM_HOTKEY,hotEscape);
@@ -676,7 +679,9 @@ void testAppPanel(){
 int program(HINSTANCE app,int show){
     Handle instance(CreateMutexW(nullptr,FALSE,L"Local\\FrayvuLive.0AB6A393-9B6C-4DD4-9ECE-DF486CC17CDC"));
     if(instance && GetLastError()==ERROR_ALREADY_EXISTS){
-        if(HWND panel=FindWindowW(appClass,product))PostMessageW(panel,msgShow,0,0);
+        HWND panel=FindWindowW(appClass,product);
+        if(!panel)panel=FindWindowW(L"Frayvu.Live.1.Panel",L"Frayvu Live");
+        if(panel)PostMessageW(panel,msgShow,0,0);
         return 0;
     }
     App ui(app);return ui.loop(show);

@@ -9,7 +9,7 @@ $WorkFolder=[IO.Path]::GetFullPath($WorkFolder)
 $ArchiveFolder=[IO.Path]::GetFullPath($ArchiveFolder)
 $OutputFolder=[IO.Path]::GetFullPath($OutputFolder)
 if($WorkFolder -notmatch '^[a-zA-Z]:\\[\w.\\-]+$' -or $WorkFolder -match '[^\x20-\x7e]'){
-    throw 'Use a simple local working path such as C:\frayvu-deps'
+    throw 'Use a simple local working path such as C:\winknya-deps'
 }
 $urls=[ordered]@{
 'ffmpeg-9.1.tar.xz'='https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz'
@@ -64,6 +64,6 @@ foreach($task in 'dav.cmd','core.cmd','codecs.cmd'){
     if($LASTEXITCODE){throw "$task failed with code $LASTEXITCODE, see logs in $WorkFolder"}
 }
 & (Join-Path $PSScriptRoot 'link.cmd') "$WorkFolder\stage" $OutputFolder
-if($LASTEXITCODE){throw 'FrayvuMedia link failed'}
+if($LASTEXITCODE){throw 'WinkNyaMedia link failed'}
 & (Join-Path $PSScriptRoot 'notices.ps1') -Source $WorkFolder -OutputFolder $OutputFolder
-Write-Host "Built $OutputFolder\FrayvuMedia.dll"
+Write-Host "Built $OutputFolder\WinkNyaMedia.dll"

@@ -3,25 +3,25 @@ param(
     [Parameter(Mandatory=$true)][string]$CompilerFolder,
     [string]$Exe,
     [string]$Output,
-    [string]$Version='1.9.0'
+    [string]$Version='1.10.0'
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
-if(!$Exe) { $Exe=Join-Path $project 'build\Frayvu.exe' }
-if(!$Output) { $Output=Join-Path $project "build\Frayvu-$Version-x64.msi" }
+if(!$Exe) { $Exe=Join-Path $project 'build\WinkNya.exe' }
+if(!$Output) { $Output=Join-Path $project "build\WinkNya-$Version-x64.msi" }
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
 $appDir=Split-Path -Parent $exePath
-$media=(Resolve-Path -LiteralPath (Join-Path $appDir 'FrayvuMedia.dll')).Path
+$media=(Resolve-Path -LiteralPath (Join-Path $appDir 'WinkNyaMedia.dll')).Path
 $licenses=(Resolve-Path -LiteralPath (Join-Path $appDir 'ThirdParty.txt')).Path
 $mediaInfo=[Diagnostics.FileVersionInfo]::GetVersionInfo($media)
-if($mediaInfo.ProductVersion -ne $Version -or $mediaInfo.InternalName -ne 'FrayvuMedia'){
+if($mediaInfo.ProductVersion -ne $Version -or $mediaInfo.InternalName -ne 'WinkNyaMedia'){
     throw 'The codec library and recorder versions must match.'
 }
 $tools=(Resolve-Path -LiteralPath $CompilerFolder).Path
 $msi=[IO.Path]::GetFullPath($Output)
 if([IO.Path]::GetExtension($msi) -ne '.msi'){throw 'Output must be an MSI file'}
 $compiled=[Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
-if($compiled.ProductVersion -ne $Version -or $compiled.InternalName -ne 'Frayvu') {
+if($compiled.ProductVersion -ne $Version -or $compiled.InternalName -ne 'WinkNya') {
     throw "Please build the release executable for version $Version."
 }
 $folder=Split-Path -Parent $msi

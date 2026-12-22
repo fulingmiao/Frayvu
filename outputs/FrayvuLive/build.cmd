@@ -19,7 +19,7 @@ for %%S in (locate realFrame synth badge shiftCost fixedMask restoreDetail endpo
 )
 if /I "%~2"=="shaders" goto :ok
 set "entry=src\app.cpp"
-set "bin=FrayvuLive"
+set "bin=WinkNyaLive"
 set "core=src\adapters.cpp src\gpu.cpp src\session.cpp src\panel.cpp src\settings.cpp"
 set "mode=/SUBSYSTEM:WINDOWS /MANIFEST:NO"
 set "res="

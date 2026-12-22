@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-// C ABI shared by Frayvu and its optional-at-startup media library.
+// C ABI shared by WinkNya and its optional-at-startup media library.
 // No object owned by one runtime is released by the other. Timestamps use
 // 100 ns units throughout, including the original (possibly variable) PTS.
 namespace frmedia {

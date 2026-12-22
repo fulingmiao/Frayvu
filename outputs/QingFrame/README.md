@@ -1,16 +1,18 @@
-# Frayvu 1.9.0
+# WinkNya 1.10.0
 
-[下载 Windows x64 安装包](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/Frayvu/releases/tag/v1.9.0) · [编译步骤](#编译和打包) · [测试记录](docs/测试记录.md)
+[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/v1.10.0) · [编译步骤](#编译和打包) · [测试记录](docs/测试记录.md)
 
 > 示例视频和工程链接对应本机交付目录。使用自己的素材即可录制与编辑。
 
-Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，录完后生成 60、90、120、144 帧/秒等副本。支持 16 个预设和 24 至 240 帧/秒的自定义整数目标。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
+WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，录完后生成 60、90、120、144 帧/秒等副本。支持 16 个预设和 24 至 240 帧/秒的自定义整数目标。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
 
 | 录屏首页 | 录后编辑 |
 | --- | --- |
 | ![选择画面和声音](docs/home.png) | ![镜头和时间线](docs/combined.png) |
 
-## 1.9 的界面
+## 1.10 的界面
+
+新版从开始菜单打开 **WinkNya**。亮蓝底的眨眼猫和红点代表录屏，深蓝底的飞行猫代表 [WinkNya Live](../FrayvuLive/README.md)。
 
 - [全屏](docs/100.png)、[窗口](docs/windowHome.png)、[区域](docs/areaHome.png)与[白板](docs/boardHome100.png)各有一幅模式插图。插图仅在操作面板里显示。要更换录制设备、窗口或区域，可点选该卡片。
 - [录制](docs/settings100.png)、[补帧](docs/autoSettings.png)和[通用](docs/moreDark.png)设置增加了分项图标，补帧页并列显示录制帧率和目标值。
@@ -18,13 +20,13 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 
 ## 反馈问题或建议
 
-从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%201.9.0&title=%5BFrayvu%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
+从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.0&title=%5BWinkNya%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
 
 ## 分类保存和编码
 
 - **设置 → 通用 → 保存与分类** 默认按录制方式、开录时的内容和本地日期分目录。可指定录制主题、隐藏内容名或选择平铺保存。[最近文件](docs/library18.png)会同时列出分类录屏和旧文件。
 - **设置 → 录制 → 视频编码** 为录制和导出分别选择 H.264、HEVC 或 AV1。容器为 MP4。原片和副本默认使用 H.264，优先尝试硬件编码。
-- 录后补帧共用 Frayvu Live 1.1 的运动估计，并在转向时结合后续帧。安装时无需额外下载模型或安装 Frayvu Live。
+- 录后补帧共用 Live 1.1 引入的运动估计，并在转向时结合后续帧。安装时无需额外下载模型或安装 WinkNya Live。
 
 | 保存与分类 | 视频编码 |
 | --- | --- |
@@ -42,13 +44,13 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 | --- | --- |
 | ![白板首页](docs/boardHome.png) | ![先写、保存图片、开始录制](docs/boardDesk.png) |
 
-[先写后录实例](../Frayvu-白板先写后录.mp4) · [白板与课件切换实例](../Frayvu-画笔与白板实录.mp4) · [屏幕标注帧](docs/pen.png) · [板书成片帧](docs/solution.png)
+先写后录实例（本地 `Frayvu-白板先写后录.mp4`） · 白板与课件切换实例（本地 `Frayvu-画笔与白板实录.mp4`） · [屏幕标注帧](docs/pen.png) · [板书成片帧](docs/solution.png)
 
 ### 讲解图片与文档
 
 点 **白板 → 导入文件**，也可拖入图片、PPT、PPTX、DOC、DOCX 或 PDF。导入后先在白板预览，用 Ctrl + O 追加文件，左右方向键或 Page Up / Page Down 翻页。每页保存各自的笔迹与撤销历史，橡皮只擦除批注，Ctrl + S 将当前页另存为 PNG。需要保留图片的各页可在开录前分别保存。录制中可翻页与批注。
 
-[三页课件白板实录](../Frayvu-课件白板实录.mp4) · [多页工具条](docs/materials.png) · [带批注的例图](docs/annotated.png) · [纵向 PDF 页面](docs/portrait.png)
+三页课件白板实录（本地 `Frayvu-课件白板实录.mp4`） · [多页工具条](docs/materials.png) · [带批注的例图](docs/annotated.png) · [纵向 PDF 页面](docs/portrait.png)
 
 图片和 PDF 通过 Windows 组件显示。旧版 PPT、DOC 需要本机的 PowerPoint、Word。新版 PPTX、DOCX 支持内置简易排版。课件以静态页显示，复杂图表、特殊字体及分页建议先在原程序中导出 PDF。
 
@@ -60,7 +62,7 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 
 - 现有视频从首页 **补帧** 导入。录后编辑时点右下角的帧率，可临时选择、直接输入或设为默认值。**设置 → 补帧 → 补帧目标** 用于设置默认值，新配置默认 60 帧/秒。
 - 自动处理跳过已达到目标的录制。手动处理可在原片达到默认值时建议约两倍帧率，最高 240 帧/秒。录制采集和 GIF 另有各自的帧率设置。
-- [帧率面板](docs/ratesDark.png) · [编辑器](docs/rateStudio.png) · [导出进度](docs/progressDark.png) · [30 帧测试视频](../示例/转向训练场-30帧.mp4) · [120 帧测试结果](../示例/转向训练场-120帧.mp4)
+- [帧率面板](docs/ratesDark.png) · [编辑器](docs/rateStudio.png) · [导出进度](docs/progressDark.png) · 30 帧测试视频（本地 `示例/转向训练场-30帧.mp4`） · 120 帧测试结果（本地 `示例/转向训练场-120帧.mp4`）
 
 ## 界面与操作
 
@@ -68,30 +70,30 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 
 ## 在其他电脑上使用
 
-- 使用[当前用户安装包](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
+- 使用[当前用户安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
 - 目标环境为 Windows 10 2004（19041）及以上或 Windows 11 x64，需要系统图形捕获、Direct3D 11 和媒体组件。已在 Windows 11 x64 上测试。摄像头和麦克风需要访问权限。安装包自带编码库。使用内置引擎无需另装 FFmpeg、开发工具、浏览器内核、外部模型或 Lossless Scaling，可离线运行。
-- 可将[带背景和鼠标的示例工程](../示例/自定义背景与鼠标.mp4.qfz)拖入应用，保留[原片](../示例/自定义背景与鼠标.mp4)和“Frayvu Assets”文件夹。参见[导出成片](../Frayvu-录后选择预览.mp4)和[游戏转向对比](../Frayvu-游戏转向对比.mp4)。
+- 可将带背景和鼠标的示例工程（本地 `示例/自定义背景与鼠标.mp4.qfz`）拖入应用，保留原片（本地 `示例/自定义背景与鼠标.mp4`）和“Frayvu Assets”文件夹。参见导出成片（本地 `Frayvu-录后选择预览.mp4`）和游戏转向对比（本地 `Frayvu-游戏转向对比.mp4`）。
 
-- Frayvu 是轻帧录屏的新名称，沿用原有 MSI 升级标识。新用户的设置在 `%LOCALAPPDATA%\Frayvu`，已有用户继续使用旧配置目录。兼容“轻帧_”开头的录制和旧版“轻帧素材”文件夹。工程源码目录和测试程序名沿用 QingFrame，方便直接检出旧版进行比对。
+- WinkNya 由 Frayvu（原轻帧录屏）更名而来，沿用原有 MSI 升级标识。新用户的设置在 `%LOCALAPPDATA%\WinkNya`，已有用户继续使用旧配置目录。兼容“Frayvu_”和“轻帧_”开头的录制，可读取旧工程的“Frayvu Assets”和“轻帧素材”文件夹。工程源码目录和测试程序名沿用 QingFrame，方便直接检出旧版进行比对。
 
 ## 编译和打包
 
 使用 Visual Studio 2022 的“使用 C++ 的桌面开发”、MSVC x64 和 Windows 11 SDK 10.0.26100。需要 SDK 自带的 C++/WinRT 头文件、`fxc.exe` 和 `rc.exe`。保留同级的 `../FrayvuLive/src` 目录。完整构建还需要 Git for Windows、Python、CMake 和 Ninja。以本目录为当前目录，在 PowerShell 中运行以下命令。
 
 ```powershell
-.\codecs\build.ps1 -WorkFolder 'C:\FrayvuBuild'
+.\codecs\build.ps1 -WorkFolder 'C:\WinkNyaBuild'
 .\build.cmd
 ```
 
-首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
+首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
 
-可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，编译 HLSL，嵌入图标、版本信息和清单，以 C++20、/O2、/MT 生成主程序。正式包还包含 `FrayvuMedia.dll` 和 `ThirdParty.txt`。运行 `.\tools\icon.ps1` 可用标题栏的同一份矢量图形重新生成 10 档尺寸的 Windows 图标。此脚本默认构建测试程序，已有最新测试程序时可以传入 `-TestBinary`，通过 `-Output` 可指定其他输出路径。
+可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，编译 HLSL，嵌入图标、版本信息和清单，以 C++20、/O2、/MT 生成主程序。正式包还包含 `WinkNyaMedia.dll` 和 `ThirdParty.txt`。运行 `.\tools\icon.ps1` 可用标题栏的同一份矢量图形重新生成 10 档尺寸的 Windows 图标。此脚本默认构建测试程序，已有最新测试程序时可以传入 `-TestBinary`，通过 `-Output` 可指定其他输出路径。添加 `-Live` 生成实时补帧版图标。
 
-只有制作 MSI 时才需要 [WiX 工具集 3.14.1](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)。将下面的示例目录换成包含 candle.exe、light.exe 和 WixUIExtension.dll 的目录。默认读取上面编译的 `build\Frayvu.exe`。
+只有制作 MSI 时才需要 [WiX 工具集 3.14.1](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)。将下面的示例目录换成包含 candle.exe、light.exe 和 WixUIExtension.dll 的目录。默认读取上面编译的 `build\WinkNya.exe`。
 
 ```powershell
 .\tools\package.ps1 -CompilerFolder 'C:\Tools\wix314'
-.\tests\installer.ps1 -Package '.\build\Frayvu-1.9.0-x64.msi'
+.\tests\installer.ps1 -Package '.\build\WinkNya-1.10.0-x64.msi'
 ```
 
 检查脚本使用受限安装会话，验证系统版本条件、当前用户安装范围、快捷方式和升级时的默认值，检查完成页的用户启动操作。该按钮使用 [Windows Installer Type 18](https://learn.microsoft.com/en-us/windows/win32/msi/custom-action-type-18) 调用安装完成后的程序，只与完成页的[按钮事件](https://learn.microsoft.com/en-us/windows/win32/msi/doaction-controlevent)关联。测试不执行安装、注册或启动操作。要发布下一版本，请同步调整 `src/app.rc`、`src/app.manifest`、`../FrayvuLive/src/feedback.hpp` 的版本常量、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。
@@ -159,16 +161,16 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 - 对视差明显的转向，从前后两侧各估计一张位移图，在中间相机视角下检查对应关系。先按较低分辨率搜索，再细化到半分辨率。近景边缘两侧运动不一致时，分别检查前景与背景的候选位移，优先采用可见且双向匹配可靠的来源。纯旋转等视差较小的情况跳过额外搜索。
 - 从 1.3 起利用邻帧的方向与角速度变化约束转向开始、结束和反向时的中间位置。场景中有多层运动、全局相机拟合不稳时，用多个尺度检查局部运动和静止区域，对独立移动的物体增加色彩匹配。转向保护会在可靠性不足时退回局部插值。对小字、半透明界面和遮挡边缘仍有误判。
 - 额外两张历史纹理只用于补充新显露区域。超过 2,304,000 像素的输入对这两张纹理降采样，控制额外的显存占用。这一上限不包括解码、输出、运动估计及编码缓存。
-- 默认使用内置引擎。可选 LSFG 仅在用户自行安装且资源兼容时启用。查找 Steam 安装位置或用户选择的目录，以数据资源方式打开 Lossless.dll，校验 25 段着色器的格式、长度和整体 SHA-256，匹配后在本进程创建计算着色器。Frayvu 自行调度多尺度计算，不运行该 DLL 的入口，不把资源写入文件。安装包和源码中均不附带 Lossless Scaling 程序、DLL 或着色器。
-- 早期测试的本机版本为 Lossless Scaling 3.2.2.0。识别条件是资源指纹。选中 LSFG 后，“快速转向保护”默认继续由 Frayvu 处理可靠识别的转向。关闭保护可以单独试用本机引擎，切镜、静止和长间隔保护依然生效。资源不兼容或初始化失败时会提示并使用内置方式。离线解码、色彩、帧调度及编码与官方应用实时运行时不同。
+- 默认使用内置引擎。可选 LSFG 仅在用户自行安装且资源兼容时启用。查找 Steam 安装位置或用户选择的目录，以数据资源方式打开 Lossless.dll，校验 25 段着色器的格式、长度和整体 SHA-256，匹配后在本进程创建计算着色器。WinkNya 自行调度多尺度计算，不运行该 DLL 的入口，不把资源写入文件。安装包和源码中均不附带 Lossless Scaling 程序、DLL 或着色器。
+- 早期测试的本机版本为 Lossless Scaling 3.2.2.0。识别条件是资源指纹。选中 LSFG 后，“快速转向保护”默认继续由 WinkNya 处理可靠识别的转向。关闭保护可以单独试用本机引擎，切镜、静止和长间隔保护依然生效。资源不兼容或初始化失败时会提示并使用内置方式。离线解码、色彩、帧调度及编码与官方应用实时运行时不同。
 
 ### 录后选择、鼠标和背景布局
 
 1. 新配置默认使用[录后选择](docs/review.png)。旧的直接录制配置保留。录后模式将录制区内的归一化指针坐标、点击和手动标记写入原片旁的工程，暂停时间不计入轨迹。普通点击默认只作标记。精简生成限制普通点击的间隔，同一区域额外抑制重复触发。直接录制与实时放大不保存指针轨迹。
 2. 工程时间线使用原片坐标，放大、指针、点击反馈和遮挡按导出时刻计算。点击瞬间保留真实坐标，平滑轨迹不跨越暂停或离开画面的间隔。遮挡优先。自定义鼠标导入后按比例缩至最长边 256 像素以内，以预乘透明度的 BGRA 像素、热点和缩放值嵌入工程。[校准面板](docs/importCursor.png)允许按像素调整。只有明确选择用于以后录制，才在设置目录保存 `pointer.qfp`。
 3. 编辑模式以原片做运动估计，完成插值后再绘制剪裁后的画面、指针、遮挡和背景。视频背景按时间戳静音循环，成片跟随主视频音轨。自定义画布等比放置画面。录制布局在直接录制中合入原片。Windows 壁纸和 Wallpaper Engine 素材从本机读取。网页、场景等只读取可用的静态预览，不运行项目内容。
-4. 原片 `demo.mp4` 与 `demo.mp4.qfz` 配对。外部背景另存至原片旁的“Frayvu Assets”目录。按文件内容和格式复用副本。工程存储摘要和格式编号，加载时从工程所在目录定位，打开时核对大小和采样指纹。缺失素材时应重新选择。裁剪可保留配套轨道和视频背景的时间偏移。
-5. 兼容 1.1、1.2 和 1.3 工程。旧版写入画面的特效和游戏自己绘制的鼠标不能单独移除。新版工程建议在 Frayvu 中继续编辑。保存工程不改动原片。**分享前检查导出的副本。原片、轨迹和素材原文件可能包含隐私。**
+4. 原片 `demo.mp4` 与 `demo.mp4.qfz` 配对。外部背景另存至原片旁的“WinkNya Assets”目录。按文件内容和格式复用副本。工程存储摘要和格式编号，加载时从工程所在目录定位，打开时核对大小和采样指纹。缺失素材时应重新选择。裁剪可保留配套轨道和视频背景的时间偏移。
+5. 兼容 1.1、1.2 和 1.3 工程。旧版写入画面的特效和游戏自己绘制的鼠标不能单独移除。新版工程建议在 WinkNya 中继续编辑。保存工程不改动原片。**分享前检查导出的副本。原片、轨迹和素材原文件可能包含隐私。**
 
 ## 复现测试
 
@@ -181,7 +183,7 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 
 - 默认运行 basic、storage、workflow、studio、layout、pointer、display、board、standalone、rates、motion、codecs、record-codecs、ui，检查软硬件编码、录制暂停、合成、模拟混音、切镜、补帧、导出暂停与取消、裁剪、轨迹、镜头、工程和 GIF。ui 在 `build\qa\ui` 生成离屏界面图。
 - storage 覆盖命名、重复时间、标题清洗、隐藏内容、长路径和旧版兼容。codecs 通过合成画面和音频验证三种编码互转。record-codecs 录制受控窗口，带暂停、工程和跨编码补帧。
-- ui 还会检查不含媒体的页面在两种外观下的颜色，防止控件出现意外的蓝绿色偏色。测试程序的 `icon` 参数可单独渲染并检查全部 10 档图标。
+- ui 还会检查不含媒体的页面在两种外观下的颜色，防止控件出现意外的蓝绿色偏色。测试程序的 `icon` 参数可同时渲染并检查两款应用各 10 档图标。
 - display 在隔离桌面操作测试窗口，检查 DPI、外观、最大化、还原、时间线、键盘选帧率和实际导出。rates 验证全部 16 档预设、自定义 113 帧、工程合成、声音、软件编码、高帧率跳转和无效目标。
 - board 先录白板，再切至测试进程创建的几何课件，绘制标注、回到白板写答案、再返回课件。display 还会生成三角形练习图和两页 PDF，测试导入、翻页、擦除、独立历史、倒计时、快捷键及成片。standalone 使用纯白源，先写题目再开始录制，解码首帧和答案帧确认笔迹顺序。
 - display 还会从首页进入自由书写，检查原录制范围、保存 PNG、取消倒计时、模拟显示器变化、首帧板书、无鼠标采样和两次独立录制。另检查透明区域命中、退出后穿透、窗口跟随、4K 画布及资源回收。
@@ -224,6 +226,6 @@ py -B .\tests\benchmarks\demo.py "$PWD\build\training.mp4"
 
 ## 参考范围与独立实现
 
-录制工具的需求调研核对了 [Cap 0.7.1 的实时画笔说明](https://github.com/CapSoftware/Cap/blob/cap-v0.7.1/apps/desktop-gpui/src/live_draw.rs#L1-L49) 和 [Recordly 2.0.0 的录后标注类型](https://github.com/webadderallorg/Recordly/blob/v2.0.0/src/components/video-editor/types.ts#L445-L512)。Frayvu 的 Windows 画布、笔刷栅格化与录制合成独立实现。
+录制工具的需求调研核对了 [Cap 0.7.1 的实时画笔说明](https://github.com/CapSoftware/Cap/blob/cap-v0.7.1/apps/desktop-gpui/src/live_draw.rs#L1-L49) 和 [Recordly 2.0.0 的录后标注类型](https://github.com/webadderallorg/Recordly/blob/v2.0.0/src/components/video-editor/types.ts#L445-L512)。WinkNya 的 Windows 画布、笔刷栅格化与录制合成独立实现。
 
-参考 [Recordly 的演示效果说明](https://raw.githubusercontent.com/webadderallorg/Recordly/main/README.zh-CN.md) 和 [Cap Studio](https://cap.so/docs/recording/studio-mode) 的录制、缩放和编辑流程，独立编写界面、图标、录制、编辑与内置补帧代码。可选引擎的兼容思路参考了 [WinNative 的 LSFG 互操作说明](https://github.com/WinNative-Emu/WinNative/blob/main/docs/lsfg-frame-generation.md) 和 [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)。Frayvu 仅处理用户选择的文件，无需对游戏进程进行操作。
+参考 [Recordly 的演示效果说明](https://raw.githubusercontent.com/webadderallorg/Recordly/main/README.zh-CN.md) 和 [Cap Studio](https://cap.so/docs/recording/studio-mode) 的录制、缩放和编辑流程，独立编写界面、图标、录制、编辑与内置补帧代码。可选引擎的兼容思路参考了 [WinNative 的 LSFG 互操作说明](https://github.com/WinNative-Emu/WinNative/blob/main/docs/lsfg-frame-generation.md) 和 [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)。WinkNya 仅处理用户选择的文件，无需对游戏进程进行操作。

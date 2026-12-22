@@ -32,7 +32,7 @@ for %%S in (original estimate interpolate) do (
 fxc /nologo /O3 /Ges /T vs_5_0 /E quad /Fh "%obj%\quad.h" /Vn qf_quad src\screen.hlsl >nul || goto :failed
 rc /nologo /fo "%obj%\app.res" src\app.rc || goto :failed
 set "entry=src\main.cpp"
-set "bin=Frayvu"
+set "bin=WinkNya"
 if /I "%~2"=="test" (
  set "entry=tests\checks.cpp"
  set "bin=QingFrameTests"
@@ -42,8 +42,8 @@ cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src
 if errorlevel 1 goto :failed
 set "media=%~3"
 if not defined media set "media=%cd%\build\media"
-if exist "%media%\FrayvuMedia.dll" (
- copy /Y "%media%\FrayvuMedia.dll" "%obj%\FrayvuMedia.dll" >nul || goto :failed
+if exist "%media%\WinkNyaMedia.dll" (
+ copy /Y "%media%\WinkNyaMedia.dll" "%obj%\WinkNyaMedia.dll" >nul || goto :failed
  copy /Y "%media%\ThirdParty.txt" "%obj%\ThirdParty.txt" >nul || goto :failed
 ) else (
  echo H.264 only. Build the codec library before packaging or running codec tests.

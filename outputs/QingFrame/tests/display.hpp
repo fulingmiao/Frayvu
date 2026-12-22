@@ -221,10 +221,10 @@ void displayChecks(HINSTANCE instance) {
         auto feedbackIndex=app.hit({389,524});
         expect(feedbackIndex>=0 && app.hits[feedbackIndex].hint.find(L"GitHub")!=wstring::npos,L"feedback target at each DPI");
     }
-    const auto feedbackUrl=L"https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%201.9.0&title=%5BFrayvu%5D%20";
+    const auto feedbackUrl=L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.0&title=%5BWinkNya%5D%20";
     click(389,524);
-    expect(app.page==Page::Home && frayvu::feedback::lastDraft==feedbackUrl,L"recorder feedback draft, public constants only");
-    frayvu::feedback::lastDraft.clear();
+    expect(app.page==Page::Home && winknya::feedback::lastDraft==feedbackUrl,L"recorder feedback draft, public constants only");
+    winknya::feedback::lastDraft.clear();
     click(333,30);expect(app.page==Page::Settings && !app.settingsTab,L"recording tab");
     click(301,330);expect(app.page==Page::Encoding,L"codec panel");
     click(223,118);click(356,248);
@@ -247,7 +247,7 @@ void displayChecks(HINSTANCE instance) {
     click(333,30);app.select(1);expect(!app.canvas.dark,L"light theme");
     click(365,88);expect(app.settingsTab==2,L"general tab");
     click(377,492);
-    expect(app.page==Page::Settings && frayvu::feedback::lastDraft==feedbackUrl,L"general settings feedback draft");
+    expect(app.page==Page::Settings && winknya::feedback::lastDraft==feedbackUrl,L"general settings feedback draft");
     logLine(L"Recorder feedback at 8 DPI transitions, home and settings, draft only, passed");
     click(270,217);expect(app.page==Page::Storage && app.opt.storage==0,L"storage settings");
     click(220,195);SendMessageW(win,WM_TIMER,4,0);

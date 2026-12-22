@@ -1,5 +1,5 @@
 #pragma once
-// Frayvu's own camera estimator, adapted for a small live luma surface.
+// WinkNya's own camera estimator, adapted for a small live luma surface.
 #include "common.hpp"
 #include <emmintrin.h>
 

@@ -106,10 +106,10 @@ struct Pattern{
     }
     Pattern(Size s){
         auto app=GetModuleHandleW(nullptr);
-        WNDCLASSW wc{};wc.lpszClassName=L"FrayvuLive.Test.Pattern";wc.hInstance=app;
+        WNDCLASSW wc{};wc.lpszClassName=L"WinkNyaLive.Test.Pattern";wc.hInstance=app;
         wc.lpfnWndProc=DefWindowProcW;
         RegisterClassW(&wc);
-        h=CreateWindowExW(0,wc.lpszClassName,L"Frayvu Live · 本地捕获自测",framed?WS_OVERLAPPEDWINDOW:WS_POPUP,
+        h=CreateWindowExW(0,wc.lpszClassName,L"WinkNya Live · 本地捕获自测",framed?WS_OVERLAPPEDWINDOW:WS_POPUP,
             16,24,s.w,s.h,nullptr,nullptr,app,nullptr);
         expect(h!=nullptr,L"创建测试源失败");
         prepare(s);pump();

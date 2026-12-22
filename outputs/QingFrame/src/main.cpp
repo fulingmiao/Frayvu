@@ -32,5 +32,5 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         if (args) LocalFree(args);
         App app(instance);
         return app.run(show,open);
-    } catch (...) { MessageBoxW(nullptr,qf::describe().c_str(),L"Frayvu",MB_ICONERROR);return 1; }
+    } catch (...) { MessageBoxW(nullptr,qf::describe().c_str(),L"WinkNya",MB_ICONERROR);return 1; }
 }

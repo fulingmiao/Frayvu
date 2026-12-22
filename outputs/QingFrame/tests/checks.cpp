@@ -42,7 +42,7 @@ LRESULT CALLBACK fixtureProc(HWND h,UINT m,WPARAM wp,LPARAM lp) {
         HFONT font=CreateFontW(-24,0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
         auto base=SelectObject(dc,font);
         SetTextColor(dc,RGB(235,255,250)); SetBkMode(dc,TRANSPARENT);
-        wstring title=L"Frayvu    /    "+to_wstring(msNow)+L" ms";
+        wstring title=L"WinkNya    /    "+to_wstring(msNow)+L" ms";
         RECT label{28,252,r.right-28,320};
         DrawTextW(dc,title.c_str(),-1,&label,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
         SelectObject(dc,base); DeleteObject(font);
@@ -477,7 +477,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     RegisterClassW(&c);
     bool workflow=wstring(args)==L"workflow";
     bool extended=wstring(args)==L"endurance";
-    HWND h=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,c.lpszClassName,L"Frayvu  ·  动态测试图",WS_POPUP,
+    HWND h=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,c.lpszClassName,L"WinkNya  ·  动态测试图",WS_POPUP,
         54,100,workflow?1920:(extended||lesson)?1280:768,workflow?1080:(extended||lesson)?720:432,nullptr,nullptr,instance,nullptr);
     DWORD corner=1;
     DwmSetWindowAttribute(h,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof corner);

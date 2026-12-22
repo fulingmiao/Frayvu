@@ -160,12 +160,13 @@ void App::createWindow() {
     wc.style=CS_DBLCLKS;
     wc.hInstance=instance;
     wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
-    wc.hIconSm=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,16,16,LR_SHARED));
+    wc.hIconSm=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,
+                                            GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     wc.lpfnWndProc=proc;wc.lpszClassName=className;
     RegisterClassExW(&wc);
     DWORD style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    hwnd=CreateWindowExW(WS_EX_APPWINDOW,className,L"Frayvu",style,0,0,int(W),int(H),
+    hwnd=CreateWindowExW(WS_EX_APPWINDOW,className,L"WinkNya",style,0,0,int(W),int(H),
         nullptr,nullptr,instance,this);
     if (!hwnd) fail(L"无法创建主窗口。",HRESULT_FROM_WIN32(GetLastError()));
     dpi=float(useDpi(GetDpiForWindow(hwnd),MonitorFromWindow(hwnd,MONITOR_DEFAULTTOPRIMARY),true));
@@ -456,7 +457,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(page==Page::BoardDesk){leaveBoard();return 0;}
         if(active) {stop();return 0;}
         if(page==Page::Exporting && job) {
-            if (MessageBoxW(hwnd,L"要取消导出并退出 Frayvu吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
+            if (MessageBoxW(hwnd,L"要取消导出并退出 WinkNya 吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
                 exiting=true;
                 if(job) job->cancel=true;
                 else DestroyWindow(hwnd);
@@ -525,12 +526,12 @@ void App::snapshots(const fs::path& dir) {
     };
     opt=Options{};opt.studio=true;opt.editCursor=true;opt.ripple=false;
     canvas.dark=false;
-    opt.folder=L"C:\\Videos\\Frayvu";
+    opt.folder=L"C:\\Videos\\WinkNya";
     keys.fill(true);
     enter(Page::Home);
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
     auto baseFolder=opt.folder;
-    opt.folder=L"C:\\Videos\\Frayvu\\课程录制与演示素材示例\\第十二单元超长文件夹名称检查";
+    opt.folder=L"C:\\Videos\\WinkNya\\课程录制与演示素材示例\\第十二单元超长文件夹名称检查";
     cursor={390,525};render(L"feedbackLong",1);
     opt.folder=baseFolder;cursor={-100,-100};
     enter(Page::Error);failure=L"保存位置暂时不可用，请重新选择文件夹。";
@@ -554,7 +555,7 @@ void App::snapshots(const fs::path& dir) {
     opt.autoSmooth=false;
     enter(Page::Home);
     opt.maxSide=0;opt.countdown=0;opt.mic=true;opt.camera=true;
-    target.mode=Mode::Window;target.title=L"用于验证超长标题的演示窗口 — Frayvu";
+    target.mode=Mode::Window;target.title=L"用于验证超长标题的演示窗口 — WinkNya";
     render(L"long");
     cursor={-100,-100};enter(Page::Settings);render(L"settings");render(L"settings100",1);
     openEncoding();render(L"encoding",1);opt.exportCodec=2;
@@ -599,7 +600,7 @@ void App::snapshots(const fs::path& dir) {
     auto p=opt.folder/L"tone-device.mp4";
     if (fs::exists(p)) {
         file(p);
-        opt.folder=L"C:\\Videos\\Frayvu";cursor={-100,-100};
+        opt.folder=L"C:\\Videos\\WinkNya";cursor={-100,-100};
         onResult=true;render(L"result");canvas.dark=true;render(L"resultDark",1);canvas.dark=false;
         auto sample=clip;
         for (const auto& candidate:history) {
@@ -645,7 +646,7 @@ void App::snapshots(const fs::path& dir) {
         enter(Page::Home);file(demo);
         desk={};desk.range=clip.duration;desk.source=clip.file;
         loadProject(clip,desk.data);
-        opt.folder=L"C:\\Videos\\Frayvu";
+        opt.folder=L"C:\\Videos\\WinkNya";
         previewTime=1250*ms;
         preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
         desk.selected=0;indexEvents();enter(Page::Studio);cursor={-100,-100};

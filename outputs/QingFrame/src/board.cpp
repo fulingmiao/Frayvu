@@ -240,13 +240,13 @@ void App::leaveBoard() {
     if(int n=sketch.otherChanges()) {
         blocked=true;
         wstring warning=L"另有 "+to_wstring(n)+L" 页批注未保存。要返回逐页保存吗？选“否”会丢弃其他页的批注。";
-        int choice=MessageBoxW(hwnd,warning.c_str(),L"Frayvu 白板",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON1);
+        int choice=MessageBoxW(hwnd,warning.c_str(),L"WinkNya 白板",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON1);
         blocked=false;
         if(choice!=IDNO)return;
     }
     if(sketch.modified && sketch.hasInk()) {
         blocked=true;
-        int k=MessageBoxW(hwnd,L"关闭白板前，是否将当前板书保存为 PNG 图片？",L"Frayvu 白板",
+        int k=MessageBoxW(hwnd,L"关闭白板前，是否将当前板书保存为 PNG 图片？",L"WinkNya 白板",
             MB_YESNOCANCEL|MB_ICONQUESTION|MB_DEFBUTTON1);
         blocked=false;
         if(k==IDYES){boardFile();if(sketch.modified)return;}

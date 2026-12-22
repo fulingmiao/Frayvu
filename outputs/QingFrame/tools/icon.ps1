@@ -2,11 +2,15 @@
 # No external assets, no changes to the installed application.
 param(
     [string]$TestBinary,
-    [string]$Output
+    [string]$Output,
+    [switch]$Live
 )
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-if (!$Output) { $Output = Join-Path $project 'src\app.ico' }
+if (!$Output) {
+    $folder = if ($Live) { '..\FrayvuLive' } else { '.' }
+    $Output = Join-Path $project "$folder\src\app.ico"
+}
 $Output = [IO.Path]::GetFullPath($Output)
 if (!$TestBinary) {
     $build = Join-Path $project 'build\icon'
@@ -19,7 +23,8 @@ $path = Join-Path (Split-Path -Parent $binary) 'icon-output'
 $working = New-Item -ItemType Directory -Force -Path $path
 $process = Start-Process -FilePath $binary -ArgumentList 'icon' -WindowStyle Hidden -WorkingDirectory $working.FullName -Wait -PassThru
 if ($process.ExitCode) { throw "Icon renderer failed ($($process.ExitCode))" }
-$generated = Join-Path $path 'test-clips\icon\app.ico'
+$kind = if ($Live) { 'live-icon' } else { 'icon' }
+$generated = Join-Path $path "test-clips\$kind\app.ico"
 $sourceHash = (Get-FileHash -LiteralPath $generated).Hash
 if (!(Test-Path -LiteralPath $Output) -or (Get-FileHash -LiteralPath $Output).Hash -ne $sourceHash) {
     Copy-Item -LiteralPath $generated -Destination $Output

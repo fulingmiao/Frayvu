@@ -4,9 +4,10 @@ namespace live {
 namespace {
 #ifdef LIVE_TEST
 // See tests/test.cpp. Exercise persistence under a test-only volatile key.
-const wstring folder=L"Software\\FrayvuLive.Tests\\"+to_wstring(GetCurrentProcessId());
+const wstring folder=L"Software\\WinkNyaLive.Tests\\"+to_wstring(GetCurrentProcessId());
 constexpr auto lifetime=REG_OPTION_VOLATILE;
 #else
+// Profile IDs and this internal storage key stay stable across upgrades.
 const wstring folder=L"Software\\FrayvuLive\\Preferences";
 constexpr auto lifetime=REG_OPTION_NON_VOLATILE;
 #endif

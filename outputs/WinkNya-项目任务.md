@@ -1,4 +1,4 @@
-# Frayvu 项目任务交接
+# WinkNya 项目任务交接
 
 整理于 2026 年 12 月 22 日，来自对话「设计轻便易用的录屏软件」。在[仓库根目录](../README.md)继续开发，录屏版和实时补帧版共用一个 Git 仓库。
 
@@ -6,10 +6,10 @@
 
 | 工具 | 当前版本 | 开发与验证 | Windows x64 安装包 |
 | --- | --- | --- | --- |
-| Frayvu 录屏和剪辑 | `v1.9.0` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | [Frayvu-1.9.0-x64.msi](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.msi) |
-| Frayvu Live 实时补帧 | `live-v1.2.0` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | [FrayvuLive-1.2.0-x64.msi](https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.msi) |
+| WinkNya 录屏和剪辑 | `v1.10.0` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | [WinkNya-1.10.0-x64.msi](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-x64.msi) |
+| WinkNya Live 实时补帧 | `live-v1.3.0` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | [WinkNyaLive-1.3.0-x64.msi](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.0/WinkNyaLive-1.3.0-x64.msi) |
 
-开发分支 `codex/frayvu-design` 的验收版本已同步到 [GitHub 主分支](https://github.com/fulingmiao/Frayvu/tree/main)。仓库和反馈均为公开。发布目录的 `Frayvu-版本历史-v1.9.0.bundle` 可还原 Git 历史，[Frayvu-1.9.0-source.zip](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.zip) 包含编解码依赖源码。两个安装包和对应的校验文件已通过 [GitHub Releases](https://github.com/fulingmiao/Frayvu/releases) 发布。原始录屏、工程和 Git 备份仅保存在本机。
+更名和界面更新见 [GitHub 主分支](https://github.com/fulingmiao/WinkNya/tree/main)。仓库和反馈均为公开。发布目录的 `WinkNya-版本历史-v1.10.0.bundle` 可还原 Git 历史，[WinkNya-1.10.0-source.zip](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-source.zip) 包含编解码依赖源码。两个安装包和对应的校验文件已通过 [GitHub Releases](https://github.com/fulingmiao/WinkNya/releases) 发布。原始录屏、工程和 Git 备份仅保存在本机。
 
 ## 用户确认的方向
 
@@ -20,11 +20,13 @@
 
 ## 已实现
 
+- 原 Frayvu 现名 **WinkNya**。两款程序共用[眨眼猫图标](FrayvuLive/src/brand.hpp)。录屏版沿用原有偏好、保存位置和旧版工程，Live 沿用既有应用配置。
+
 - 全屏、窗口、区域录制，独立白板与屏幕画笔，白板可导入图片、PPT、Word 和 PDF。开始与停止键可分别调整。
 - 录后选择放大时间、鼠标图案、点击效果和背景，支持自定义指针和画面布局。具体入口见[使用说明](使用说明.md)。
 - 录屏按方式、内容和开录日期归档，原片、工程和衍生副本默认放在一起。可设置固定主题、隐藏内容名或恢复平铺。旧文件保留原位。主要逻辑在 [storage.cpp](QingFrame/src/storage.cpp)，回归用例在 [storage.hpp](QingFrame/tests/storage.hpp)。
 - 录制与导出可分别选择 H.264、HEVC、AV1。录后补帧已接入 Live 1.1 的运动估计。Live 支持目标帧率、倍率和补帧显卡选择。
-- 录屏版新增四种模式插画，白板保持独立。实时补帧版跟随系统主题。两款应用可直接打开[公开反馈表单](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml)。版本和链接由 [feedback.hpp](FrayvuLive/src/feedback.hpp) 管理，表单位于 [feedback.yml](../.github/ISSUE_TEMPLATE/feedback.yml)。
+- 录屏版新增四种模式插画，白板保持独立。实时补帧版跟随系统主题。两款应用可直接打开[公开反馈表单](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml)。版本和链接由 [feedback.hpp](FrayvuLive/src/feedback.hpp) 管理，表单位于 [feedback.yml](../.github/ISSUE_TEMPLATE/feedback.yml)。
 
 ## 待验证与可继续改进
 
