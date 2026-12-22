@@ -36,6 +36,8 @@ public static class InspectLiveMsi
      Console.Write(" OS "+Read(h,"OSBUILD")+" x64 "+Read(h,"VersionNT64")+"  v"+Read(h,"ProductVersion")+" ");
      if(!Read(h,"INSTALLFOLDER").EndsWith(@"\Frayvu Live\") || Read(h,"INSTALLFOLDER")!=Read(h,"ARPINSTALLLOCATION"))
         throw new Exception("Unexpected install folder");
+     if(Read(h,"ProductVersion")!="1.2.0" || Read(h,"ProductCode")!="{89278286-D789-4D41-AF51-3D10E5633745}")
+        throw new Exception("Unexpected version or product code");
      if(Read(h,"ProductName")!="Frayvu Live" || Read(h,"UpgradeCode")!="{F0F82099-0765-451A-B44E-B6279E4FC28E}")
         throw new Exception("Unexpected product identity");
      Console.Write("folder ok  ");

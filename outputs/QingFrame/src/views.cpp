@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "media.hpp"
+#include "../../FrayvuLive/src/feedback.hpp"
 namespace qf {
 namespace {
 constexpr float pad=22, panel=W-pad*2, rowH=48;
@@ -138,6 +139,16 @@ void App::systemButtons(Action close) {
     }
     if(close)iconButton({r-35,14,34,35},Mark::Close,L"取消并返回",std::move(close),18,true);
     else iconButton({r-35,14,34,35},Mark::Close,L"关闭",[this]{SendMessageW(hwnd,WM_CLOSE,0,0);},18,true);
+}
+void App::feedbackLink(Box b) {
+    bool hot=link(b,L"打开 GitHub 反馈表单，提交后公开可见",[this]{
+        frayvu::feedback::open(hwnd,frayvu::feedback::Product::Recorder);
+    });
+    if(hot)canvas.box(b,10,ink::hover);
+    const auto tint=hot?ink::accent:ink::muted;
+    canvas.symbol(Mark::Feedback,b.cx()-31,b.cy()-9,18,tint);
+    canvas.text(L"反馈",{b.cx()-8,b.y,32,b.h},13,tint,550);
+    canvas.symbol(Mark::Arrow,b.cx()+21,b.cy()-7,13,tint);
 }
 void App::header(const wstring& title) {
     auto& c=canvas;
@@ -314,13 +325,14 @@ void App::home() {
         return;
     }
     auto path=shortPath(opt.folder);
-    float length=std::min(290.f,c.measure(path,13,450)+3.f);
-    Box dir{W*.5f-length*.5f-29,507,length+31,35};
+    float length=std::min(248.f,c.measure(path,13,450)+3.f);
+    Box dir{25,507,length+31,35};
     bool dirHot=link(dir,L"打开  "+opt.folder.wstring(),[this]{openFolder();});
     Color folderTint=dirHot?ink::accent:ink::muted;
     c.symbol(Mark::Folder,dir.x+3,516,17,folderTint);
     c.text(path,{dir.x+26,dir.y,length,dir.h},13,folderTint,450);
     iconButton({dir.right(),507,31,35},Mark::Drop,L"更改保存位置",[this]{changeFolder();},15);
+    feedbackLink({347,507,85,35});
 }
 
 void App::group(float y,int n) {
@@ -557,7 +569,8 @@ void App::advanced() {
     row(Mark::Lock,381,L"锁屏时停止并保存",L"",[this]{opt.stopOnLock=!opt.stopOnLock;store();},&opt.stopOnLock);
     canvas.symbol(Mark::Logo,37,478,29,ink::accent);
     canvas.text(L"Frayvu",{78,475,155,34},15,ink::title,650);
-    canvas.text(L"v1.8.0",{306,475,108,34},13,ink::muted,450,right);
+    canvas.text(wstring(L"v")+frayvu::feedback::recorderVersion,{149,475,110,34},13,ink::muted,450);
+    feedbackLink({338,475,85,35});
 }
 void App::shortcuts() {
     header(L"全局快捷键");
@@ -1105,6 +1118,7 @@ void App::progress() {
 }
 void App::error() {
     header(L"操作未完成");
+    feedbackLink({268,14,85,35});
     canvas.card({22,79,410,326});
     canvas.symbol(Mark::Info,205,115,44,0xd47a4b);
     canvas.text(failure,{44,169,366,204},14,ink::text,450,center,true);

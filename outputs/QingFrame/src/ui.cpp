@@ -506,7 +506,7 @@ void App::snapshots(const fs::path& dir) {
         // never show green application chrome in either appearance.
         const wstring view=name;
         if(view==L"home" || view==L"dark" || view==L"100" || view==L"125" || view==L"200" ||
-           view==L"dark100" || view==L"long" || view.starts_with(L"boardHome") ||
+           view==L"dark100" || view==L"long" || view.starts_with(L"feedback") || view.starts_with(L"boardHome") ||
            view.starts_with(L"areaHome") || view.starts_with(L"windowHome") ||
            view.starts_with(L"boardSwitch") || view==L"bar" || view==L"barHint" ||
            view==L"barDark" || view==L"barPause" || view==L"barMic" || view==L"barQuiet" ||
@@ -529,6 +529,12 @@ void App::snapshots(const fs::path& dir) {
     keys.fill(true);
     enter(Page::Home);
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
+    auto baseFolder=opt.folder;
+    opt.folder=L"C:\\Videos\\Frayvu\\课程录制与演示素材示例\\第十二单元超长文件夹名称检查";
+    cursor={390,525};render(L"feedbackLong",1);
+    opt.folder=baseFolder;cursor={-100,-100};
+    enter(Page::Error);failure=L"保存位置暂时不可用，请重新选择文件夹。";
+    render(L"feedbackError",1);failure.clear();enter(Page::Home);
     keys[RecordStart]=keys[RecordStop]=false;
     toast=shortcutConflict();render(L"shortcutNotice",1);toast.clear();keys.fill(true);
     canvas.dark=true;render(L"dark");render(L"dark100",1);canvas.dark=false;

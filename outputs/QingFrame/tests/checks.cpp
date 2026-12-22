@@ -3,6 +3,7 @@
 #include <imm.h>
 #pragma comment(lib,"imm32.lib")
 #include "ui.hpp"
+#include "../../FrayvuLive/src/feedback.hpp"
 #include <fstream>
 #include <sstream>
 #include <iomanip>

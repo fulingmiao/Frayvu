@@ -331,6 +331,7 @@ struct App {
     bool over(Box) const;
     bool link(Box,wstring,Action);
     void header(const wstring& title);
+    void feedbackLink(Box);
     void iconButton(Box,Mark,wstring,Action,float sz=19,bool alert=false);
     void button(Box,const wstring&,Action,bool primary=false,Mark icon=Mark::More,bool disabled=false);
     void row(float y,const wstring&,const wstring&,Action,bool* toggle=nullptr,bool arrow=true);

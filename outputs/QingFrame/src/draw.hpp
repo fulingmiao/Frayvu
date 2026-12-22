@@ -41,7 +41,7 @@ enum class Mark { Logo, Library, Settings, Minus, Close, Back, Folder, Next, Dro
     Speaker, SpeakerOff, Microphone, MicOff, Camera, CameraOff, Timer, Quality, Cursor, Screenshot, Record,
     Play, Pause, Stop, Check, Plus, Refresh, Copy, Edit, Pin, Hide, Grip, Keyboard, Bell, Clock, Search,
     Arrow, Video, Image, Crop, Link, Send, Info, Color, Focus, Audio, More, Volume, Escape, Up, Down, Theme, Sun, Moon, Expand, Restore, Undo, Redo, Layers, Save, Eye, Build, ZoomOut,
-    Pen, Marker, Erase, RectTool, OvalTool, Board, Trash, Speed, Aperture, Lock, Device, QualityBars, Chip, Spark };
+    Pen, Marker, Erase, RectTool, OvalTool, Board, Trash, Speed, Aperture, Lock, Device, QualityBars, Chip, Spark, Feedback };
 enum class Align { Left, Center, Right };
 class Canvas {
     com_ptr<ID2D1Factory> factory;

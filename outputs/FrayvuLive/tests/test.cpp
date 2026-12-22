@@ -23,6 +23,14 @@ void panel(Painter& paint,const Page& page,int dpi,const wchar_t* stem){
     AtExit release{[&]{SelectObject(dc,old);DeleteObject(bmp);}};
     paint.draw(dc,{0,0,w,h},page);
     GdiFlush();
+    const auto pixels=static_cast<const BYTE*>(data);
+    test((pixels[2]<100)==page.dark,L"主题背景错误");
+    // The app palette contains no video or user-selected swatches.
+    for(int i=0;i<w*h;i++) {
+        auto pixel=pixels+i*4;
+        if(pixel[1]>pixel[2]+10 && pixel[1]>pixel[0]+3 && pixel[1]>50)
+            fail((wstring(stem)+L" 控件颜色偏绿 "+to_wstring(i%w)+L","+to_wstring(i/w)).c_str());
+    }
     int n=0;
     for(auto& target:paint.controls){
         auto r=target.box;
@@ -37,6 +45,10 @@ void panel(Painter& paint,const Page& page,int dpi,const wchar_t* stem){
         n++;
     }
     test(n>0,L"预览中无控件");
+    if(page.left || page.active)
+        test(!paint.item(Act::Feedback),L"实时补帧和倒计时期间不显示反馈入口");
+    else
+        test(paint.locate(404,35)==Act::Feedback,L"反馈入口不可点击");
     com_ptr<IWICImagingFactory> fac;
     check_hresult(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(fac.put())));
     auto dest=std::filesystem::absolute(wstring(stem)+L".png");
@@ -64,9 +76,18 @@ void ui(){
     Page page;
     page.refresh=240;
     panel(p,page,96,L"home");
+    const auto styleCount=p.styles.size();
     panel(p,page,144,L"home150");
+    panel(p,page,120,L"home125");
+    panel(p,page,192,L"home200");
+    test(styleCount==p.styles.size(),L"缩放时重复创建字体");
+    page.dark=true;panel(p,page,96,L"home-dark");panel(p,page,144,L"home-dark150");page.dark=false;
+    page.focus=Act::Choose;page.hover=Act::Choose;panel(p,page,96,L"home-hover");
+    page.focus=Act::Feedback;page.hover=Act::Feedback;panel(p,page,96,L"feedback-hover");
+    page.focus=Act::None;page.hover=Act::None;
     page.section=1;
     panel(p,page,96,L"settings");
+    page.dark=true;panel(p,page,96,L"settings-dark");page.dark=false;
     page.o.adapter=1;page.adapterName=L"NVIDIA GeForce RTX 3070 Ti Laptop GPU";
     panel(p,page,96,L"gpu-nvidia");
     page.adapterName=L"AMD Radeon(TM) Graphics";
@@ -75,16 +96,23 @@ void ui(){
     panel(p,page,96,L"gpu-missing");
     page.o.perApp=true;page.hasProfile=true;page.o.mods=MOD_CONTROL|MOD_ALT|MOD_SHIFT;page.o.key=VK_INSERT;
     panel(p,page,96,L"long-key");
+    { auto hotkeyPage=page;
+      hotkeyPage.section=0;hotkeyPage.specific=true;hotkeyPage.title=L"窗口预览";
+      panel(p,hotkeyPage,96,L"long-key-home"); }
     page.captureKey=true;page.alert=true;page.message=L"正在等待按键，按 Esc 取消";
     panel(p,page,120,L"settings125");
     page={};page.section=2;
     panel(p,page,96,L"help");
+    page.dark=true;panel(p,page,144,L"help-dark");
     page={};
     page.o.target=144;page.o.quality=Quality::Fast;page.refresh=144;page.specific=true;
     page.title=L"示例窗口  /  Flight simulator  ·  Borderless  2560 × 1440  |  Very long window title";page.hasProfile=true;
     panel(p,page,96,L"target");
+    page.hover=Act::Choose;panel(p,page,96,L"target-hover");page.hover=Act::None;
+    page.dark=true;panel(p,page,96,L"target-dark");page.dark=false;
     page.active=true;page.r.source=30;page.r.output=60;page.o.target=0;
     panel(p,page,96,L"running");
+    page.dark=true;panel(p,page,96,L"running-dark");page.dark=false;
     page.active=false;page.left=3;page.specific=false;page.title.clear();
     panel(p,page,96,L"countdown");
     page={};page.refresh=240;page.lastValid=true;page.message=L"已停止实时补帧   ·   平均 30 → 60 FPS   ·   生成 217 帧";
@@ -94,9 +122,11 @@ void ui(){
     r.totalFrames=220;r.presents=437;r.generated=217;r.cameras=40;r.cuts=1;
     r.gpu=L"NVIDIA GeForce RTX 3070 Ti Laptop GPU";
     panel(p,page,96,L"report");
+    page.dark=true;panel(p,page,96,L"report-dark");page.dark=false;
     r.adapterFallback=true;panel(p,page,96,L"report-fallback");r.adapterFallback=false;
     r.goal=480;r.skipped=65;r.late=100;r.everReduced=true;r.gpu+=L" / another longer GPU identification string";
     panel(p,page,144,L"report150");
+    page.r.seconds=.2;panel(p,page,120,L"report-short");
 }
 void options(){
     wstring path=L"Software\\FrayvuLive.Tests\\"+to_wstring(GetCurrentProcessId());

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$CompilerFolder,
     [string]$Exe,
     [string]$Output,
-    [string]$Version='1.8.0'
+    [string]$Version='1.9.0'
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot

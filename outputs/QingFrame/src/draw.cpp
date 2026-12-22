@@ -363,6 +363,11 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     case Mark::Keyboard:
         rect(2,5,20,14);bar(8,15.5f,16,15.5f);
         for(float u=6;u<20;u+=4) {dot(u,9,1,c);dot(u,12,1,c);}break;
+    case Mark::Feedback:
+        wire({{6,4},{18,4},{20,5},{21,7},{21,15},{20,17},{18,18},{11,18},
+              {6,21},{6,18},{4,17},{3,15},{3,7},{4,5},{6,4}});
+        for(float i:{8.f,12.f,16.f})dot(i,11,1.12f,c);
+        break;
     case Mark::Send:
         wire({{5,14},{5,20},{19,20},{19,14}});wire({{6.5f,8.5f},{12,3},{17.5f,8.5f}});bar(12,3,12,15.5f);break;
     case Mark::Arrow:wire({{7,5},{19,5},{19,17}});bar(19,5,5,19);break;

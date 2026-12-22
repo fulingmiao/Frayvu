@@ -3,17 +3,19 @@
 #include "session.hpp"
 #include <d2d1.h>
 #include <dwrite.h>
+#include <map>
+#include <tuple>
 namespace live {
 enum class Act:int {
     None,Options,Help,Back,Choose,Fixed,Target,X2,X3,X4,Fps,Adaptive,Fast,Fine,
-    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report,Gpu
+    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report,Gpu,Feedback
 };
 struct Hit{Act id;D2D1_RECT_F box;wstring name;};
 struct Page {
     int section{};
     int left{};
     int refresh=60;
-    bool captureKey{},keyOk{true},specific{},hasProfile{},active{},lastValid{},alert{};
+    bool dark{},captureKey{},keyOk{true},specific{},hasProfile{},active{},lastValid{},alert{};
     Options o;
     Result r;
     wstring title,message,adapterName;
@@ -25,7 +27,9 @@ struct Painter {
     com_ptr<IDWriteFactory> fonts;
     com_ptr<ID2D1DCRenderTarget> canvas;
     com_ptr<ID2D1SolidColorBrush> ink;
-    com_ptr<IDWriteInlineObject> ellipsis;
+    // Cache the fixed set of text styles for the panel, never window titles or data.
+    using FontKey=std::tuple<int,int,int,bool,wstring>;
+    std::map<FontKey,com_ptr<IDWriteTextFormat>> styles;
     vector<Hit> controls;
     void init();
     void draw(HDC dc,RECT client,const Page& state);

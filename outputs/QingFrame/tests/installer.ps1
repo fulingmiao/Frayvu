@@ -41,7 +41,7 @@ public static class InspectQfMsi
      Console.Write(" OS "+Read(h,"OSBUILD")+" x64 "+Read(h,"VersionNT64")+"  v"+Read(h,"ProductVersion")+" ");
      if(Read(h,"ProductName")!="Frayvu" || Read(h,"Manufacturer")!="Frayvu")throw new Exception("Product branding mismatch");
      if(Read(h,"UpgradeCode").ToUpperInvariant()!="{9AD1FDE2-F93F-4D55-81F7-167E98E8D51B}")throw new Exception("Broken legacy upgrade chain");
-     if(Read(h,"ProductVersion")!="1.8.0")throw new Exception("Product version mismatch");
+     if(Read(h,"ProductVersion")!="1.9.0")throw new Exception("Product version mismatch");
      if(!Read(h,"INSTALLFOLDER").EndsWith(@"\Frayvu\") || Read(h,"INSTALLFOLDER")!=Read(h,"ARPINSTALLLOCATION"))throw new Exception("Unexpected path");
      if(!String.IsNullOrEmpty(Read(h,"ALLUSERS")))throw new Exception("User scope expected");
      foreach(var key in new[]{"App","StartEntry","DeskEntry"}) {

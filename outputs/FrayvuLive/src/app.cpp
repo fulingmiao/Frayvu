@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "feedback.hpp"
 #include "gpu.hpp"
 #include <shellapi.h>
 #include <clocale>
@@ -299,6 +300,10 @@ class App{
         if(act==Act::None)return;
         if(act==Act::Go){request();return;}
         if(job || armed)return;
+        if(act==Act::Feedback){
+            frayvu::feedback::open(h,frayvu::feedback::Product::Live);
+            return;
+        }
         if(act!=Act::Key)page.captureKey=false;
         POINT anchor{};
         if(auto item=paint.item(act)){
@@ -441,17 +446,28 @@ class App{
         if(globalId)UnregisterHotKey(h,globalId);
         globalId=0;
     }
+    void syncAppearance(){
+        DWORD light=1,bytes=sizeof(light);
+        if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                       L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&bytes)!=ERROR_SUCCESS)light=1;
+        page.dark=light==0;
+        BOOL dark=page.dark;
+        DwmSetWindowAttribute(h,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof dark);
+        COLORREF title=page.dark?RGB(20,33,52):RGB(249,251,255);
+        DwmSetWindowAttribute(h,DWMWA_CAPTION_COLOR,&title,sizeof title);
+    }
     LRESULT dispatch(UINT msg,WPARAM wp,LPARAM lp){
         switch(msg){
         case WM_CREATE:{
             defaults=loadOptions();changeProfile({});
             setKey(defaults.mods,defaults.key);
             page.keyOk=globalId!=0;
-            BOOL light=FALSE;DwmSetWindowAttribute(h,20,&light,sizeof light);
+            syncAppearance();
             int corner=2;DwmSetWindowAttribute(h,33,&corner,sizeof corner);
-            COLORREF title=RGB(245,247,251);DwmSetWindowAttribute(h,35,&title,sizeof title);
             return 0;
         }
+        case WM_SETTINGCHANGE:case WM_THEMECHANGED:
+            syncAppearance();redraw();break;
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{
             PAINTSTRUCT ps{};
@@ -571,6 +587,14 @@ public:
         auto command=[&](UINT m,WPARAM w){return SendMessageW(window,m,w,0);};
         auto confirm=[](bool condition,const wchar_t* why){if(!condition)fail(why);};
         confirm(page.section==0 && !IsWindowVisible(window),L"窗口初始状态");
+        action(Act::Feedback);
+        confirm(page.section==0 && !job && !armed && frayvu::feedback::lastDraft==
+            L"https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20",
+            L"反馈草稿地址错误");
+        frayvu::feedback::lastDraft.clear();
+        const bool initialTheme=page.dark;
+        page.dark=!initialTheme;command(WM_THEMECHANGED,0);
+        confirm(page.dark==initialTheme && page.section==0,L"系统外观切换未生效");
         if(!globalId){
             for(int key=VK_F1;key<=VK_F11 && !globalId;key++)setKey(seed.mods,key);
         }
@@ -622,6 +646,8 @@ public:
         confirm(page.section==0,L"帮助页返回");
         command(WM_KEYDOWN,VK_RETURN);
         confirm(armed && page.left==page.o.delay && escape,L"启动倒计时");
+        action(Act::Feedback);
+        confirm(frayvu::feedback::lastDraft.empty() && armed,L"倒计时中不应打开浏览器");
         action(Act::X2);
         confirm(page.o.multiplier==3,L"倒计时中选项发生更改");
         command(WM_HOTKEY,hotEscape);
