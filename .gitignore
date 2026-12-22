@@ -1,9 +1,12 @@
-# Source trees and the user guide belong to Git. Keep release binaries local.
+# Track both applications, their documentation and the project handoff.
 /work/
 /outputs/*
 !/outputs/QingFrame/
 !/outputs/FrayvuLive/
 !/outputs/使用说明.md
+!/outputs/Frayvu-项目任务.md
+
+# Local builds and development tools
 **/.vs/
 **/.cache/
 **/__pycache__/
@@ -28,8 +31,22 @@
 *.wixobj
 *.bundle
 *.zip
-*.mp4
-*.mov
-*.qfz
 *.log
 *.tmp
+
+# Private recordings, editing projects and raw benchmark frames
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.qfz
+*.qfp
+*.bgra
+*.yuv
+*.raw
+
+# Local configuration and code signing keys
+.env
+.env.local
+*.pfx
+*.p12

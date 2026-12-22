@@ -1,5 +1,9 @@
 # Frayvu
 
+[项目任务与进度](outputs/Frayvu-项目任务.md) · [录屏版](outputs/QingFrame/README.md) · [实时补帧版](outputs/FrayvuLive/README.md)
+
+两个应用共用根目录的 Git 仓库。源码、构建脚本、测试、使用说明和任务清单随提交保存。安装包、私人录屏、原始测试素材和 `work/` 下的临时文件留在本机。新增源码请放在对应应用目录内。
+
 ## Frayvu Live　实时窗口补帧
 
 [使用与构建](outputs/FrayvuLive/README.md) · [验证记录](outputs/FrayvuLive/docs/验证记录.md) · [1.1.0 Windows x64 安装包](outputs/FrayvuLive-1.1.0-x64.msi) · [互动对照](outputs/实测/FrayvuLive-1.1.0-实测/画面对照.html) · [逐帧实测](outputs/实测/FrayvuLive-1.1.0-实测/验证结果.html)
