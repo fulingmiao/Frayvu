@@ -105,11 +105,13 @@ void App::button(Box b,const wstring& label,Action fn,bool primary,Mark icon,boo
     bool hot=!disabled && link(b,label,std::move(fn));
     bool down=hot && pressed==int(hits.size())-1;
     if (primary) {
-        canvas.box(b,11,disabled?ink::track:hot?ink::primaryHot:ink::primary);
-        if(down)canvas.box(b,11,0x000000,.14f);
+        const float radius=b.h>=44?14.f:11.f;
+        if(disabled)canvas.box(b,radius,ink::track);
+        else canvas.action(b,radius,hot,down);
     } else {
-        canvas.card(b,11,disabled?ink::inset:down?ink::hint:hot?ink::hoverSoft:ink::paper);
-        if(hot)canvas.stroke(b.inset(.5f),10,ink::selection);
+        const float radius=b.h>=44?14.f:11.f;
+        canvas.card(b,radius,disabled?ink::inset:down?ink::hint:hot?ink::hoverSoft:ink::paper);
+        if(hot)canvas.stroke(b.inset(.5f),radius-.5f,ink::selection);
     }
     auto tint=disabled?ink::faint:primary?ink::onPrimary:hot?ink::accent:ink::text;
     bool hasIcon=icon!=Mark::More;
@@ -140,13 +142,13 @@ void App::systemButtons(Action close) {
 void App::header(const wstring& title) {
     auto& c=canvas;
     if (page==Page::Home) {
-        c.symbol(Mark::Logo,25,18,28,ink::accent);
-        c.text(L"Frayvu",{63,11,111,40},21,ink::title,700);
+        c.symbol(Mark::Logo,22,16,31,ink::accent);
+        c.text(L"Frayvu",{63,9,115,43},22,ink::title,700);
         Box flow{186,15,76,34};
         bool hot=link(flow,L"选择本地 MP4 和补帧目标",[this]{auto p=pickVideo(hwnd); if (!p.empty()) {file(p); if (page==Page::Result) smooth();}});
-        c.box(flow,17,hot?ink::selection:ink::hint);
+        c.box(flow,11,hot?ink::selection:ink::hint);
         c.symbol(Mark::Build,199,23,18,ink::accent);
-        c.text(L"补帧",{222,15,36,34},13.5f,ink::text,600);
+        c.text(L"补帧",{222,15,36,34},13.5f,ink::accent,600);
         iconButton({272,14,36,36},Mark::Library,L"最近文件",[this]{library();},20);
         iconButton({316,14,36,36},Mark::Settings,L"录制设置和外观",[this]{enter(Page::Settings);},20);
     } else {
@@ -167,39 +169,41 @@ void App::header(const wstring& title) {
     systemButtons();
 }
 void App::homeScene() {
-    auto& c=canvas;c.landscape(scene);
+    auto& c=canvas;
     const bool full=target.mode==Mode::Display,win=target.mode==Mode::Window;
+    c.illustration(scene,full?Mark::Display:win?Mark::Window:Mark::Region);
     wstring name=full||win?target.title:L"自定义区域";
     wstring description=full?(target.primary?L"主屏幕":L"扩展屏幕"):win?L"单个窗口":L"已框选";
     bool hot=link(scene,win?name:full?L"选择显示器":L"重新框选录制区域",[this]{
         if (target.mode==Mode::Display) monitors(scene);
         else if(target.mode==Mode::Window) listWindows(); else launchPicker();
     });
-    if (hot) c.stroke(scene.inset(.8f),15,ink::active,1.5f,.85f);
-    float size=win?17.5f:21;
+    if (hot) c.stroke(scene.inset(.8f),17.2f,ink::active,1.5f,.85f);
+    float size=win?18.f:22.f;
     float nameW=std::min(185.f,c.measure(name,size,650)+3);
-    c.text(name,{42,140,nameW,36},size,{0x000000,0xffffff},650);
+    c.text(name,{42,141,nameW,36},size,ink::title,675);
     c.symbol(win?Mark::Next:full?Mark::Drop:Mark::Refresh,48+nameW,150,16,ink::accent);
     c.text(description+L"   ·   "+dimsText(target.size()),{42,174,210,26},13,{0x3c536e,0xcdddf5},500);
     auto hint=opt.reviewFirst()?L"录后选择  ·  保留指针轨迹":opt.studio?L"精简生成  ·  保留指针轨迹":
         opt.follow?L"实时放大  ·  直接写入视频":L"直接录制  ·  不存指针轨迹";
-    Box state{40,207,c.measure(hint,12.4f,550)+37,30};
+    Box state{40,210,c.measure(hint,12.5f,500)+36,32};
     bool overMode=link(state,L"选择录制方式，录后可改放大时间和鼠标图案",[this,state]{recordingModes(state);});
-    c.box(state,9,{0xffffff,0x234362},overMode?1.f:.85f);
-    c.stroke(state.inset(.5f),8.5f,overMode?ink::active:Color{0xc9def4,0x456589},1,overMode?.95f:.64f);
-    c.text(hint,{50,207,state.w-28,30},12.4f,ink::text,550);
-    c.symbol(Mark::Drop,state.right()-21,215,14,ink::accent);
+    c.box(state.offset(0,1.2f),10,ink::shadow,.08f);
+    c.box(state,10,{0xffffff,0x25496d},overMode?1.f:.94f);
+    c.stroke(state.inset(.5f),9.5f,overMode?ink::active:Color{0xc5defa,0x51749b},1,overMode?.95f:.6f);
+    c.text(hint,{50,210,state.w-28,32},12.5f,ink::text,500);
+    c.symbol(Mark::Drop,state.right()-22,219,14,ink::accent);
 }
 void App::home() {
     auto& c=canvas;
-    c.gradient(frame,0,ink::paper,Color{0xf8fbff,0x141e2c},true);
+    c.gradient(frame,0,{0xffffff,0x182538},{0xf5f9ff,0x101a2b},true);
     header(L"");
     constexpr Mark icons[]={Mark::Display,Mark::Window,Mark::Region,Mark::Board};
     constexpr const wchar_t* modesText[]={L"全屏",L"窗口",L"区域",L"白板"};
     constexpr const wchar_t* help[]={L"录制一块显示器",L"选择单个窗口",L"拖动鼠标框选区域",L"独立白板  ·  导入课件或自由书写"};
     int mode=boardSelected?3:int(target.mode);
     constexpr float step=panel/4;
-    float indicator=slide(0,float(mode));
+    c.tabs({pad,64,panel,46},4,slide(0,float(mode)));
     for (int i=0;i<4;i++) {
         Box tab{pad+i*step,65,step,43};
         const bool chosen=mode==i;
@@ -218,12 +222,11 @@ void App::home() {
                 target=ds.front();
             }
         });
-        if(hot && !chosen)c.box(tab.inset(3),15,ink::hoverSoft);
+        if(hot && !chosen)c.box(tab.inset(3.5f),11,ink::hoverSoft);
         const Color tint=chosen||hot?ink::accent:ink::muted;
         c.symbol(icons[i],tab.cx()-29,tab.cy()-10,20,tint);
         c.text(modesText[i],{tab.cx()-2,tab.y,41,tab.h},15,chosen?ink::title:ink::muted,chosen?700:500);
     }
-    c.box({pad+step*(indicator+.5f)-15,107,30,3},1.5f,ink::active);
     if(boardSelected)boardCard();
     else homeScene();
     const auto& selectedTarget=boardSelected?boardTarget:target;
@@ -231,24 +234,27 @@ void App::home() {
     constexpr const wchar_t* inputNames[]={L"系统声音",L"麦克风",L"摄像头"};
     bool* flags[]={&opt.loopback,&opt.mic,&opt.camera};
     for(int i=0;i<3;i++) {
-        const float mid=W*.5f+(i-1)*142.f;
+        const float x=pad+140.f*i;
         const bool active=*flags[i];
-        Box top{mid-58,279,116,42}, bottom{mid-58,321,116,33};
+        Box device{x,277,130,82};
+        Box top{x,277,130,45},bottom{x,322,130,37};
         bool toggleHot=link(top,(active?wstring(L"关闭"):wstring(L"打开"))+inputNames[i],[this,ptr=flags[i]]{
             *ptr=!*ptr;store();
         });
-        if(toggleHot)c.box(top,12,ink::hoverSoft);
-        c.symbol(inputIcons[i],mid-44,289,22,active?ink::accent:ink::muted);
-        c.toggle({mid+4,289,39,22},active,toggleHot,slide(1+i,active?1.f:0.f));
-        auto options=link(bottom,wstring(inputNames[i])+L"设置",[this,i]{lastSelection=i;openDevices(i==2);});
-        if(options)c.box(bottom,12,ink::hoverSoft);
-        c.text(inputNames[i],{mid-43,319,76,33},14,ink::text,active?600:450);
-        c.symbol(Mark::Drop,mid+28,329,14,options?ink::accent:ink::muted);
+        bool options=link(bottom,wstring(inputNames[i])+L"设置",[this,i]{lastSelection=i;openDevices(i==2);});
+        c.card(device,15,active?Color{0xf0f6ff,0x1d3555}:ink::paper);
+        if(active||toggleHot||options)c.stroke(device.inset(.5f),14.5f,toggleHot||options?ink::active:ink::selection,1.1f);
+        if(toggleHot)c.box(top.inset(4),11,ink::hover);
+        if(options)c.box(bottom.inset(4),9,ink::hover);
+        c.symbol(inputIcons[i],x+15,290,22,active?ink::icon:ink::muted);
+        c.toggle({x+76,290,39,22},active,toggleHot,slide(1+i,active?1.f:0.f));
+        c.text(inputNames[i],{x+16,318,83,36},14,ink::text,active?600:500);
+        c.symbol(Mark::Drop,x+99,328,16,options?ink::accent:ink::muted);
     }
-    c.line({32,368},{422,368},ink::line);
+    for(float at:{189.f,332.f})c.box({at,388,1,18},.5f,ink::border);
     auto option=[&](Box r,Mark m,const wstring& value,const wstring& hint,Action fn,bool marked=false) {
         bool h=link(r,hint,std::move(fn));
-        if(h||marked)c.box(r,19,h?ink::hover:ink::hint);
+        if(h||marked)c.box(r,12,h?ink::hover:ink::hint);
         float size=13.5f;
         if(c.measure(value,size,500)>r.w-40)size=12.25f;
         auto length=std::min(c.measure(value,size,500),r.w-38);
@@ -270,31 +276,28 @@ void App::home() {
     option(timer,Mark::Timer,opt.countdown?seconds(opt.countdown):L"无延时",L"设置开始倒计时",[this,timer]{
         menuValue(timer,opt.countdown,{0,3,5,10},{L"无倒计时",L"3 秒",L"5 秒",L"10 秒"});
     });
-    Box startBox{24,436,boardSelected?282.f:336.f,58};
+    Box startBox{22,433,boardSelected?286.f:340.f,58};
     wstring startText=boardSelected?L"录制白板":L"开始录制";
     bool recordHot=link(startBox,startText+(keys[0]?L"  "+keytext(0):L""),[this]{request(false);});
     bool down=recordHot && pressed==int(hits.size())-1;
     float lift=slide(4,down?-1.f:recordHot?2.f:0.f);
     auto front=startBox.offset(0,-lift);
-    for(int i=1;i<=4;++i) {
-        float d=i*1.45f;
-        c.box(front.inset(-d*.66f).offset(0,2+d*.55f+lift*.5f),29+d*.66f,0xe63259,.038f);
-    }
-    c.gradient(front,29,recordHot?0xf34c53:0xfa5952,recordHot?0xcf264b:0xe33157);
-    if(down)c.box(front,29,0x511224,.14f);
+    c.action(front,18,recordHot,down,true);
     c.symbol(Mark::Record,front.cx()-53,front.cy()-12,24,0xffffff);
     c.text(startText,{front.cx()-19,front.y,91,front.h},18,0xffffff,650);
     if(boardSelected) {
-        Box draft{320,436,110,58};
+        Box draft{320,433,112,58};
         bool hot=link(draft,L"打开空白白板先写，可保存图片",[this]{prepareBoard();});
-        c.box(draft,29,hot?ink::selection:ink::hint);
-        c.symbol(Mark::Pen,341,454,22,ink::accent);
-        c.text(L"先写",{370,436,48,58},16,ink::text,600);
+        c.box(draft,18,hot?ink::selection:ink::hint);
+        c.stroke(draft.inset(.5f),17.5f,ink::selection);
+        c.symbol(Mark::Pen,341,451,22,ink::accent);
+        c.text(L"先写",{370,433,48,58},16,ink::accent,600);
     } else {
-        Box shot{372,436,58,58};
+        Box shot{374,433,58,58};
         bool shotHot=link(shot,L"保存 PNG 截图"+(keys[3]?L"  "+keytext(3):L""),[this]{request(true);});
-        c.box(shot,29,shotHot?ink::selection:ink::hint);
-        c.symbol(Mark::Screenshot,389,453,24,ink::accent);
+        c.box(shot,18,shotHot?ink::selection:ink::hint);
+        c.stroke(shot.inset(.5f),17.5f,ink::selection);
+        c.symbol(Mark::Screenshot,390,449,26,ink::accent);
     }
     // Reserve the footer for transient feedback, away from the recording
     // button. A registration conflict takes the user directly to its settings.
@@ -323,14 +326,24 @@ void App::home() {
 void App::group(float y,int n) {
     const float step=page==Page::Settings?58.f:rowH;
     canvas.card({pad,y,panel,n*step});
-    for(int i=1;i<n;i++) canvas.box({pad+16,y+i*step,panel-32,.85f},0,ink::line);
+    const float indent=page==Page::Settings?56.f:16.f;
+    for(int i=1;i<n;i++) canvas.box({pad+indent,y+i*step,panel-indent-16,.85f},0,ink::line);
 }
 void App::row(float y,const wstring& label,const wstring& value,Action act,bool* toggle,bool arrow) {
+    row(Mark::More,y,label,value,std::move(act),toggle,arrow);
+}
+void App::row(Mark icon,float y,const wstring& label,const wstring& value,Action act,bool* toggle,bool arrow) {
     const float step=page==Page::Settings?58.f:rowH;
     Box r{pad+4,y+3,panel-8,step-6};
     bool hot=link(r,value.empty()?label:value,std::move(act));
     if (hot) canvas.box(r,10,ink::hoverSoft);
-    canvas.text(label,{40,y,toggle?315.f:151.f,step},14,ink::text,500);
+    const bool marked=icon!=Mark::More;
+    if(marked) {
+        canvas.box({36,r.cy()-15,30,30},9,hot?ink::hover:ink::hint);
+        canvas.symbol(icon,41.5f,r.cy()-9.5f,19,ink::icon);
+    }
+    const float left=marked?78.f:40.f;
+    canvas.text(label,{left,y,(toggle?355.f:191.f)-left,step},14,ink::text,500);
     if (toggle) canvas.toggle({374,r.cy()-11,39,22},*toggle,hot);
     else {
         canvas.text(value,{190,y,arrow?196.f:222.f,step},13.5f,hot?ink::accent:ink::muted,450,right);
@@ -343,56 +356,64 @@ void App::settings() {
     constexpr const wchar_t* names[]={L"录制",L"补帧",L"通用"};
     constexpr Mark marks[]={Mark::Video,Mark::Build,Mark::Settings};
     float x=slide(5,float(settingsTab));
-    c.box({pad+x*panel/3+11,67,panel/3-22,40},20,ink::hint);
+    c.tabs({pad,64,panel,46},3,x);
     for(int i=0;i<3;i++) {
         Box tab{pad+i*panel/3,65,panel/3,44};
         bool hot=link(tab,wstring(names[i])+L"设置",[this,i]{
             settingsTab=i;resetHits();redraw();
         });
-        if(i!=settingsTab && hot)c.box(tab.inset(4),18,ink::hoverSoft);
+        if(i!=settingsTab && hot)c.box(tab.inset(4),11,ink::hoverSoft);
         c.symbol(marks[i],tab.cx()-29,tab.cy()-10,20,i==settingsTab?ink::accent:ink::muted);
         c.text(names[i],{tab.cx()-1,tab.y,50,tab.h},15,i==settingsTab?ink::title:ink::muted,i==settingsTab?650:450);
     }
     if(settingsTab==2){advanced();return;}
     if(settingsTab==1) {
-        c.gradient({22,129,410,89},18,ink::hint,ink::paper);
+        c.gradient({22,129,410,89},18,ink::hint,Color{0xdcecff,0x18345a});
+        c.stroke({22.5f,129.5f,409,88},17.5f,ink::accent,1,.10f);
+        for(int i=0;i<3;i++) {
+            Box tile{328+i*11.f,149+i*6.f,53,36};
+            c.box(tile.offset(0,2),7,ink::shadow,.10f);
+            c.box(tile,7,i==2?ink::active:i==1?Color{0x86b9fa,0x407bc4}:Color{0xb9d9ff,0x275286});
+            c.stroke(tile.inset(.5f),6.5f,0xffffff,1,.42f);
+        }
+        c.symbol(Mark::Play,367,169,20,ink::onPrimary);
         c.text(to_wstring(opt.fps)+L" 帧",{48,139,90,42},23,ink::title,650);
         c.symbol(Mark::Next,139,150,20,ink::accent);
-        c.text(fpsLabel(opt.smoothFps),{179,139,225,42},23,ink::title,650);
+        c.text(fpsLabel(opt.smoothFps),{179,139,145,42},23,ink::accent,650);
         c.text(L"录制帧率",{49,179,96,27},12.5f,ink::muted);
         c.text(L"默认补帧目标",{180,179,216,27},12.5f,ink::muted);
         group(238,3);
         if(!boardSelected && opt.reviewFirst()) {
-            row(238,L"录完补帧",L"先选效果再导出",[this]{
+            row(Mark::Build,238,L"录完补帧",L"先选效果再导出",[this]{
                 beginMenu({120,238,294,44},{{L"先选效果，导出时选择帧率",true},
                     {L"精简生成镜头，按目标自动补帧",false},{L"直接录制，按目标自动补帧",false}},[this](int i){
                     if(i){opt.studio=i==1;opt.editCursor=opt.studio;opt.follow=opt.review=false;opt.autoSmooth=true;store();}
                 });
             });
-        } else row(238,L"录完自动补帧",L"",[this]{opt.autoSmooth=!opt.autoSmooth;store();},&opt.autoSmooth);
+        } else row(Mark::Build,238,L"录完自动补帧",L"",[this]{opt.autoSmooth=!opt.autoSmooth;store();},&opt.autoSmooth);
         wstring targetLabel=fpsLabel(opt.smoothFps);
         if((boardSelected || !opt.reviewFirst()) && opt.autoSmooth && !higherRate(opt.fps,opt.smoothFps))targetLabel+=L"  ·  自动跳过";
-        row(296,L"补帧目标",targetLabel,[this]{showRates();});
-        row(354,L"补帧引擎",opt.engine?L"LSFG":L"内置 Live 1.1",[this]{openEngine();});
+        row(Mark::Speed,296,L"补帧目标",targetLabel,[this]{showRates();});
+        row(Mark::Chip,354,L"补帧引擎",opt.engine?L"LSFG":L"内置 Live 1.1",[this]{openEngine();});
         c.text(boardSelected?L"白板单独录制，补帧只处理录好的视频。":
             opt.reviewFirst()?L"录后选择模式下，在编辑器里决定是否补帧。":L"目标帧率需要高于录制帧率，原视频会保留。",
             {34,426,386,48},13,ink::muted,450,Align::Left,true);
         return;
     }
     group(129,4);
-    row(129,L"输出分辨率",preset(opt.maxSide),[this]{menuValue({200,129,212,44},opt.maxSide,{0,1280,1920,2560,3840},
+    row(Mark::Display,129,L"输出分辨率",preset(opt.maxSide),[this]{menuValue({200,129,212,44},opt.maxSide,{0,1280,1920,2560,3840},
         {L"跟随原画面（最大 4K）",L"720p  ·  长边 1280",L"1080p  ·  长边 1920",L"1440p  ·  长边 2560",L"4K  ·  长边 3840"});});
-    row(187,L"录制帧率",fpsLabel(opt.fps),[this]{menuValue({220,187,190,44},opt.fps,{15,24,30,60},
+    row(Mark::Speed,187,L"录制帧率",fpsLabel(opt.fps),[this]{menuValue({220,187,190,44},opt.fps,{15,24,30,60},
         {L"15 帧/秒",L"24 帧/秒",L"30 帧/秒  ·  推荐",L"60 帧/秒"});});
-    row(245,L"视频画质",qualityNames[opt.quality],[this]{menuValue({220,245,190,44},opt.quality,{0,1,2},
+    row(Mark::Aperture,245,L"视频画质",qualityNames[opt.quality],[this]{menuValue({220,245,190,44},opt.quality,{0,1,2},
         {L"节省空间",L"均衡",L"精细"});});
     wstring formats=codecName(opt.recordCodec);
     if(opt.recordCodec!=opt.exportCodec)formats+=wstring(L"  /  ")+codecName(opt.exportCodec);
-    row(303,L"视频编码",formats,[this]{openEncoding();});
+    row(Mark::Chip,303,L"视频编码",formats,[this]{openEncoding();});
     group(383,2);
-    row(383,L"开始倒计时",seconds(opt.countdown),[this]{menuValue({220,383,190,44},opt.countdown,{0,3,5,10},
+    row(Mark::Timer,383,L"开始倒计时",seconds(opt.countdown),[this]{menuValue({220,383,190,44},opt.countdown,{0,3,5,10},
         {L"无倒计时",L"3 秒",L"5 秒",L"10 秒"});});
-    row(441,L"自动停止",opt.limitMinutes?to_wstring(opt.limitMinutes)+L" 分钟":L"不限时",
+    row(Mark::Clock,441,L"自动停止",opt.limitMinutes?to_wstring(opt.limitMinutes)+L" 分钟":L"不限时",
         [this]{menuValue({220,441,190,44},opt.limitMinutes,{0,1,3,5,10,15,30,45,60,90,120,180},
             {L"不限时",L"1 分钟",L"3 分钟",L"5 分钟",L"10 分钟",L"15 分钟",L"30 分钟",L"45 分钟",L"60 分钟",L"90 分钟",L"120 分钟",L"180 分钟"});});
 }
@@ -408,7 +429,8 @@ void App::encoding() {
         int selected=exporting?opt.exportCodec:opt.recordCodec;
         const wchar_t* heading=exporting?L"导出副本":L"录制原片";
         c.card({22,y,410,116},15);
-        c.text(heading,{39,y+7,136,28},14.5f,ink::title,650);
+        c.symbol(exporting?Mark::Send:Mark::Video,39,y+12,18,ink::accent);
+        c.text(heading,{66,y+7,113,28},14.5f,ink::title,650);
         c.text(exporting?L"补帧与编辑导出":L"屏幕与白板录制",{179,y+7,234,28},12,ink::muted,450,right);
         for(int i=0;i<3;i++) {
             const bool on=i==selected;
@@ -526,13 +548,13 @@ void App::storagePage() {
 }
 void App::advanced() {
     group(129,3);
-    row(129,L"界面外观",opt.appearance==0?L"跟随系统":opt.appearance==1?L"浅色":L"深色",[this]{appearanceMenu({206,132,207,44});});
-    row(187,L"保存与分类",opt.storage==2?L"不分目录":opt.storage==1?L"方式 / 日期":L"方式 / 内容 / 日期",
+    row(Mark::Theme,129,L"界面外观",opt.appearance==0?L"跟随系统":opt.appearance==1?L"浅色":L"深色",[this]{appearanceMenu({206,132,207,44});});
+    row(Mark::Folder,187,L"保存与分类",opt.storage==2?L"不分目录":opt.storage==1?L"方式 / 日期":L"方式 / 内容 / 日期",
         [this]{enter(Page::Storage);});
-    row(245,L"全局快捷键",opt.shortcuts?L"已开启":L"已关闭",[this]{enter(Page::Keys);});
+    row(Mark::Keyboard,245,L"全局快捷键",opt.shortcuts?L"已开启":L"已关闭",[this]{enter(Page::Keys);});
     group(323,2);
-    row(323,L"普通录制悬浮条",L"",[this]{opt.toolbar=!opt.toolbar;store();},&opt.toolbar);
-    row(381,L"锁屏时停止并保存",L"",[this]{opt.stopOnLock=!opt.stopOnLock;store();},&opt.stopOnLock);
+    row(Mark::Device,323,L"普通录制悬浮条",L"",[this]{opt.toolbar=!opt.toolbar;store();},&opt.toolbar);
+    row(Mark::Lock,381,L"锁屏时停止并保存",L"",[this]{opt.stopOnLock=!opt.stopOnLock;store();},&opt.stopOnLock);
     canvas.symbol(Mark::Logo,37,478,29,ink::accent);
     canvas.text(L"Frayvu",{78,475,155,34},15,ink::title,650);
     canvas.text(L"v1.8.0",{306,475,108,34},13,ink::muted,450,right);
@@ -698,12 +720,12 @@ void App::videos() {
     c.text(shortPath(opt.folder),{50,59,354,33},13,h?ink::accent:ink::muted);
     c.symbol(Mark::Arrow,411,69,14,ink::muted);
     constexpr const wchar_t* tabs[]{L"全部",L"视频",L"工程",L"截图",L"GIF"};
-    c.box({22,99,410,38},11,{0xe7e7e7,0x0a0a0a});
+    c.tabs({22,98,410,40},5,float(filter));
     for(int i=0;i<5;++i){
-        Box tab{25+80.8f*i,102,80.8f,32};
+        Box tab{22+82.f*i,99,82,38};
         bool on=filter==i;
         bool hot=link(tab,i==2?L"有配套工程的原片":tabs[i],[this,i]{filterLibrary(i);});
-        if(on)c.box(tab,9,ink::raised);else if(hot)c.box(tab,9,ink::hover);
+        if(!on&&hot)c.box(tab.inset(3),10,ink::hover);
         c.text(tabs[i],tab,13.5f,on||hot?ink::accent:ink::muted,on?600:450,center);
     }
     int rows=int(visibleFiles.size());
@@ -1041,8 +1063,15 @@ void App::progress() {
     c.card({22,67,410,362},16);
     c.text(clip.file.filename().wstring(),{42,78,370,36},14,ink::text,500,center);
     const auto tint=canceling?ink::muted:paused?ink::warn:ink::active;
+    c.dot(227,194,58,paused?ink::peach:ink::hoverSoft,.5f);
     c.ring(227,194,65,ink::track,9);
     c.arc(227,194,65,percent*.01f,tint,9);
+    if(percent>0 && percent<100) {
+        const float phi=.062831853f*percent;
+        const float x=227+65*std::sin(phi), y=194-65*std::cos(phi);
+        c.dot(x,y,6,tint);
+        c.dot(x,y,2.7f,ink::paper);
+    }
     c.text(to_wstring(percent)+L"%",{154,158,146,52},31,ink::title,650,center);
     c.text(canceling?L"正在取消":paused?L"已暂停":percent>=99?L"正在收尾":L"已完成",{164,206,126,26},
         12.5f,paused?ink::warn:ink::muted,500,center);
@@ -1094,10 +1123,12 @@ void App::countdown() {
 void App::bar() {
     auto& c=canvas;
     c.box(frame,0,ink::paper);
-    c.symbol(Mark::Grip,6,17,20,0x9b9b9b);
+    c.symbol(Mark::Grip,6,17,20,ink::faint);
     bool paused=control.pause || control.hiddenTarget;
     bool ready=control.ready && !control.saving && !control.finish;
-    c.dot(38,27,5.2f,paused?0xd58a29:ready?ink::red:ink::faint);
+    const Color status=paused?Color{0xc86b13,0xffb771}:ready?ink::red:ink::faint;
+    c.dot(38,27,9,status,.12f);
+    c.dot(38,27,4.8f,status);
     wstring label=control.finish||control.saving?L"正在保存":!control.ready?(shooting?L"截图中":L"准备中"):
         control.hiddenTarget?L"窗口最小化":control.pause?L"已暂停":timeText(control.elapsed);
     const bool compact=!inBoard() && !sketch.editing;
@@ -1117,7 +1148,7 @@ void App::bar() {
     bool hotStop=link(halt,L"停止并保存",[this]{stop();});
     int stopIndex=int(hits.size())-1;
     bool heldStop=hotStop && pressed==stopIndex;
-    c.box(halt,10,heldStop?0xac2330:hotStop?0xc12a37:0xd8353b);
+    c.action(halt,11,hotStop,heldStop,true);
     c.symbol(Mark::Stop,halt.cx()-10.5f,halt.cy()-10.5f,21,0xffffff);
     // Keep the stop button icon-only. Use the timer's secondary line for
     // delayed hints without changing the width or opening another window.

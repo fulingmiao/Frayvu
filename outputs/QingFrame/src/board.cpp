@@ -274,36 +274,21 @@ void App::boardCard() {
         for(auto& d:ds)items.push_back({d.title+(d.primary?L"  ·  主屏幕  ":L"  ·  ")+dimsText(d.size()),d.monitor==boardTarget.monitor});
         beginMenu({40,169,219,31},std::move(items),[this,ds](int i){boardTarget=ds.at(i);});
     });
-    c.gradient(area,16,{0xe7f3ff,0x193350},{0xfff0e4,0x304765});
-    for(float y=141;y<255;y+=13)for(float x=250;x<424;x+=13)c.dot(x,y,1,{0x658cb9,0x8ab9e5},.3f);
-    c.stroke(area.inset(.5f),16,hot?ink::active:Color{0xe0ecff,0x33496a},hot?1.5f:1.f);
-    c.text(L"白板讲解",{41,140,192,36},21,ink::title,675);
+    c.illustration(area,Mark::Board);
+    if(hot)c.stroke(area.inset(.8f),17.2f,ink::active,1.5f);
+    c.text(L"白板讲解",{41,141,192,36},22,ink::title,675);
     wstring title=boardTarget.title+L"  ·  "+dimsText(boardTarget.size());
     auto widthName=std::min(c.measure(title,13,500)+3,192.f);
     c.text(title,{42,174,widthName,27},13,ink::text,500);
     c.symbol(Mark::Drop,46+widthName,180,15,ink::accent);
-    Box scope{40,207,190,31};
+    Box scope{40,210,190,32};
     bool overScope=link(scope,L"选择范围  ·  仅录白板或手动切换到屏幕",[this,scope]{boardChoice(scope);});
-    c.box(scope,10,ink::raised,.9f);
-    if(overScope)c.stroke(scope.inset(.5f),10,ink::active);
-    c.dot(54,222,3.3f,allowScreen?ink::warn:ink::accent);
-    c.text(allowScreen?L"白板起录  ·  按 W 切屏":L"仅录白板  ·  不采集桌面",{65,207,143,31},12,allowScreen?ink::warn:ink::text,550);
-    c.symbol(Mark::Drop,207,215,15,ink::accent);
-    // Geometry sketch with emphasized base and a pencil.
-    c.poly({{277,218},{317,154},{377,218}},Color{0x4698ff,0x90bdff},true,1,.2f);
-    c.line({317,155},{317,218},ink::muted,1.4f,.6f);
-    c.poly({{317,209},{326,209},{326,218}},ink::muted,false,1.3f);
-    c.line({276,220},{377,219},{0xffaf75,0xffb166},10,.75f);
-    c.poly({{277,218},{317,154},{377,218},{277,218}},ink::accent,false,2.6f);
-    c.dot(317,154,3.3f,ink::accent);
-    c.dot(277,218,3.3f,ink::accent);c.dot(377,218,3.3f,ink::accent);
-    c.line({370,182},{397,148},ink::title,10);
-    c.line({370,182},{397,148},{0xffac68,0xfbbb7d},7);
-    c.line({393,153},{397,148},ink::title,9);
-    c.poly({{365,179},{374,186},{362,192}},ink::title,true);
-    c.poly({{367,182},{371,185},{365,189}},0xdfdfdf,true);
-    c.line({257,232},{306,232},ink::accent,2.6f);
-    c.line({314,232},{325,232},ink::accent,2.6f);
+    c.box(scope.offset(0,1.2f),10,ink::shadow,.08f);
+    c.box(scope,10,ink::raised,.98f);
+    c.stroke(scope.inset(.5f),9.5f,overScope?ink::active:ink::border);
+    c.dot(54,226,3.3f,allowScreen?ink::warn:ink::accent);
+    c.text(allowScreen?L"白板起录  ·  按 W 切屏":L"仅录白板  ·  不采集桌面",{65,210,143,32},12,allowScreen?ink::warn:ink::text,500);
+    c.symbol(Mark::Drop,207,219,14,ink::accent);
 }
 void App::boardDesk() {
     auto& c=canvas;
@@ -318,7 +303,7 @@ void App::boardDesk() {
     }
     Box start{185,9,108,36},save{301,9,100,36},back{409,9,67,36};
     bool hot=!reading && link(start,L"从当前板书开始录制",[this]{request(false);});
-    c.box(start,15,reading?ink::faint:hot?0xbd2c38:0xda364d);
+    if(reading)c.box(start,11,ink::faint);else c.action(start,11,hot,hot&&pressed==int(hits.size())-1,true);
     c.symbol(Mark::Record,195,18,18,0xffffff);
     c.text(L"开始录制",{222,9,67,36},13.5f,0xffffff,610);
     bool saveHot=link(save,L"只保存板书为 PNG  ·  Ctrl + S",[this]{boardFile();});

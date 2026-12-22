@@ -38,7 +38,7 @@ if /I "%~2"=="test" (
  set "bin=QingFrameTests"
  set "CFLAGS=%CFLAGS% /DQF_TEST"
 )
-cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\codec.cpp src\files.cpp src\storage.cpp src\draw.cpp src\ui.cpp src\sketch.cpp src\board.cpp src\handout.cpp src\office.cpp src\openxml.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp "%live%\gpu.cpp" src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp src\wallpaper.cpp src\decor.cpp src\pointer.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
+cl %CFLAGS% /MP4 /I"%obj%" /I"src" /Fo"%obj%\\" /Fe"%obj%\%bin%.exe" %entry% src\audio.cpp src\camera.cpp src\graphics.cpp src\recorder.cpp src\movie.cpp src\codec.cpp src\files.cpp src\storage.cpp src\draw.cpp src\illustration.cpp src\ui.cpp src\sketch.cpp src\board.cpp src\handout.cpp src\office.cpp src\openxml.cpp src\actions.cpp src\views.cpp src\picker.cpp src\editor.cpp src\flow.cpp "%live%\gpu.cpp" src\ls_local.cpp src\smooth.cpp src\focus.cpp src\studio.cpp src\wallpaper.cpp src\decor.cpp src\pointer.cpp "%obj%\app.res" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA %libs%
 if errorlevel 1 goto :failed
 set "media=%~3"
 if not defined media set "media=%cd%\build\media"

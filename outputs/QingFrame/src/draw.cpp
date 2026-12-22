@@ -122,17 +122,45 @@ float Canvas::measure(const wstring& s,float size,int weight) {
 void Canvas::clip(Box r) { dc->PushAxisAlignedClip(r.rect(),D2D1_ANTIALIAS_MODE_ALIASED); }
 void Canvas::unclip() { dc->PopAxisAlignedClip(); }
 void Canvas::toggle(Box b,bool on,bool hover,float position) {
-    auto track=on?(hover?ink::primaryHot:ink::active):hover?Color{0x93a3b5,0x6e8199}:Color{0xbfcad8,0x53667f};
-    box(b,b.h*.5f,track);
+    float r=b.h*.5f;
     if(position<0)position=on?1.f:0.f;
-    float x=b.x+b.h*.5f+position*(b.w-b.h);
-    dot(x,b.cy()+.7f,b.h*.5f-2.4f,0x193656,.15f);
-    dot(x,b.cy(),b.h*.5f-2.75f,on?ink::onPrimary:Color{0xffffff,0xf1f6ff});
+    auto track=on?(hover?ink::primaryHot:ink::active):hover?Color{0x96a7c0,0x617797}:Color{0xbac8dc,0x4d6281};
+    box(b,r,track);
+    stroke(b.inset(.45f),r-.45f,ink::shadow,.9f,.07f);
+    float x=b.x+r+position*(b.w-b.h);
+    dot(x,b.cy()+.85f,r-2.05f,0x0a2146,.17f);
+    dot(x,b.cy(),r-2.55f,on?ink::onPrimary:Color{0xffffff,0xf4f8ff});
 }
-void Canvas::card(Box b,float r,Color c) {
-    box(b.offset(0,2),r,ink::shadow,dark?.16f:.027f);
-    box(b,r,c);
-    stroke(b.inset(.5f),r,ink::border,.85f,.64f);
+void Canvas::card(Box b,float r,Color tint) {
+    if(b.h>=55)box(b.inset(1).offset(0,3.8f),r,ink::shadow,dark?.12f:.024f);
+    box(b.offset(0,1.45f),r,ink::shadow,dark?.16f:.035f);
+    box(b,r,tint);
+    stroke(b.inset(.5f),r-.5f,ink::border,.92f,dark?.79f:.72f);
+}
+void Canvas::action(Box b,float r,bool hot,bool down,bool record) {
+    const auto shade=record?Color{0xd92a40,0x5c041d}:Color{0x195bc9,0x04142f};
+    if(b.h>=40 && !down){
+        box(b.inset(1).offset(0,4),r,shade,record?.082f:.057f);
+        box(b.offset(0,1.75f),r,shade,record?.11f:.075f);
+    }
+    Color a=hot?Color{0x195fdc,0xbfdfff}:Color{0x206cec,0xa3cfff};
+    Color z=hot?Color{0x0d47b6,0x91c1ff}:Color{0x1053ce,0x7fb6ff};
+    if(record){
+        a=hot?0xdb233b:0xe93340;
+        z=hot?0xc31838:0xd91f43;
+    }
+    gradient(b,r,a,z);
+    stroke(b.inset(.5f),r-.5f,0xffffff,1,.15f);
+    if(down)box(b,r,0x081936,.15f);
+}
+void Canvas::tabs(Box b,int count,float selected) {
+    const float step=b.w/count;
+    box(b,15,ink::rail);
+    stroke(b.inset(.5f),14.5f,ink::border,1,dark?.62f:.52f);
+    const Box cap{b.x+step*selected+4,b.y+4,step-8,b.h-8};
+    box(cap.offset(0,1.65f),11,ink::shadow,dark?.35f:.07f);
+    box(cap,11,ink::raised);
+    stroke(cap.inset(.5f),10.5f,Color{0xffffff,0x486388},1,dark?.85f:1);
 }
 void Canvas::alphaImage(const Image& icon,Box dst) {
     if(!icon || dst.w<=0 || dst.h<=0)return;
@@ -173,6 +201,29 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     };
     auto slash=[&]{bar(3,3,21,21);};
     switch (id) {
+    case Mark::Speed:
+        wire({{3,17},{2.7f,14},{3.2f,10.5f},{5,7.6f},{8.3f,5.5f},{12,4.8f},{15.7f,5.5f},{19,7.6f},{20.8f,10.5f},{21.3f,14},{21,17}});
+        bar(6,17.8f,18,17.8f);bar(12,14,16,9.8f);dot(12,14,1.8f,c);break;
+    case Mark::Aperture:
+        ring(12,12,9,c,s);
+        for(int i=0;i<6;i++){
+            float a=i*std::numbers::pi_v<float>/3;
+            bar(12+8.5f*std::cos(a),12+8.5f*std::sin(a),12+3.75f*std::cos(a+1.43f),12+3.75f*std::sin(a+1.43f));
+        }break;
+    case Mark::Lock:
+        wire({{7,10},{7,7.6f},{7.5f,5.3f},{9.5f,3.3f},{12,2.8f},{14.5f,3.3f},{16.5f,5.3f},{17,7.6f},{17,10}});
+        rect(4,10,16,11,3);bar(12,14,12,17);break;
+    case Mark::Device:
+        rect(2.8f,6,18.4f,12,4);
+        dot(7.6f,12,1.65f,c);bar(12,12,17,12);break;
+    case Mark::QualityBars:
+        for(int i=0;i<4;i++)box({3.f+i*5.f,14.f-i*3.4f,2.8f,5.f+i*3.4f},1.4f,c);break;
+    case Mark::Chip:
+        rect(5,5,14,14,3); rect(9,9,6,6,.8f);
+        for(float a:{9.f,15.f}){bar(a,2,a,5);bar(a,19,a,22);bar(2,a,5,a);bar(19,a,22,a);}break;
+    case Mark::Spark:
+        wire({{11,3},{13.2f,9.7f},{20,12},{13.2f,14.3f},{11,21},{8.8f,14.3f},{2,12},{8.8f,9.7f},{11,3}});
+        bar(18,3,18,7);bar(16,5,20,5);break;
     case Mark::Theme:
         ring(12,12,9,c,s);
         fill({{12,3.4f},{15.4f,4.1f},{18.2f,6},{20.1f,8.7f},{20.7f,12},{20.1f,15.4f},{18.1f,18.3f},{15.4f,20},{12,20.6f}});
@@ -312,6 +363,8 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     case Mark::Keyboard:
         rect(2,5,20,14);bar(8,15.5f,16,15.5f);
         for(float u=6;u<20;u+=4) {dot(u,9,1,c);dot(u,12,1,c);}break;
+    case Mark::Send:
+        wire({{5,14},{5,20},{19,20},{19,14}});wire({{6.5f,8.5f},{12,3},{17.5f,8.5f}});bar(12,3,12,15.5f);break;
     case Mark::Arrow:wire({{7,5},{19,5},{19,17}});bar(19,5,5,19);break;
     case Mark::Image:
         rect(3,3,18,18,3);dot(8.5f,8.5f,1.8f,c);wire({{4,18},{9,13},{12,16},{17,11},{21,15}});break;

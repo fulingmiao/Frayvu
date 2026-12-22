@@ -480,6 +480,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
 void App::snapshots(const fs::path& dir) {
     createWindow();
     fs::create_directories(dir);
+    wstring invalidChrome;
     auto render=[&](const wchar_t* name, float zoom=1.5f) {
         int w=int(frame.w*zoom),h=int(frame.h*zoom);
         HDC dc=CreateCompatibleDC(nullptr);
@@ -504,14 +505,20 @@ void App::snapshots(const fs::path& dir) {
         // These views have no media, pen swatches or cursor art. They should
         // never show green application chrome in either appearance.
         const wstring view=name;
-        if(view==L"home" || view==L"dark" || view.starts_with(L"boardHome") ||
+        if(view==L"home" || view==L"dark" || view==L"100" || view==L"125" || view==L"200" ||
+           view==L"dark100" || view==L"long" || view.starts_with(L"boardHome") ||
+           view.starts_with(L"areaHome") || view.starts_with(L"windowHome") ||
            view.starts_with(L"boardSwitch") || view==L"bar" || view==L"barHint" ||
            view==L"barDark" || view==L"barPause" || view==L"barMic" || view==L"barQuiet" ||
            view==L"rates" || view==L"ratesDark" || view==L"engine" ||
-           view==L"settings" || view==L"settingsDark" || view==L"more" || view==L"moreDark") {
+           view.starts_with(L"settings") || view.starts_with(L"encoding") || view==L"autoSettings" ||
+           view==L"more" || view==L"moreDark") {
             for(size_t i=0;i<im.bgra.size();i+=4) {
                 auto* px=im.bgra.data()+i;
-                if(px[1]>px[2]+10 && px[1]>px[0]+3 && px[1]>50)fail(view+L" 控件主题颜色不匹配  "+to_wstring(i/4%w)+L","+to_wstring(i/4/w));
+                if(px[1]>px[2]+10 && px[1]>px[0]+3 && px[1]>50){
+                    invalidChrome+=view+L" @ "+to_wstring(i/4%w)+L","+to_wstring(i/4/w)+L"  ";
+                    break;
+                }
             }
         }
 
@@ -525,7 +532,13 @@ void App::snapshots(const fs::path& dir) {
     keys[RecordStart]=keys[RecordStop]=false;
     toast=shortcutConflict();render(L"shortcutNotice",1);toast.clear();keys.fill(true);
     canvas.dark=true;render(L"dark");render(L"dark100",1);canvas.dark=false;
-    selectBoard();render(L"boardHome");render(L"boardHome100",1);
+    auto originalTarget=target;
+    target.mode=Mode::Window;target.title=L"视频剪辑课";target.screen={0,0,1920,1080};
+    render(L"windowHome",1);canvas.dark=true;render(L"windowHomeDark");canvas.dark=false;
+    target.mode=Mode::Area;target.area={30,20,1310,740};
+    render(L"areaHome",1);canvas.dark=true;render(L"areaHomeDark");canvas.dark=false;
+    target=originalTarget;
+    selectBoard();cursor={-100,-100};render(L"boardHome");render(L"boardHome100",1);
     allowScreen=true;canvas.dark=true;render(L"boardSwitch");render(L"boardSwitch100",1);
     boardSelected=false;allowScreen=false;canvas.dark=false;
     opt.studio=false;opt.autoSmooth=true;
@@ -537,13 +550,13 @@ void App::snapshots(const fs::path& dir) {
     opt.maxSide=0;opt.countdown=0;opt.mic=true;opt.camera=true;
     target.mode=Mode::Window;target.title=L"用于验证超长标题的演示窗口 — Frayvu";
     render(L"long");
-    enter(Page::Settings);render(L"settings");
+    cursor={-100,-100};enter(Page::Settings);render(L"settings");render(L"settings100",1);
     openEncoding();render(L"encoding",1);opt.exportCodec=2;
     canvas.dark=true;render(L"encodingDark",1);canvas.dark=false;
     opt.exportCodec=0;back();
     press({301,154});release({301,154});render(L"choices");hideMenu();
     settingsTab=1;showRates();render(L"defaultRates",1);closeRates(false);
-    settingsTab=2;render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
+    cursor={-100,-100};settingsTab=2;render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
     enter(Page::Storage);render(L"storage",1);opt.storage=1;
     canvas.dark=true;render(L"storageDark",1);canvas.dark=false;opt.storage=0;back();
     enter(Page::Keys);cursor={-100,-100};render(L"keys");render(L"keys100",1);
@@ -688,6 +701,7 @@ void App::snapshots(const fs::path& dir) {
     sketch.reset();control.reset();canvas.dark=false;
     keys.fill(false);
     DestroyWindow(hwnd);
+    if(!invalidChrome.empty())fail(L"控件主题颜色不匹配  "+invalidChrome);
 }
 #endif
 } // namespace qf

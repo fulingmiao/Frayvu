@@ -26,21 +26,22 @@ struct Box {
 namespace ink {
 // Ink stays black on light paper. Blue is reserved for controls, selection
 // and focus. Red means recording or an irreversible action.
-constexpr Color bg{0xf6f8fc,0x141b27}, paper{0xffffff,0x1d2736}, raised{0xffffff,0x303f53},
-    title{0x000000,0xffffff}, text{0x000000,0xf6f9ff}, muted{0x465568,0xbac9dc},
-    faint{0x7d8da3,0x9caec5}, border{0xe0e8f3,0x344358}, line{0xe8eef6,0x2e3c4f},
-    accent{0x155dbe,0x91c4ff}, active{0x2073ea,0x78b4ff}, primary{0x1768d6,0x89beff},
-    primaryHot{0x0f58c3,0xb0d4ff}, onPrimary{0xffffff,0x0a2244}, hint{0xe9f3ff,0x223e60},
-    selection{0xc4dfff,0x32659b}, hover{0xe3efff,0x2b4669}, hoverSoft{0xf0f6ff,0x273951},
-    inset{0xf1f5fb,0x182130}, track{0xe6edf6,0x3e5069}, red{0xd7314d,0xff8997},
-    alert{0xffebef,0x4c2737}, warn{0x95430d,0xffbc7d}, peach{0xffefe1,0x493127},
-    dark{0x121f36,0xf5f9ff}, shadow{0x102f60,0x030b1a};
+constexpr Color bg{0xf4f7fc,0x101927}, paper{0xffffff,0x1b273a}, raised{0xffffff,0x30435c},
+    title{0x000000,0xffffff}, text{0x000000,0xf4f8ff}, muted{0x485a73,0xbfcee3},
+    faint{0x7184a0,0xa2b5d1}, border{0xdbe5f2,0x34465f}, line{0xe7edf6,0x2e4057},
+    accent{0x1155be,0x98c7ff}, active{0x1966e5,0x82baff}, primary{0x185bd5,0x90c1ff},
+    primaryHot{0x104cbb,0xb2d7ff}, onPrimary{0xffffff,0x081e3c}, hint{0xe9f2ff,0x233e62},
+    selection{0xc8dfff,0x38649b}, hover{0xe1edff,0x2d496f}, hoverSoft{0xf0f6ff,0x243850},
+    inset{0xf0f4fa,0x152135}, track{0xe5ecf6,0x3c506d}, red{0xda2946,0xff879a},
+    alert{0xffebef,0x502737}, warn{0x914009,0xffc187}, peach{0xffefe0,0x4c3424},
+    dark{0x112039,0xf4f8ff}, shadow{0x173a74,0x030914}, rail{0xeaf0f8,0x142136},
+    ice{0xf7faff,0x1a2c43}, icon{0x235ec7,0x99c6ff};
 }
 enum class Mark { Logo, Library, Settings, Minus, Close, Back, Folder, Next, Drop, Display, Window, Region,
     Speaker, SpeakerOff, Microphone, MicOff, Camera, CameraOff, Timer, Quality, Cursor, Screenshot, Record,
     Play, Pause, Stop, Check, Plus, Refresh, Copy, Edit, Pin, Hide, Grip, Keyboard, Bell, Clock, Search,
     Arrow, Video, Image, Crop, Link, Send, Info, Color, Focus, Audio, More, Volume, Escape, Up, Down, Theme, Sun, Moon, Expand, Restore, Undo, Redo, Layers, Save, Eye, Build, ZoomOut,
-    Pen, Marker, Erase, RectTool, OvalTool, Board, Trash };
+    Pen, Marker, Erase, RectTool, OvalTool, Board, Trash, Speed, Aperture, Lock, Device, QualityBars, Chip, Spark };
 enum class Align { Left, Center, Right };
 class Canvas {
     com_ptr<ID2D1Factory> factory;
@@ -73,6 +74,9 @@ public:
     float measure(const wstring&,float,int weight=400);
     void symbol(Mark,float x,float y,float size,Color);
     void landscape(Box,float radius=-1);
+    void illustration(Box,Mark);
+    void action(Box,float radius,bool hot,bool down,bool record=false);
+    void tabs(Box,int count,float selected);
     void cursorArt(Box,const FocusFrame&);
     void alphaImage(const Image&,Box);
     void image(const Image&,Box,float radius=0,bool cover=false,Effects crop={});

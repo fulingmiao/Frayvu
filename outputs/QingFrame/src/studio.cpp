@@ -519,8 +519,9 @@ void App::studio() {
     };
     auto tiny=[&](Box r,const wstring& label,const wstring& hint,Action fn,bool active=false,bool disabled=false) {
         bool hot=!disabled && link(r,hint,std::move(fn));
-        c.box(r,11,active?ink::hint:hot?ink::hover:ink::inset);
-        c.text(label,r,13,disabled?ink::faint:hot?ink::accent:ink::text,active?600:500,center);
+        c.box(r,10,active?ink::hint:hot?ink::hover:ink::ice);
+        c.stroke(r.inset(.5f),9.5f,hot||active?ink::selection:ink::border,1,disabled?.48f:1.f);
+        c.text(label,r,13,disabled?ink::faint:hot||active?ink::accent:ink::text,active?600:500,center);
     };
     icon(15,15,Mark::Back,s.cinema?L"退出大图预览  Esc":L"返回原片",[this]{back();},21);
     Box name{58,11,s.cinema?540+dx:174+dx,41};
@@ -532,7 +533,8 @@ void App::studio() {
         const bool reviewing=s.reviewPanel&&!s.cursorPanel;
         auto tab=[&](Box r,Mark mark,const wstring& title,const wstring& desc,bool active,Action fn) {
             bool hot=link(r,desc,std::move(fn));
-            if(active||hot)c.box(r,15,active?ink::hint:ink::hover);
+            if(active||hot)c.box(r,12,active?ink::hint:ink::hover);
+            if(active)c.stroke(r.inset(.5f),11.5f,ink::selection,1,.82f);
             c.symbol(mark,r.x+10,r.cy()-8.5f,17,active||hot?ink::accent:ink::muted);
             c.text(title,{r.x+32,r.y,r.w-34,r.h},13,active||hot?ink::accent:ink::text,active?650:500);
         };
@@ -542,7 +544,7 @@ void App::studio() {
         tab({346,13,74,36},Mark::Layers,L"背景",L"更换背景和视频布局  B",edit.backdrop.style!=0,[this]{openDecor();});
         c.box({463,21,1,20},0,ink::border);
         auto historyButton=[&](float x,Mark m,const wchar_t* title,bool available,bool redo){
-            if(!available)c.symbol(m,x+6,21,20,Color{0xa4a4a4,0x797979});
+            if(!available)c.symbol(m,x+6,21,20,Color{0x97a7bd,0x6c839e});
             else icon(x,15,m,title,[this,redo]{undoEdit(redo);},20);
         };
         historyButton(494,Mark::Undo,L"撤销  Ctrl + Z",!s.undo.empty(),false);
@@ -600,7 +602,7 @@ void App::studio() {
     auto playButton=[&](float x,float y){
         Box b{x,y,34,34};
         bool hot=link(b,s.playing?L"暂停  空格":L"播放预览（静音）  空格",[this]{play();});
-        c.dot(b.cx(),b.cy(),16,hot?ink::primaryHot:ink::primary);
+        c.action(b.inset(1),16,hot,hot && pressed==int(hits.size())-1);
         c.symbol(s.playing?Mark::Pause:Mark::Play,x+8,y+8,18,ink::onPrimary);
     };
     auto clockLabel=preciseTime(previewTime)+L"  /  "+preciseTime(clip.duration);
@@ -640,8 +642,15 @@ void App::studio() {
     c.translate(dx,dy);
     icon(265,391,Mark::Region,L"大图预览  F",[this]{toggleCinema();},20);
     tiny({306,391,80,32},s.raw?L"看效果":L"看原画",L"对比原片与编辑效果",original,s.raw);
-    tiny({395,391,92,32},L"＋ 镜头",L"在当前时间添加放大镜头  Z",[this]{addShot();});
-    tiny({496,391,94,32},s.mark?L"取消框选":L"＋ 遮挡",L"在原画面框选区域  M",[this]{maskMode();},s.mark);
+    auto tool=[&](Box b,Mark m,const wchar_t* label,const wchar_t* hint,Action fn,bool active){
+        bool hot=link(b,hint,std::move(fn));
+        c.box(b,10,active?ink::peach:hot?ink::hover:ink::paper);
+        c.stroke(b.inset(.5f),9.5f,active?ink::warn:hot?ink::active:ink::border,1);
+        c.symbol(m,b.x+13,b.cy()-8,16,active?ink::warn:ink::icon);
+        c.text(label,{b.x+31,b.y,b.w-38,b.h},13,active?ink::warn:ink::text,550,center);
+    };
+    tool({395,391,92,32},Mark::Focus,L"加镜头",L"在当前时间添加放大镜头  Z",[this]{addShot();},false);
+    tool({496,391,94,32},Mark::Hide,s.mark?L"取消":L"加遮挡",L"在原画面框选区域  M",[this]{maskMode();},s.mark);
 
     c.translate(dx,0);
     c.card({604,64,294,dy>=82?359.f:359.f+dy},14);
@@ -820,6 +829,8 @@ void App::studio() {
     c.symbol(Mark::Hide,34,517+dy,17,warm);
     c.text(L"遮挡",{57,510+dy,42,32},13,warm,600);
     c.box(zoomLane,8,ink::inset);c.box(coverLane,8,ink::inset);
+    c.stroke(zoomLane.inset(.5f),7.5f,ink::border,1,.6f);
+    c.stroke(coverLane.inset(.5f),7.5f,ink::border,1,.6f);
     // Anchor ruler labels to real time rather than rounding equal-width
     // subdivisions. They stay on the same ticks as the viewport moves.
     static constexpr int steps[]{100,200,500,1000,2000,5000,10000,15000,30000,60000,
@@ -845,7 +856,8 @@ void App::studio() {
             auto& evt=s.data.cues[*it];if(evt.time>s.start+s.range)break;
             float x=stage.xAt(evt.time);
             bool on=s.reviewPanel && int(it-list.begin())==nearest;
-            c.dot(x,467+dy,on?4.4f:3,evt.action==2?0x3185e7:on?ink::accent:0xe09538);
+            if(on)c.dot(x,467+dy,6.4f,ink::selection);
+            c.dot(x,467+dy,on?4.2f:3,on?ink::accent:evt.action==2?ink::active:Color{0xd67727,0xffba73});
             auto next=evt.time+std::max<Tick>(ms,Tick(s.range*5/ruler.w));
             ++it;
             if(it!=list.end() && s.data.cues[*it].time<next)
@@ -860,9 +872,10 @@ void App::studio() {
         const Color fill=cover?ink::warn:edit.zoomMuted?ink::muted:ink::primary;
         const Color soft=cover?Color{0xf7dcc0,0x4f3925}:edit.zoomMuted?ink::track:ink::selection;
         const Color letters=active?(cover?Color{0xffffff,0x3b220f}:ink::onPrimary):tone;
-        c.box(r,5,active?fill:soft);
+        c.box(r,6,active?fill:soft);
+        if(r.w>12)c.stroke(r.inset(.5f),5.5f,active?letters:tone,1,.32f);
         if(r.w>62)c.text(label,r.inset(4),12,letters,600,center);
-        if(active && r.w>16)for(float pos:{x+5,end-5})c.box({pos,r.cy()-6,2,12},1,letters,.9f);
+        if(active && r.w>16)for(float pos:{x+5,end-6})c.box({pos,r.cy()-6,2,12},1,letters,.9f);
     };
     for(int j=0;j<int(edit.shots.size());++j) {
         auto& lens=edit.shots[j];
@@ -887,8 +900,10 @@ void App::studio() {
         c.text(s.mark?L"请在预览里框选区域":L"按 M 后在预览里框选区域",coverLane,11.5f,ink::muted,400,center);
     if(previewTime>=s.start && previewTime<=s.start+s.range) {
         float x=stage.xAt(previewTime);
-        c.box({x-1,466+dy,2,80},.8f,ink::title);
-        c.poly({{x-5,462+dy},{x+5,462+dy},{x+5,468+dy},{x,474+dy},{x-5,468+dy}},ink::title,true);
+        c.box({x-2,467+dy,4,80},1.5f,ink::paper,.77f);
+        c.box({x-1,466+dy,2,80},1,ink::dark);
+        c.poly({{x-5.5f,462+dy},{x+5.5f,462+dy},{x+5.5f,468+dy},{x,474+dy},{x-5.5f,468+dy}},ink::dark,true);
+        c.dot(x,466+dy,1.7f,ink::paper);
     }
     if(s.range<clip.duration) {
         c.box({ruler.x,551+dy,ruler.w,3},1.5f,ink::hover);
@@ -910,7 +925,8 @@ void App::studio() {
     const int fps=targetFrames();
     Box encode{472,562,159,30};
     if(link(encode,L"更改导出编码",[this]{openEncoding();}))c.box(encode,8,ink::hint);
-    c.text(wstring(L"编码  ")+codecName(opt.exportCodec),{479,562,123,30},12.5f,ink::accent,550);
+    c.symbol(Mark::Chip,479,570,16,ink::accent);
+    c.text(wstring(L"编码  ")+codecName(opt.exportCodec),{503,562,98,30},12.5f,ink::accent,550);
     c.symbol(Mark::Next,605,570,14,ink::accent);
     if(fps) {
         auto label=wstring(opt.engine?L"本机 LSFG":L"内置 Live 1.1")+(opt.turnGuard?L"   ·   转向保护":L"");
@@ -923,7 +939,7 @@ void App::studio() {
         c.box(rate,10,hot?ink::selection:ink::hint);
         c.text(fpsLabel(fps),{623,593,89,42},13,ink::accent,600,center);
         c.symbol(Mark::Drop,708,606,16,ink::accent);
-        button({743,593,155,42},L"补帧并导出",[this]{renderStudio(true);},true,Mark::Video);
-    } else button({632,582,266,48},L"导出视频副本",[this]{renderStudio(false);},true,Mark::Video);
+        button({743,593,155,42},L"补帧并导出",[this]{renderStudio(true);},true,Mark::Send);
+    } else button({632,582,266,48},L"导出视频副本",[this]{renderStudio(false);},true,Mark::Send);
 }
 } // namespace qf
