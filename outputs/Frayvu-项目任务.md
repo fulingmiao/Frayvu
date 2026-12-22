@@ -4,12 +4,12 @@
 
 ## 从哪里接着做
 
-| 工具 | 当前版本 | 开发与验证 | 本机安装包 |
+| 工具 | 当前版本 | 开发与验证 | Windows x64 安装包 |
 | --- | --- | --- | --- |
-| Frayvu 录屏和剪辑 | `v1.9.0` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | `Frayvu-1.9.0-x64.msi` |
-| Frayvu Live 实时补帧 | `live-v1.2.0` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | `FrayvuLive-1.2.0-x64.msi` |
+| Frayvu 录屏和剪辑 | `v1.9.0` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | [Frayvu-1.9.0-x64.msi](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.msi) |
+| Frayvu Live 实时补帧 | `live-v1.2.0` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | [FrayvuLive-1.2.0-x64.msi](https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.msi) |
 
-开发分支 `codex/frayvu-design` 的验收版本已同步到 [GitHub 主分支](https://github.com/fulingmiao/Frayvu/tree/main)。仓库和反馈均为公开。发布目录的 `Frayvu-版本历史-v1.9.0.bundle` 可还原 Git 历史，`Frayvu-1.9.0-source.zip` 包含编解码依赖源码。原始录屏和交付包留在本机。
+开发分支 `codex/frayvu-design` 的验收版本已同步到 [GitHub 主分支](https://github.com/fulingmiao/Frayvu/tree/main)。仓库和反馈均为公开。发布目录的 `Frayvu-版本历史-v1.9.0.bundle` 可还原 Git 历史，[Frayvu-1.9.0-source.zip](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.zip) 包含编解码依赖源码。两个安装包和对应的校验文件已通过 [GitHub Releases](https://github.com/fulingmiao/Frayvu/releases) 发布。原始录屏、工程和 Git 备份仅保存在本机。
 
 ## 用户确认的方向
 

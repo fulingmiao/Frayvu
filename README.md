@@ -1,7 +1,9 @@
 # ![Frayvu](.github/assets/frayvu.svg)
 
 <p align="center">
-  <a href="#获取程序"><strong>获取程序</strong></a> ·
+  <a href="https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.msi"><strong>下载录屏版 1.9.0</strong></a> ·
+  <a href="https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.msi"><strong>下载 Live 1.2.0</strong></a> ·
+  <a href="#获取程序">安装说明</a> ·
   <a href="outputs/使用说明.md">录屏指南</a> ·
   <a href="outputs/FrayvuLive/README.md">Live 指南</a> ·
   <a href="https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml">提交反馈</a>
@@ -56,7 +58,16 @@
 
 两款程序面向 **Windows x64**，支持 Windows 10（2004 版及以上）和 Windows 11，需要 Windows 图形捕获和 Direct3D 11。使用内置补帧功能无需另装模型或 Lossless Scaling。
 
-**当前 GitHub 提供源码，尚未发布 MSI 安装包。** 下方版本号指向对应的源码。请保留完整仓库目录，按所选程序的说明编译或打包。
+| Windows x64 安装包 | 大小 | 版本说明 | 文件校验 |
+| --- | ---: | --- | --- |
+| [**Frayvu 1.9.0 · 录屏版**](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.msi) | 3.65 MiB | [录屏、白板与视频补帧](https://github.com/fulingmiao/Frayvu/releases/tag/v1.9.0) | [SHA-256](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-x64.sha256) |
+| [**Frayvu Live 1.2.0 · 实时补帧版**](https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.msi) | 424 KiB | [实时窗口补帧](https://github.com/fulingmiao/Frayvu/releases/tag/live-v1.2.0) | [SHA-256](https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.sha256) |
+
+按需下载一个或两个 MSI，双击安装后从开始菜单打开。升级前请保存工作并退出旧版。安装只针对当前 Windows 用户。**这两个安装包尚未做数字签名**，版本说明里有 SHA-256 校验方法。
+
+### 源码与构建
+
+自行构建录屏版时，请保留完整仓库目录。[完整源码包](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.zip)另含媒体库的五份依赖源码，附有[源码包校验值](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.sha256)。
 
 | 应用 | 版本源码 | 构建说明 | 验证记录 |
 | --- | --- | --- | --- |

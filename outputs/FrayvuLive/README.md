@@ -1,6 +1,6 @@
 # Frayvu Live 1.2.0
 
-[提交反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
+[下载 Windows x64 安装包](https://github.com/fulingmiao/Frayvu/releases/download/live-v1.2.0/FrayvuLive-1.2.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/Frayvu/releases/tag/live-v1.2.0) · [提交反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
 
 Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相邻的真实画面，在选定的显卡上估计运动、生成中间帧，并把结果覆盖在原窗口的内容区。系统鼠标仍由 Windows 显示，键鼠操作留在原应用。软件不向游戏进程注入代码，不更改游戏设置，也不保存录屏文件。录制、剪辑与导出仍可使用 [Frayvu 录屏版](../QingFrame/README.md)。
 
@@ -17,7 +17,7 @@ Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 - 自动画质在负载允许时和精细画质会分别从前后两帧跟踪物体，核对运动方向后再混合。细长的彩色物体可以借用附近同步移动的轮廓来估计加速度。连续三帧都有可靠轨迹时，程序还会检查边缘附近的纹理是否也在同步移动。性能档保留轻量转向保护，跳过这两项额外分析。
 - 仅凭相邻画面无法准确判断所有遮挡。武器与怪物交错、烟雾、快速闪光和动画停格仍可能出现断裂、偏移或残影。更高的倍数也会增加画面等待时间。
 
-已有旧版时先退出程序，再使用同一 Windows 账户运行本机交付目录中的 `FrayvuLive-1.2.0-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
+已有旧版时先退出程序，再使用同一 Windows 账户运行下载的 `FrayvuLive-1.2.0-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
 
 ## 第一次使用
 

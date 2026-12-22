@@ -35,4 +35,4 @@ FrayvuMedia 按 GNU LGPL 2.1 或更新版本分发。完整许可和版权说明
 | [dav1d 1.5.5](https://code.videolan.org/videolan/dav1d) | AV1 解码 |
 | [nv-codec-headers 13.0.19.0](https://github.com/FFmpeg/nv-codec-headers/tree/n13.0.19.0) | NVIDIA 硬件编码接口声明 |
 
-`Frayvu-1.9.0-source.zip` 包含本版应用、媒体库及上述五个依赖的对应源码。应用、库和各第三方依赖的许可范围分别以各自声明为准。
+[Frayvu-1.9.0-source.zip](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.zip) 包含本版应用、媒体库及上述五个依赖的对应源码，可核对 [SHA-256](https://github.com/fulingmiao/Frayvu/releases/download/v1.9.0/Frayvu-1.9.0-source.sha256)。应用、库和各第三方依赖的许可范围分别以各自声明为准。
