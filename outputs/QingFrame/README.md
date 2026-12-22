@@ -1,10 +1,22 @@
-# Frayvu 1.8.0
+# Frayvu 1.9.0
+
+> 本页的安装包、示例视频和打包源码链接供本机交付目录使用。GitHub 上可直接查看界面图片、[编译步骤](#编译和打包)和[测试记录](docs/测试记录.md)。
 
 Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，录完后生成 60、90、120、144 帧/秒等副本。支持 16 个预设和 24 至 240 帧/秒的自定义整数目标。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
 
 | 录屏首页 | 录后编辑 |
 | --- | --- |
 | ![选择画面和声音](docs/home.png) | ![镜头和时间线](docs/combined.png) |
+
+## 1.9 的界面
+
+- [全屏](docs/100.png)、[窗口](docs/windowHome.png)、[区域](docs/areaHome.png)与[白板](docs/boardHome100.png)各有一幅模式插图。插图仅在操作面板里显示。要更换录制设备、窗口或区域，可点选该卡片。
+- [录制](docs/settings100.png)、[补帧](docs/autoSettings.png)和[通用](docs/moreDark.png)设置增加了分项图标，补帧页并列显示录制帧率和目标值。
+- [录后编辑](docs/review100.png)里，蓝色轨道用于放大，橙色轨道用于遮挡。播放头增加了描边。预览下方可直接点 **加镜头** 或 **加遮挡**。
+
+## 反馈问题或建议
+
+从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%201.9.0&title=%5BFrayvu%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
 
 ## 分类保存和编码
 
@@ -54,7 +66,7 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 
 ## 在其他电脑上使用
 
-- 使用[当前用户安装包](../Frayvu-1.8.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
+- 使用[当前用户安装包](../Frayvu-1.9.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
 - 目标环境为 Windows 10 2004（19041）及以上或 Windows 11 x64，需要系统图形捕获、Direct3D 11 和媒体组件。已在 Windows 11 x64 上测试。摄像头和麦克风需要访问权限。安装包自带编码库。使用内置引擎无需另装 FFmpeg、开发工具、浏览器内核、外部模型或 Lossless Scaling，可离线运行。
 - 可将[带背景和鼠标的示例工程](../示例/自定义背景与鼠标.mp4.qfz)拖入应用，保留[原片](../示例/自定义背景与鼠标.mp4)和“Frayvu Assets”文件夹。参见[导出成片](../Frayvu-录后选择预览.mp4)和[游戏转向对比](../Frayvu-游戏转向对比.mp4)。
 
@@ -69,7 +81,7 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 .\build.cmd
 ```
 
-首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](../Frayvu-1.8.0-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
+首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](../Frayvu-1.9.0-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
 
 可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，编译 HLSL，嵌入图标、版本信息和清单，以 C++20、/O2、/MT 生成主程序。正式包还包含 `FrayvuMedia.dll` 和 `ThirdParty.txt`。运行 `.\tools\icon.ps1` 可用标题栏的同一份矢量图形重新生成 10 档尺寸的 Windows 图标。此脚本默认构建测试程序，已有最新测试程序时可以传入 `-TestBinary`，通过 `-Output` 可指定其他输出路径。
 
@@ -77,10 +89,10 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 
 ```powershell
 .\tools\package.ps1 -CompilerFolder 'C:\Tools\wix314'
-.\tests\installer.ps1 -Package '.\build\Frayvu-1.8.0-x64.msi'
+.\tests\installer.ps1 -Package '.\build\Frayvu-1.9.0-x64.msi'
 ```
 
-检查脚本使用受限安装会话，验证系统版本条件、当前用户安装范围、快捷方式和升级时的默认值，检查完成页的用户启动操作。该按钮使用 [Windows Installer Type 18](https://learn.microsoft.com/en-us/windows/win32/msi/custom-action-type-18) 调用安装完成后的程序，只与完成页的[按钮事件](https://learn.microsoft.com/en-us/windows/win32/msi/doaction-controlevent)关联。测试不执行安装、注册或启动操作。要发布下一版本，请同步调整 `src/app.rc`、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。
+检查脚本使用受限安装会话，验证系统版本条件、当前用户安装范围、快捷方式和升级时的默认值，检查完成页的用户启动操作。该按钮使用 [Windows Installer Type 18](https://learn.microsoft.com/en-us/windows/win32/msi/custom-action-type-18) 调用安装完成后的程序，只与完成页的[按钮事件](https://learn.microsoft.com/en-us/windows/win32/msi/doaction-controlevent)关联。测试不执行安装、注册或启动操作。要发布下一版本，请同步调整 `src/app.rc`、`src/app.manifest`、`../FrayvuLive/src/feedback.hpp` 的版本常量、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。
 
 ## 程序结构
 
@@ -88,7 +100,7 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 | --- | --- |
 | `src/main.cpp`、`ui.cpp`、`actions.cpp`、`views.cpp` | 单实例启动、消息循环、录制和导出状态、快捷键、托盘、拖入视频与工程及各页面交互 |
 | `src/sketch.cpp`、`sketch.hpp`、`raster.hpp` | 录制画布、工具与按键、分块笔刷栅格化、两页独立历史和局部刷新 |
-| `src/draw.cpp`、`picker.cpp` | Direct2D 和 DirectWrite 绘制，按显示器 DPI 缩放，选区使用物理像素坐标 |
+| `src/draw.cpp`、`illustration.cpp`、`picker.cpp` | Direct2D 和 DirectWrite 绘制，按显示器 DPI 缩放，选区使用物理像素坐标 |
 | `src/recorder.cpp`、`graphics.cpp`、`screen.hlsl` | 采集帧池、时间调度、画面裁切、点击效果、镜头移动、画中画和 NV12 色彩转换 |
 | `src/audio.cpp`、`camera.cpp` | WASAPI 回环与麦克风混音、重采样、限幅、异步读取摄像头 |
 | `src/storage.cpp` | 安全命名、取开录时的主题与日期、关联导出副本、合并读取旧版与分类目录 |
@@ -179,7 +191,7 @@ Frayvu 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调
 在测试程序的工作目录建立 `test-clips\quality.lst`，使用 UTF-8 无 BOM 文本，每行填写 `片段代号 宽 高 输入帧数 Y或RGB "输入.bgra" "原速参考.raw"`。代号用英文、数字、横线或下划线。用 `QingFrameTests.exe quality` 进行 2 倍对照，或用 `QingFrameTests.exe quality4` 对同一份数据做 4 倍对照。两种模式都会覆盖当前目录中的 `test-clips\quality.csv`，请分目录运行。
 
 - 输入取自参考序列的第 0、2、4……帧，每像素 4 字节 BGRA，逐行紧密排列。输入 n 帧时参考至少需要 2n − 1 帧。参考文件为单通道 8 位有限范围 Y 或每像素 3 字节 RGB。使用相同画幅和帧序，均不带文件头。
-- 测试程序复用录屏版的补帧代码，在编码前比较留出的时刻。2 倍每次使用相邻输入，4 倍每次跨两张输入、计算三个中间时刻。只评估源帧之间的输出，具体误差定义和分组见[验证记录](docs/测试记录.md)。[本轮逐片段结果](docs/补帧回归-1.8.0.csv)只保留匿名指标。
+- 测试程序复用录屏版的补帧代码，在编码前比较留出的时刻。2 倍每次使用相邻输入，4 倍每次跨两张输入、计算三个中间时刻。只评估源帧之间的输出，具体误差定义和分组见[验证记录](docs/测试记录.md)。[1.8.0 逐片段结果](docs/补帧回归-1.8.0.csv)只保留匿名指标。
 
 ### 可选的三维转向基准
 

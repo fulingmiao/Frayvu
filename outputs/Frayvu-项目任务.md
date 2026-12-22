@@ -4,12 +4,12 @@
 
 ## 从哪里接着做
 
-| 工具 | 最近验证的版本 | 开发与验证 | 本机安装包 |
+| 工具 | 当前版本 | 开发与验证 | 本机安装包 |
 | --- | --- | --- | --- |
-| Frayvu 录屏和剪辑 | `v1.8.0`，提交 `3697031` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | [Windows x64 MSI](Frayvu-1.8.0-x64.msi) |
-| Frayvu Live 实时补帧 | `live-v1.1.0`，提交 `2f06598` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | [Windows x64 MSI](FrayvuLive-1.1.0-x64.msi) |
+| Frayvu 录屏和剪辑 | `v1.9.0` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | `Frayvu-1.9.0-x64.msi` |
+| Frayvu Live 实时补帧 | `live-v1.2.0` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | `FrayvuLive-1.2.0-x64.msi` |
 
-交接时的开发分支为 `codex/frayvu-1.8`。在仓库根目录运行 `git status --short --branch` 和 `git log -1 --oneline` 可核对当前位置。[版本备份](Frayvu-版本历史-v1.8.0.bundle)已验证可以恢复两个程序的历史版本。[录屏版源码包](Frayvu-1.8.0-source.zip)包含相应的编解码依赖源码。
+开发分支 `codex/frayvu-design` 的验收版本已同步到 [GitHub 主分支](https://github.com/fulingmiao/Frayvu/tree/main)。仓库和反馈均为公开。发布目录的 `Frayvu-版本历史-v1.9.0.bundle` 可还原 Git 历史，`Frayvu-1.9.0-source.zip` 包含编解码依赖源码。原始录屏和交付包留在本机。
 
 ## 用户确认的方向
 
@@ -24,6 +24,7 @@
 - 录后选择放大时间、鼠标图案、点击效果和背景，支持自定义指针和画面布局。具体入口见[使用说明](使用说明.md)。
 - 录屏按方式、内容和开录日期归档，原片、工程和衍生副本默认放在一起。可设置固定主题、隐藏内容名或恢复平铺。旧文件保留原位。主要逻辑在 [storage.cpp](QingFrame/src/storage.cpp)，回归用例在 [storage.hpp](QingFrame/tests/storage.hpp)。
 - 录制与导出可分别选择 H.264、HEVC、AV1。录后补帧已接入 Live 1.1 的运动估计。Live 支持目标帧率、倍率和补帧显卡选择。
+- 录屏版新增四种模式插画，白板保持独立。实时补帧版跟随系统主题。两款应用可直接打开[公开反馈表单](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml)。版本和链接由 [feedback.hpp](FrayvuLive/src/feedback.hpp) 管理，表单位于 [feedback.yml](../.github/ISSUE_TEMPLATE/feedback.yml)。
 
 ## 待验证与可继续改进
 

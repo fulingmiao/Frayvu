@@ -1,16 +1,23 @@
-# Frayvu Live 1.1.0
+# Frayvu Live 1.2.0
 
-[安装包](../FrayvuLive-1.1.0-x64.msi) · [SHA-256 校验值](../FrayvuLive-1.1.0-x64.sha256) · [本机验证](docs/验证记录.md) · [互动对照](../实测/FrayvuLive-1.1.0-实测/画面对照.html) · [本次画质实测](../实测/FrayvuLive-1.1.0-实测/验证结果.html) · [60 帧正常速度](../实测/FrayvuLive-1.1.0-实测/六款游戏正常速度60帧.mp4) · [逐帧对照](../实测/FrayvuLive-1.1.0-实测/新版与旧版逐帧对照.mp4)
+[提交反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
 
 Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相邻的真实画面，在选定的显卡上估计运动、生成中间帧，并把结果覆盖在原窗口的内容区。系统鼠标仍由 Windows 显示，键鼠操作留在原应用。软件不向游戏进程注入代码，不更改游戏设置，也不保存录屏文件。录制、剪辑与导出仍可使用 [Frayvu 录屏版](../QingFrame/README.md)。
 
-## 1.1.0 的变化
+## 1.2.0 的变化
+
+- 主面板跟随 Windows 应用主题，支持[深色外观](docs/home-dark.png)。窗口名称较长时，标题区会扩展到整行。
+- 顶部的 **反馈** 打开 GitHub 的中文表单，预填 Frayvu Live 和当前版本。登录后可以描述问题或给出建议。倒计时和实时补帧期间，先停止再反馈。
+- 提交内容公开可见。程序不会发送窗口标题、显卡信息、日志或视频。若需要说明补帧异常，请自行补充倍率、画质档位和复现条件。
+- 运动估计、画面合成与显示调度沿用 1.1.0。可对照[历史测试记录](docs/验证记录.md)。
+
+## 1.1.0 的补帧改进
 
 - 快速转身时，程序从连续画面识别固定文字、状态栏和准星。对新露出的边缘，优先使用看得到背景的一侧。程序同时检查补帧位置和两个输入位置的运动。手臂、武器或半透明界面跟背景的转向不一致时，会重新估计这个区域的局部运动。
 - 自动画质在负载允许时和精细画质会分别从前后两帧跟踪物体，核对运动方向后再混合。细长的彩色物体可以借用附近同步移动的轮廓来估计加速度。连续三帧都有可靠轨迹时，程序还会检查边缘附近的纹理是否也在同步移动。性能档保留轻量转向保护，跳过这两项额外分析。
 - 仅凭相邻画面无法准确判断所有遮挡。武器与怪物交错、烟雾、快速闪光和动画停格仍可能出现断裂、偏移或残影。更高的倍数也会增加画面等待时间。
 
-已有 1.0.0 时先退出程序，再使用同一 Windows 账户运行新版安装包。若要回退，先卸载 1.1.0，再用 [1.0.0 安装包](../FrayvuLive-1.0.0-x64.msi) 安装。
+已有旧版时先退出程序，再使用同一 Windows 账户运行本机交付目录中的 `FrayvuLive-1.2.0-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
 
 ## 第一次使用
 
@@ -19,7 +26,9 @@ Frayvu Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 3. 默认左上角显示捕获和提交帧率。显示 30 → 60 表示最近约一秒捕获到约 30 张变化的画面，并向显示队列提交了约 60 张。系统合成器和显示器实际显示的数量可能更少。
 4. 再按一次快捷键或切出目标窗口即可停止。倒计时或补帧期间可按 **Ctrl + Shift + End** 紧急停止。切回主界面可看 **上次表现**，统计保留到下次补帧或退出程序。
 
-![主页，使用 2 倍自动画质](docs/home.png)
+| [首页](docs/home.png) | [上次表现](docs/report-dark.png) |
+| --- | --- |
+| ![自动画质和 2 倍补帧](docs/home.png) | ![深色模式下的演示数据](docs/report-dark.png) |
 
 ## 选择显卡
 
@@ -79,7 +88,7 @@ $env:LIVE_OBSERVE='1'
 .\build.cmd "$PWD\build\quality" quality
 .\tools\package.ps1 -CompilerFolder '..\..\work\wix314'
 .\tools\check-package.ps1
-.\tools\check-payload.ps1 -Package .\build\FrayvuLive-1.1.0-x64.msi -Release .\build\FrayvuLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
+.\tools\check-payload.ps1 -Package .\build\FrayvuLive-1.2.0-x64.msi -Release .\build\FrayvuLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
 ```
 
 测试版只捕获本进程创建的图案窗口，使用与正式版分离的临时设置。更多参数和测试边界见[验证记录](docs/验证记录.md)。Git 仅保存源码和小型文档，测试视频、安装包与本机的评测材料单独存放。
