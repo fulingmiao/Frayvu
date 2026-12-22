@@ -1,0 +1,28 @@
+name: 使用反馈
+description: 向 Frayvu 录屏版或 Frayvu Live 实时补帧版反馈问题、建议或使用体验
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢你使用 Frayvu。请在标题里简要说明问题或建议。
+
+        **提交后内容将公开。** 请勿填写密码、邮箱或密钥。上传图片或视频前，请遮挡个人信息和私密画面。
+  - type: input
+    id: build
+    attributes:
+      label: 软件和版本
+      description: 从软件点「反馈」时会自动填写，可以修改。
+      placeholder: 例如 Frayvu 1.9.0 或 Frayvu Live 1.2.0
+  - type: textarea
+    id: details
+    attributes:
+      label: 问题或建议
+      description: 你遇到了什么，或者希望改进什么？
+      placeholder: 例如，切换到白板后，希望能记住上一次使用的笔刷大小。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤或补充说明（可选）
+      description: 如果是故障，可以补充操作步骤、预期结果、实际结果，以及相关的系统或显卡信息。
