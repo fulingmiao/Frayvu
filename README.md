@@ -1,68 +1,72 @@
-# Frayvu
+# ![Frayvu](.github/assets/frayvu.svg)
 
-Windows x64 录屏、白板讲解和实时窗口补帧。两款程序各自安装，均可在本地独立运行。
+<p align="center">
+  <a href="#获取程序"><strong>获取程序</strong></a> ·
+  <a href="outputs/使用说明.md">录屏指南</a> ·
+  <a href="outputs/FrayvuLive/README.md">Live 指南</a> ·
+  <a href="https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml">提交反馈</a>
+</p>
 
-[提交反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml) · [已有问题](https://github.com/fulingmiao/Frayvu/issues) · [使用说明](outputs/使用说明.md) · [录屏版构建](outputs/QingFrame/README.md) · [实时补帧版构建](outputs/FrayvuLive/README.md) · [开发进度](outputs/Frayvu-项目任务.md)
+**Frayvu** 是一款 Windows 录屏工具。先录下操作，再决定放大哪次点击、怎样显示鼠标，或把 30 帧视频补到 60 帧。想让正在运行的游戏或播放器画面更流畅，可以用 **Frayvu Live**。两款程序可独立安装，都在本机处理画面。
+
+| 你想做什么 | 选哪款 | 得到什么 |
+| --- | --- | --- |
+| 录操作教程、演示软件、讲解课件 | **Frayvu** | MP4 原片，也可以保存工程继续编辑 |
+| 给已有视频补帧 | **Frayvu** | 以原速播放的高帧率副本，保留原片 |
+| 给游戏或播放器窗口实时补帧 | **Frayvu Live** | 在原窗口上显示补帧画面，不保存视频 |
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="outputs/QingFrame/docs/dark.png">
-    <img src="outputs/QingFrame/docs/home.png" alt="Frayvu 录制首页" width="41%">
+    <img src="outputs/QingFrame/docs/home.png" alt="Frayvu 录屏首页，可选择范围、声音和摄像头" width="41%">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="outputs/FrayvuLive/docs/home-dark150.png">
-    <img src="outputs/FrayvuLive/docs/home150.png" alt="Frayvu Live 窗口补帧" width="55%">
+    <img src="outputs/FrayvuLive/docs/home150.png" alt="Frayvu Live 首页，选择目标窗口、固定 2 倍和自动画质" width="55%">
   </picture>
 </p>
 
-## 录屏与剪辑 · Frayvu 1.9.0
+## Frayvu · 录完再选重点
 
-- 在[全屏](outputs/QingFrame/docs/100.png)、[窗口](outputs/QingFrame/docs/windowHome.png)、[区域](outputs/QingFrame/docs/areaHome.png)或[白板](outputs/QingFrame/docs/boardHome100.png)之间切换。默认按 **Ctrl + Alt + R** 启停录制，也可以分别设置两个快捷键。普通悬浮条用红底白方块停止并保存。
-- 白板支持提前导入图片、PowerPoint、Word 或 PDF，逐页批注。默认仅录板书。录屏结束后可在[编辑器](outputs/QingFrame/docs/review100.png)里选择放大时段、鼠标图案、点击效果和背景。
-- 原片、工程和导出副本默认按方式、内容与录制日期归档。支持 H.264、HEVC、AV1 和录后补帧。先稳定录制 30 帧，再导出 60 帧即可保留原有播放速度。
+录教程时点了十次鼠标，只想让观众看清其中一次？回放时选中那次点击就能单独放大。
 
-[界面与操作](outputs/QingFrame/README.md) · [媒体库构建](outputs/QingFrame/codecs/README.md) · [测试与限制](outputs/QingFrame/docs/测试记录.md)
+1. **开录**　选择全屏、窗口或区域，保留「录后选择」。按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> 开始，再按一次停止并保存。快捷键可在设置里修改。
+2. **选重点**　点选时间线上的圆点，按 **放大这次点击**。还可以加遮挡、替换[鼠标图案](outputs/使用说明.md#导入自己的鼠标图片)、调整点击效果和[画面背景](outputs/使用说明.md#导入背景和壁纸)。
+3. **导出**　按原帧率导出，或选择 **60 帧/秒 → 补帧并导出**。导出会保留原片，支持 H.264、HEVC 和 AV1。已有视频也可从首页的 **补帧** 入口导入。
 
-## 实时补帧 · Frayvu Live 1.2.0
+![录后编辑器示例，在时间线上选择一次点击，右侧设置镜头、鼠标图案和点击特效](outputs/QingFrame/docs/review100.png)
 
-先选择窗口，或切到游戏后按 **Ctrl + Alt + G**。建议从固定 2 倍和自动画质开始。也可指定目标帧率或选择独立的补帧显卡。**Ctrl + Shift + End** 紧急停止。新版跟随 Windows 明暗主题，长窗口名自动获得更宽的显示空间。运动估计沿用 Live 1.1。
+### 用白板讲课
 
-[设置与显卡](outputs/FrayvuLive/docs/settings.png) · [运行统计](outputs/FrayvuLive/docs/report.png) · [实测记录](outputs/FrayvuLive/docs/验证记录.md)
+从[白板](outputs/QingFrame/docs/boardHome100.png)导入图片、PDF、PowerPoint 或 Word，先备课，准备好再开录。每页的批注可以分别撤销，默认只录白板，桌面上的其他窗口不会入镜。课件以静态页面显示，复杂排版建议先转成 PDF。
+
+[查看批注示例](outputs/QingFrame/docs/annotated.png) · [课件格式与翻页](outputs/使用说明.md#导入课件再录制) · [录屏保存位置](outputs/使用说明.md#录屏保存在哪里) · [补帧目标](outputs/QingFrame/README.md#选择补帧目标)
+
+## Frayvu Live · 给正在运行的窗口补帧
+
+以 30 帧/秒的窗口和 60 Hz 显示器为例，先试 **固定倍数 → 2× → 自动**。切到窗口化或无边框游戏、播放器，按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>G</kbd> 开始或停止。需要立即退出补帧时，按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd>。
+
+- 可选 **2×、3×、4×** 或目标帧率。多显卡电脑可以[指定补帧显卡](outputs/FrayvuLive/README.md#选择显卡)，并为不同应用记住配置。
+- 左上角的 **30 → 60** 表示每秒捕获约 30 帧、向显示队列提交约 60 帧。实际显示数量取决于显卡负载和屏幕刷新率。
+- 生成中间帧会增加显示延迟，游戏逻辑和输入采样速度保持不变。快速转向、遮挡或闪光时仍可能出现重影。独占全屏和受保护窗口可能无法捕获。
+
+[设置界面](outputs/FrayvuLive/docs/settings.png) · [运行统计示例](outputs/FrayvuLive/docs/report.png) · [兼容性与限制](outputs/FrayvuLive/README.md#兼容性和限制)
+
+## 获取程序
+
+两款程序面向 **Windows x64**，支持 Windows 10（2004 版及以上）和 Windows 11，需要 Windows 图形捕获和 Direct3D 11。使用内置补帧功能无需另装模型或 Lossless Scaling。
+
+**当前 GitHub 提供源码，尚未发布 MSI 安装包。** 下方版本号指向对应的源码。请保留完整仓库目录，按所选程序的说明编译或打包。
+
+| 应用 | 版本源码 | 构建说明 | 验证记录 |
+| --- | --- | --- | --- |
+| Frayvu | [1.9.0](https://github.com/fulingmiao/Frayvu/tree/v1.9.0) | [编译和打包](outputs/QingFrame/README.md#编译和打包) · [媒体库](outputs/QingFrame/codecs/README.md) | [录制与导出](outputs/QingFrame/docs/测试记录.md) |
+| Frayvu Live | [1.2.0](https://github.com/fulingmiao/Frayvu/tree/live-v1.2.0) | [构建与测试](outputs/FrayvuLive/README.md#构建与测试) | [窗口补帧](outputs/FrayvuLive/docs/验证记录.md) |
+
+[项目进度](outputs/Frayvu-项目任务.md) · [版本历史与回退](docs/版本管理.md)
 
 ## 提交反馈
 
-在 Frayvu 首页右下角或 Frayvu Live 顶部点 **反馈**，用自己的 GitHub 账号填写标题、问题或建议，再提交。也可以从这里打开[录屏版反馈表单](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%201.9.0&title=%5BFrayvu%5D%20)或[实时补帧版反馈表单](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20)。
+在 Frayvu 首页右下角或 Frayvu Live 顶部点 **反馈**，浏览器会打开中文表单并填好产品名和版本。也可以直接选择[录屏版反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%201.9.0&title=%5BFrayvu%5D%20)或[实时补帧版反馈](https://github.com/fulingmiao/Frayvu/issues/new?template=feedback.yml&build=Frayvu%20Live%201.2.0&title=%5BFrayvu%20Live%5D%20)，用 GitHub 账号提交，或[查看已有问题](https://github.com/fulingmiao/Frayvu/issues)。
 
-**Issue 对所有人公开。** 软件只填入产品名称和版本。不会自动上传日志、录屏、工程或设备信息。附图前请先遮住私人信息。
-
-## 项目文件
-
-`main` 保存两款应用的源码、构建脚本、测试与文档。完整构建录屏版时，保留相邻的 `outputs/FrayvuLive` 目录。安装包、原始录屏、视频工程、测试视频、签名密钥和 `work/` 临时目录保留在本机。使用说明里标注的安装包与本地示例路径对应交付目录，单独克隆时请按各应用的构建方法生成程序。
-
-本轮版本标签为 `v1.9.0` 和 `live-v1.2.0`。上一版标签分别为 `v1.8.0` 和 `live-v1.1.0`。
-
-## 查看或回退版本
-
-在项目根目录打开 PowerShell。先用 `git status --short --branch` 查看当前分支和本地修改，`git tag --list --sort=-v:refname` 列出版本，`git log --oneline --decorate --graph` 查看记录。
-
-要对照旧版并保留手头所有修改，可以将指定版本检出到一个新的同级目录。下面的例子使用 1.8.0。
-
-```powershell
-git worktree add --detach ..\Frayvu-v1.8.0 v1.8.0
-```
-
-要基于旧版继续开发，可在新目录中运行 `git switch -c codex/restore-1.8.0`。若只需要一份可复制的历史源码，可在主项目运行 `git archive --format=zip --output=..\Frayvu-v1.8.0-source.zip v1.8.0`。已安装的应用不会因切换 Git 版本而改变。
-
-如果尚未配置 Git 作者，提交前请为当前仓库设置自己的 `user.name` 和 `user.email`。需要把当前分支的项目内容恢复到某个版本时，先确认工作区干净，保存自己的改动。下列命令先新建分支，再恢复项目并检查差异。在检查结果符合预期后提交，新旧历史都会保留。
-
-```powershell
-git switch -c codex/rollback-1.8.0
-git restore --source=v1.8.0 --staged --worktree -- README.md outputs/QingFrame outputs/FrayvuLive outputs/使用说明.md
-git diff --cached --stat
-git commit -m "将两款程序的源码及说明恢复到 v1.8.0"
-```
-
-## 版本来源
-
-- `v1.0.0` 至 `v1.4.0` 按版本顺序从本机发布存档导入。提交时间为导入时间。1.0.0 读取归档并比对留存的项目文件，1.1.0 至 1.4.0 逐项核对发布清单中的 SHA-256。后续功能按开发步骤提交。
-- 需要独立备份时，可运行 `git bundle create ..\Frayvu-backup.bundle --all` 和 `git bundle verify ..\Frayvu-backup.bundle`。把备份文件保存在其他磁盘可防止本盘损坏。恢复到新目录可用 `git clone ..\Frayvu-backup.bundle ..\Frayvu-recovered`。
+**反馈内容公开可见。** 软件不会自动上传日志、录屏、工程或设备信息。附图或视频前请遮住私人信息。
