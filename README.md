@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <strong>WinkNya</strong> 录屏和剪辑，<strong>Live</strong> 实时补帧。
+  <strong>简洁轻便的 Windows 录屏与补帧工具</strong><br>
+  一键启停 · 按需安装 · 本机处理
 </p>
 
 <p align="center">
@@ -12,10 +13,10 @@
 </p>
 
 <p align="center">
-  Windows 10 / 11 x64 · <a href="#获取程序">安装说明</a> · <a href="https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml">提交反馈</a>
+  Windows 10/11 x64 · <a href="#获取程序">安装说明</a> · <a href="https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml">反馈</a>
 </p>
 
-## <a href="outputs/使用说明.md"><img src=".github/assets/recorder.svg" width="28" align="absmiddle" alt="录屏指南"></a> WinkNya · 录完再选重点
+## <a href="outputs/使用说明.md"><img src=".github/assets/recorder.svg" width="28" align="absmiddle" alt="录屏指南"></a> WinkNya · 录后选重点
 
 只想放大一次点击？开录前保留「录后选择」，回放时选中时间线上的圆点，点 **放大这次点击**。
 
