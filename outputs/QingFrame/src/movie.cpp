@@ -71,7 +71,7 @@ struct Movie::Impl {
         for (;;) {
             auto hr = frames->AllocateSample(sample.put());
             if (hr!=MF_E_SAMPLEALLOCATOR_EMPTY || clockNow()>timeout) {
-                require(hr,L"编码器没有及时释放画面。请降低帧率或关闭硬件加速。");
+                require(hr,tr(L"编码器没有及时释放画面。请降低帧率或关闭硬件加速。"));
                 break;
             }
             Sleep(2);
@@ -98,12 +98,12 @@ struct Movie::Impl {
             UINT bytes{};
             if(FAILED(pass->GetBlobSize(MF_MT_USER_DATA,&bytes)) || bytes<14 || bytes>65548 ||
                MFGetAttributeUINT32(pass,MF_MT_AAC_PAYLOAD_TYPE,0)!=0)
-                fail(L"无法读取 AAC 音频配置，原片已保留。");
+                fail(tr(L"无法读取 AAC 音频配置，原片已保留。"));
             extra.resize(bytes);
             check_hresult(pass->GetBlob(MF_MT_USER_DATA,extra.data(),bytes,nullptr));
             fmt.extra=extra.data()+12;fmt.extraSize=int(bytes)-12;
         }
-        codecCheck(api->output(path.c_str(),&fmt,&writer),wstring(L"无法启动 ")+codecName(clip.codec)+L" 编码。");
+        codecCheck(api->output(path.c_str(),&fmt,&writer),wstring(codecName(clip.codec))+L" · "+tr(L"无法启动编码。"));
         video=0;sound=1;
         g.refreshFirstFrame();
         auto first=g.cpuSample();
@@ -141,7 +141,7 @@ struct Movie::Impl {
         }
         stage=L"writer";
         require(MFCreateFile(MF_ACCESSMODE_WRITE,MF_OPENMODE_DELETE_IF_EXIST,MF_FILEFLAGS_NONE,path.c_str(),file.put()),
-                L"无法创建视频，请检查保存文件夹权限。");
+                tr(L"无法创建视频，请检查保存文件夹权限。"));
         check_hresult(MFCreateSinkWriterFromURL(nullptr,file.get(),a.get(),sink.put()));
         check_hresult(sink->AddStream(encoded.get(),&video));
         clip.hasAudio = pass || o.mic || o.loopback;
@@ -151,10 +151,10 @@ struct Movie::Impl {
             check_hresult(sink->AddStream(pass?pass:aac.get(),&sound));
         }
         stage=L"video type";
-        require(sink->SetInputMediaType(video,raw.get(),nullptr),L"无法创建视频编码器，请尝试降低帧率或分辨率。");
+        require(sink->SetInputMediaType(video,raw.get(),nullptr),tr(L"无法创建视频编码器，请尝试降低帧率或分辨率。"));
         if (clip.hasAudio) {
             auto pcm=soundFormat(false);
-            require(sink->SetInputMediaType(sound,pass?pass:pcm.get(),nullptr),L"无法创建 AAC 音频编码器。");
+            require(sink->SetInputMediaType(sound,pass?pass:pcm.get(),nullptr),tr(L"无法创建 AAC 音频编码器。"));
         }
         clip.hardware = false;
         clip.encoder = gpu ? L"Direct3D 11" : L"Windows H.264  "+clip.encoder;
@@ -194,14 +194,14 @@ struct Movie::Impl {
             BYTE* bytes{};DWORD n{};
             check_hresult(buffer->Lock(&bytes,nullptr,&n));
             Finally unlock([&]{buffer->Unlock();});
-            if(n>INT_MAX)fail(L"单帧数据过大。");
+            if(n>INT_MAX)fail(tr(L"单帧数据过大。"));
             auto fn=stream==video?api->video:api->sound;
-            codecCheck(fn(writer,bytes,int(n),t,duration),stream==video?L"视频编码失败。":L"音轨写入失败。");
+            codecCheck(fn(writer,bytes,int(n),t,duration),stream==video?tr(L"视频编码失败。"):tr(L"音轨写入失败。"));
             return;
         }
         check_hresult(sample->SetSampleTime(t));
         check_hresult(sample->SetSampleDuration(duration));
-        require(sink->WriteSample(stream,sample),L"写入录制内容失败，请检查磁盘空间或切换编码模式。");
+        require(sink->WriteSample(stream,sample),tr(L"写入录制内容失败，请检查磁盘空间或切换编码模式。"));
     }
 };
 
@@ -258,7 +258,7 @@ void Movie::video(CaptureGraph& g,Tick t,Tick len) {
 void Movie::audio(const AudioBlock& block,Tick t) {
     if(data->writer){
         codecCheck(data->api->sound(data->writer,reinterpret_cast<const BYTE*>(block.data()),
-                   int(sizeof block),t,10*ms),L"写入录制音轨失败。");
+                   int(sizeof block),t,10*ms),tr(L"写入录制音轨失败。"));
         return;
     }
     auto sample=makeSample(DWORD(sizeof block),block.data());
@@ -271,11 +271,11 @@ void Movie::close() {
     if (!data || !data->began) return;
     data->began=false;
     if(data->writer){
-        codecCheck(data->api->finish(data->writer),L"无法完成 MP4 封装，请检查剩余空间。");
+        codecCheck(data->api->finish(data->writer),tr(L"无法完成 MP4 封装，请检查剩余空间。"));
         data.reset();
         return;
     }
-    require(data->sink->Finalize(),L"无法封装 MP4。请检查磁盘空间，临时文件已保留。");
+    require(data->sink->Finalize(),tr(L"无法封装 MP4。请检查磁盘空间，临时文件已保留。"));
     data.reset();
 }
 } // namespace qf

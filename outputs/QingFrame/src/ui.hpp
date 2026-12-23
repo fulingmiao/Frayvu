@@ -23,7 +23,7 @@ struct Hit {Box bounds; wstring hint; Action call;};
 struct Choice {wstring label; bool selected{};};
 struct Menu {
     vector<Choice> items;
-    int first{},active{};
+    int first{},active{},capacity{9};
     Box anchor{};
     std::function<void(int)> pick;
 };
@@ -94,6 +94,8 @@ struct App {
     int settingsTab{};
     void syncAppearance();
     void appearanceMenu(Box);
+    void languageMenu(Box);
+    void applyLanguage();
     void maximize();
     void systemButtons(Action close={});
     void sizeEditor(int w,int h);

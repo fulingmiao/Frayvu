@@ -57,35 +57,35 @@ struct Sketch::Surface {
         wc.hInstance=app.instance;wc.lpfnWndProc=proc;
         wc.lpszClassName=sketchClass;wc.hCursor=LoadCursorW(nullptr,IDC_CROSS);
         if(!RegisterClassExW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)
-            fail(L"无法初始化画笔窗口");
+            fail(tr(L"无法初始化画笔窗口"));
         dc=CreateCompatibleDC(nullptr);
-        if(!dc)fail(L"无法创建画布");
+        if(!dc)fail(tr(L"无法创建画布"));
         // A separate top-level window stays below the controls. The recorder
         // receives the raster, never the toolbar or the desktop overlay.
-        window=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,sketchClass,L"WinkNya 标注",
+        window=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,sketchClass,tr(L"WinkNya 标注"),
             WS_POPUP,0,0,1,1,nullptr,nullptr,app.instance,this);
-        if(!window)fail(L"无法打开标注层");
+        if(!window)fail(tr(L"无法打开标注层"));
         auto corner=DWMWCP_DONOTROUND;
         DwmSetWindowAttribute(window,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof corner);
         if(app.control.board==BoardSession::WhiteOnly)return;
         excluded=SetWindowDisplayAffinity(window,WDA_EXCLUDEFROMCAPTURE)!=FALSE;
         if(app.recordingTarget().mode!=Mode::Window && (!excluded || !app.screenGuard))
-            fail(app.inBoard()?L"无法隐藏标注工具，请改用仅录白板":L"无法隐藏标注工具，请改用窗口录制");
+            fail(app.inBoard()?tr(L"无法隐藏标注工具，请改用仅录白板"):tr(L"无法隐藏标注工具，请改用窗口录制"));
     }
     void size(RECT r) {
         int w=width(r),h=height(r);
-        if(w<2 || h<2 || int64_t(w)*h>36'000'000)fail(L"画布尺寸不可用，请缩小录制范围");
+        if(w<2 || h<2 || int64_t(w)*h>36'000'000)fail(tr(L"画布尺寸不可用，请缩小录制范围"));
         const bool resize=!dib || w!=width(area) || h!=height(area);
         if(resize) {
             BITMAPINFO bi{};
             bi.bmiHeader={sizeof(BITMAPINFOHEADER),w,-h,1,32,BI_RGB};
             void* ptr{};
             HBITMAP fresh=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&ptr,nullptr,0);
-            if(!fresh)fail(L"画布内存不足，请缩小录制范围");
+            if(!fresh)fail(tr(L"画布内存不足，请缩小录制范围"));
             freeBitmap();
             dib=fresh;bits=static_cast<uint32_t*>(ptr);
             original=SelectObject(dc,dib);
-            if(!original)fail(L"无法准备画布");
+            if(!original)fail(tr(L"无法准备画布"));
         }
         area=r;
         if(pen.white && !paper.empty() && (mounted.w!=w || mounted.h!=h)) {
@@ -143,7 +143,7 @@ struct Sketch::Surface {
         UPDATELAYEREDWINDOWINFO info{sizeof(info),nullptr,&dst,&wh,dc,&from,0,&blend,ULW_ALPHA,&pending};
         if(!UpdateLayeredWindowIndirect(window,&info) &&
            !UpdateLayeredWindow(window,nullptr,&dst,&wh,dc,&from,0,&blend,ULW_ALPHA))
-            fail(L"画布暂时不可用，已暂停录制");
+            fail(tr(L"画布暂时不可用，已暂停录制"));
         publish(pen.white || pressed || sheet().hasInk());
         pending={};lastPush=clockNow();
     }
@@ -160,7 +160,7 @@ struct Sketch::Surface {
             constexpr UINT flags=SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE;
             if(!SetWindowPos(app.hwnd,HWND_TOPMOST,0,0,0,0,flags) ||
                !SetWindowPos(window,app.hwnd,0,0,0,0,flags|SWP_SHOWWINDOW))
-                fail(L"无法显示画布，请重新打开。");
+                fail(tr(L"无法显示画布，请重新打开。"));
         } else ShowWindow(window,SW_HIDE);
         nativeVisible=on;
     }
@@ -168,7 +168,7 @@ struct Sketch::Surface {
         finishStroke();
         auto r=panelBounds(app.recordingTarget());
         if(IsRectEmpty(&r)) {
-            if(editing)fail(L"请先还原录制窗口");
+            if(editing)fail(tr(L"请先还原录制窗口"));
             r=area;
         }
         bool unchanged=bits && pen.white==white && EqualRect(&area,&r);
@@ -292,11 +292,11 @@ struct Sketch::Surface {
         if(GetCapture()==window)ReleaseCapture();
         if(timer){KillTimer(window,flushTimer);timer=false;}
         show(false);
-        if(app.page==Page::BoardDesk)app.tell(L"画布不可用，请保存板书");
-        else if(app.inBoard())app.boardInterrupted(L"画布不可用，录制已结束。");
+        if(app.page==Page::BoardDesk)app.tell(tr(L"画布不可用，请保存板书"));
+        else if(app.inBoard())app.boardInterrupted(tr(L"画布不可用，录制已结束。"));
         else {
             app.control.pause=true;
-            app.tell(L"画布不可用，录制已暂停。请退出画笔后重试");
+            app.tell(tr(L"画布不可用，录制已暂停。请退出画笔后重试"));
         }
     }
     static LRESULT CALLBACK proc(HWND win,UINT msg,WPARAM wp,LPARAM lp) {
@@ -385,7 +385,7 @@ int Sketch::otherChanges() const {
     return n;
 }
 void Sketch::displayPage(int index,Image picture) {
-    if(!surface || !white || !surface->bits)fail(L"白板尚未准备好");
+    if(!surface || !white || !surface->bits)fail(tr(L"白板尚未准备好"));
     auto& s=*surface;
     Dims size=sizeOf(s.area);
     auto mounted=mountPage(picture,size);
@@ -409,7 +409,7 @@ void Sketch::displayPage(int index,Image picture) {
     s.app.redraw();
 }
 Image Sketch::snapshot() {
-    if(!surface || !white || !surface->bits)fail(L"画布尚未准备好");
+    if(!surface || !white || !surface->bits)fail(tr(L"画布尚未准备好"));
     surface->finishStroke();surface->flush(true);
     auto [w,h]=sizeOf(surface->area);
     const auto* bytes=reinterpret_cast<const BYTE*>(surface->bits);
@@ -436,14 +436,14 @@ void App::sketchMode(bool edit,bool white) {
     if(white && (!edit || !canSwitch()))return;
     if(reading)cancelRead();
     if(!white && (control.board==BoardSession::WhiteOnly || (sketch.white && !edit)))return;
-    if(edit && control.hiddenTarget){tell(L"请先还原录制窗口");return;}
+    if(edit && control.hiddenTarget){tell(tr(L"请先还原录制窗口"));return;}
     if(edit && !IsWindowVisible(hwnd))showBar();
     if(edit && !IsWindowVisible(hwnd))return;
     try {
         if(edit)sketch.begin(*this,white);
         else sketch.leave();
     } catch (...) {
-        if(inBoard()){boardInterrupted(L"切换画布失败，录制已结束。");return;}
+        if(inBoard()){boardInterrupted(tr(L"切换画布失败，录制已结束。"));return;}
         auto reason=describe();
         if(sketch.editing)control.pause=true;
         sketch.reset();

@@ -8,7 +8,7 @@ void App::beginMenu(Box anchor,vector<Choice> items,std::function<void(int)> pic
     pop.items=std::move(items);pop.anchor=anchor;pop.pick=std::move(pick);
     pop.active=0;
     for(int i=0;i<int(pop.items.size());i++) if(pop.items[i].selected) pop.active=i;
-    pop.first=std::clamp(pop.active-4,0,std::max(0,int(pop.items.size())-9));
+    pop.first=std::clamp(pop.active-4,0,std::max(0,int(pop.items.size())-pop.capacity));
     keyboardNav=false; hover=pressed=focus=-1; bubble=false;
     redraw();
 }
@@ -31,9 +31,9 @@ void App::menuValue(Box b,int& dest,vector<int> v,vector<wstring> labels) {
 }
 void App::monitors(Box box) {
     auto ds=displays();
-    if (ds.empty()) fail(L"没有可用的显示器。");
+    if (ds.empty()) fail(tr(L"没有可用的显示器。"));
     vector<Choice> items;
-    for (auto& d:ds) items.push_back({d.title+(d.primary?L"  ·  主屏幕  ":L"  ·  ")+dimsText(d.size()),d.monitor==target.monitor});
+    for (auto& d:ds) items.push_back({d.title+(d.primary?tr(L"  ·  主屏幕  "):L"  ·  ")+dimsText(d.size()),d.monitor==target.monitor});
     beginMenu(box,std::move(items),[this,ds](int i){target=ds.at(i);});
 }
 void App::listWindows() {
@@ -45,7 +45,7 @@ void App::chooseWindow(Target t) {
         ShowWindowAsync(t.window,SW_RESTORE);
         for(int i=0;i<15 && IsIconic(t.window);i++) Sleep(12);
     }
-    if (!validate(t)) {listWindows();tell(L"请先还原窗口，或重新选择");return;}
+    if (!validate(t)) {listWindows();tell(tr(L"请先还原窗口，或重新选择"));return;}
     target=t;boardSelected=false;
     enter(Page::Home);
     SetForegroundWindow(hwnd);
@@ -71,7 +71,7 @@ void App::chooseDevice(int which,Box anchor) {
     const auto& ds=which==0?outputs:which==1?inputs:cams;
     vector<Choice> list;
     wstring* selected=which==0?&opt.outputId:which==1?&opt.micId:&opt.cameraId;
-    list.push_back({which==2?L"默认摄像头":L"跟随系统默认",selected->empty()});
+    list.push_back({which==2?tr(L"默认摄像头"):tr(L"跟随系统默认"),selected->empty()});
     for (auto& d:ds) list.push_back({d.name,d.id==*selected});
     beginMenu(anchor,std::move(list),[this,selected,ds](int i){
         *selected=i==0?L"":ds.at(i-1).id;
@@ -81,6 +81,11 @@ void App::chooseDevice(int which,Box anchor) {
 namespace {
 INT_PTR CALLBACK topicDialog(HWND dialog,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_INITDIALOG){
+        SetWindowTextW(dialog,tr(L"录制主题"));
+        SetDlgItemTextW(dialog,204,tr(L"用于之后的录制。留空可恢复自动识别。"));
+        SetDlgItemTextW(dialog,203,tr(L"恢复自动"));
+        SetDlgItemTextW(dialog,IDOK,tr(L"确定"));
+        SetDlgItemTextW(dialog,IDCANCEL,tr(L"取消"));
         auto text=reinterpret_cast<wchar_t*>(lp);
         SetWindowLongPtrW(dialog,DWLP_USER,lp);
         SendDlgItemMessageW(dialog,202,EM_SETLIMITTEXT,42,0);
@@ -108,11 +113,11 @@ void App::editTopic() {
     blocked=true;
     Finally reset([this]{blocked=false;});
     auto result=DialogBoxParamW(instance,MAKEINTRESOURCEW(201),hwnd,topicDialog,reinterpret_cast<LPARAM>(text));
-    if(result==-1)fail(L"无法打开录制主题设置。");
+    if(result==-1)fail(tr(L"无法打开录制主题设置。"));
     if(result!=IDOK)return;
     opt.topic=safeSubject(text);
     store();
-    tell(opt.topic.empty()?L"已恢复自动识别内容":L"已保存录制主题");
+    tell(opt.topic.empty()?tr(L"已恢复自动识别内容"):tr(L"已保存录制主题"));
 }
 void App::changeFolder() {
     blocked=true;
@@ -121,7 +126,7 @@ void App::changeFolder() {
     if (!p.empty()) {
         opt.folder=p;
         store();
-        tell(L"保存位置已更新");
+        tell(tr(L"保存位置已更新"));
     }
 }
 void App::openFolder() {
@@ -149,7 +154,7 @@ void App::library() {
 }
 void App::file(const fs::path& p,bool fromLibrary) {
     if (p.empty()) return;
-    if (!fs::is_regular_file(p)) fail(L"未找到这个文件，可能已被移动或删除。");
+    if (!fs::is_regular_file(p)) fail(tr(L"未找到这个文件，可能已被移动或删除。"));
     if(page==Page::Library)libraryScroll=scroll;
     returnTo=fromLibrary?Page::Library:Page::Home;
     Clip c; c.file=p;
@@ -158,7 +163,7 @@ void App::file(const fs::path& p,bool fromLibrary) {
     if(project) {
         c.file.replace_extension();
         if(_wcsicmp(c.file.extension().c_str(),L".mp4") || !fs::is_regular_file(c.file))
-            fail(L"未找到配套原片 "+c.file.filename().wstring()+L"。请将 MP4 和同名 .mp4.qfz 文件放在一起。");
+            fail(tr(L"未找到配套原片 ")+c.file.filename().wstring()+tr(L"。请将 MP4 和同名 .mp4.qfz 文件放在一起。"));
     }
     c.png=!_wcsicmp(extension.c_str(),L".png");c.gif=!_wcsicmp(extension.c_str(),L".gif");
     present(c,false);
@@ -174,7 +179,7 @@ void App::present(Clip c,bool saved) {
         try {frameImage=readVideo(c.file,0,900,&c);}
         catch (...) {
             if (!saved) throw;
-            c.warning=L"已写入视频，预览不可用。"+describe();
+            c.warning=tr(L"已写入视频，预览不可用。")+describe();
         }
     }
     onResult=saved;
@@ -209,7 +214,7 @@ void App::tryPreview() {
             if(running)playPreview(file,when,stopPreview,show);
             else show(readVideo(file,when,cap),when);
         } catch (...) {
-            std::lock_guard lock(previewGuard);gotToken=id;decoded={};previewIssue=L"此处预览不可用";
+            std::lock_guard lock(previewGuard);gotToken=id;decoded={};previewIssue=tr(L"此处预览不可用");
         }
         {std::lock_guard lock(previewGuard);
             if(running && gotToken!=id) {gotToken=id;decoded={};}
@@ -219,7 +224,7 @@ void App::tryPreview() {
     });
 }
 void App::edit() {
-    if (clip.duration<200*ms) {tell(L"片段太短，无法裁剪");return;}
+    if (clip.duration<200*ms) {tell(tr(L"片段太短，无法裁剪"));return;}
     begin=0;end=clip.duration;muting=false;
     enter(Page::Trim);
     loadFrame(0);
@@ -234,17 +239,17 @@ void App::checkEngine(bool choose) {
     if(choose && detected.compatible) {
         opt.engine=1;store();
     }
-    if(choose && !detected.compatible)tell(detected.reason+L"，可手动选择安装目录");
+    if(choose && !detected.compatible)tell(detected.reason+tr(L"，可手动选择安装目录"));
     redraw();
 }
 void App::chooseEngineFolder() {
     blocked=true;
     Finally reset([this]{blocked=false;});
     auto initial=detected.file.empty()?fs::path(opt.lsFolder):detected.file.parent_path();
-    auto p=pickFolder(hwnd,initial,L"选择包含 LosslessScaling.exe 和 Lossless.dll 的安装目录");
+    auto p=pickFolder(hwnd,initial,tr(L"选择包含 LosslessScaling.exe 和 Lossless.dll 的安装目录"));
     if(p.empty())return;
     auto info=findLocalEngine(p.wstring());
-    if(!info.compatible) {tell(info.reason+L"，请确认安装文件夹");return;}
+    if(!info.compatible) {tell(info.reason+tr(L"，请确认安装文件夹"));return;}
     detected=info;lookedUp=true;opt.lsFolder=p.wstring();opt.engine=1;store();
 }
 int App::targetFrames() const {
@@ -253,7 +258,7 @@ int App::targetFrames() const {
 void App::showRates(){
     if(page!=Page::Settings && page!=Page::Studio && page!=Page::Convert)return;
     if(page==Page::Studio){
-        if(desk.drag!=Drag::None || desk.mark){tell(L"请先完成当前编辑，或按 Esc 取消");return;}
+        if(desk.drag!=Drag::None || desk.mark){tell(tr(L"请先完成当前编辑，或按 Esc 取消"));return;}
         stopPlay();
     }
     resetHits();toast.clear();
@@ -323,7 +328,7 @@ void App::reportProgress() {
             FAILED(taskbar->HrInit()))taskbar=nullptr;
     }
     lastProgress=current;
-    wstring title=canceled?L"正在取消":paused?L"已暂停":interpolating?L"正在补帧":L"正在导出";
+    wstring title=canceled?tr(L"正在取消"):paused?tr(L"已暂停"):interpolating?tr(L"正在补帧"):tr(L"正在导出");
     title+=L"  "+to_wstring(done)+L"%  ·  WinkNya";
     SetWindowTextW(hwnd,title.c_str());
     if(taskbar) {
@@ -337,7 +342,7 @@ void App::reportProgress() {
 
 void App::smooth() {
     if (clip.still()) return;
-    if (!targetFrames()) {tell(L"视频已达到 240 帧/秒，暂不需要补帧");return;}
+    if (!targetFrames()) {tell(tr(L"视频已达到 240 帧/秒，暂不需要补帧"));return;}
     // Projects may contain a privacy mask. Route direct conversions through
     // the editor so the user can see every effect before exporting.
     if(clip.hasProject) {setupStudio();return;}
@@ -359,9 +364,9 @@ void App::pauseExport() {
 void App::process(bool interpolate) {newExport(interpolate,false);}
 void App::newExport(bool interpolate,bool studioJob) {
     if (worker.joinable()) return;
-    if(interpolate && !targetFrames()){tell(L"请选择高于原片的目标帧率");return;}
+    if(interpolate && !targetFrames()){tell(tr(L"请选择高于原片的目标帧率"));return;}
     if(studioJob && !mediaAvailable(desk.data.edits.backdrop)){
-        tell(L"背景素材缺失，请打开「背景」重新选择后再导出");return;
+        tell(tr(L"背景素材缺失，请打开「背景」重新选择后再导出"));return;
     }
     exportGif=page==Page::Gif;
     exportStudio=studioJob;
@@ -392,9 +397,9 @@ void App::onFinish() {
         auto done=std::move(job);reportProgress();
         if (exiting) {DestroyWindow(hwnd);return;}
         if (!done->error.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:Page::Result);showError(done->error);return;}
-        if (done->result.file.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:exportSmooth?Page::Convert:Page::Trim);tell(L"已取消，原片未改动");return;}
+        if (done->result.file.empty()) {enter(exportGif?Page::Gif:exportStudio?Page::Studio:exportSmooth?Page::Convert:Page::Trim);tell(tr(L"已取消，原片未改动"));return;}
         present(done->result,true);
-        tell(exportGif?L"GIF 动图已保存":interpolating?to_wstring(exportFps)+L" 帧副本已保存":exportStudio?L"镜头副本已保存":L"剪辑副本已保存");
+        tell(exportGif?tr(L"GIF 动图已保存"):interpolating?to_wstring(exportFps)+tr(L" 帧副本已保存"):exportStudio?tr(L"镜头副本已保存"):tr(L"剪辑副本已保存"));
         if (IsIconic(hwnd)) FlashWindow(hwnd,TRUE);
         return;
     }
@@ -576,7 +581,7 @@ void App::wheel(int d) {
     if(rates.open || !d)return;
     if(desk.drag!=Drag::None || movingAnchor || decor.drag>=0)return;
     if(sheetVisible()){movePage(d>0?-1:1);return;}
-    if (!pop.items.empty()) pop.first=std::clamp(pop.first-d,0,std::max(0,int(pop.items.size())-9));
+    if (!pop.items.empty()) pop.first=std::clamp(pop.first-d,0,std::max(0,int(pop.items.size())-pop.capacity));
     else if(page==Page::Decor){
         if(decor.sizing)return;
         if(decor.gallery)loadThumbs(decor.first-d*6);
@@ -616,7 +621,7 @@ void App::onKey(int k) {
         if(k==VK_UP||k==VK_DOWN||k==VK_TAB) {
             int n=int(pop.items.size());
             pop.active=(pop.active+(k==VK_UP?-1:1)+n)%n;
-            pop.first=std::clamp(pop.first,std::max(0,pop.active-8),pop.active);
+            pop.first=std::clamp(pop.first,std::max(0,pop.active+1-pop.capacity),pop.active);
             keyboardNav=true;redraw();
         } else if (k==VK_RETURN || k==VK_SPACE) select(pop.active);
         return;
@@ -652,12 +657,12 @@ void App::shortcut(int i) {
 void App::assignKey(Binding b) {
     if(page!=Page::Keys || requestKey<0 || requestKey>=ShortcutCount)return;
     if(!b.valid()){
-        tell(L"请按功能键或组合键，F12 和 Alt + F4 不可用");return;
+        tell(tr(L"请按功能键或组合键，F12 和 Alt + F4 不可用"));return;
     }
     int id=requestKey;
     for(int i=0;i<ShortcutCount;i++)if(i!=id && opt.keys[i]==b) {
         if((i==RecordStart && id==RecordStop) || (i==RecordStop && id==RecordStart))continue;
-        tell(L"这个组合已用于其他操作，请换一个");return;
+        tell(tr(L"这个组合已用于其他操作，请换一个"));return;
     }
     auto before=opt.keys[id];
     opt.keys[id]=b;
@@ -665,7 +670,7 @@ void App::assignKey(Binding b) {
     if(opt.shortcuts && !keys[id]) {
         opt.keys[id]=before;
         keymap();
-        tell(L"快捷键被占用，已保留原设置");return;
+        tell(tr(L"快捷键被占用，已保留原设置"));return;
     }
     requestKey=-1;store();toast.clear();redraw();
 }
@@ -690,16 +695,16 @@ void App::keymap() {
 wstring App::keytext(int i) const {return opt.keys.at(i).label();}
 wstring App::shortcutConflict() const {
     if(!opt.shortcuts)return {};
-    constexpr const wchar_t* labels[]={L"开始录制",L"暂停",L"放大",L"截图",L"停止录制"};
+    const wchar_t* const labels[]={tr(L"开始录制"),tr(L"暂停"),tr(L"放大"),tr(L"截图"),tr(L"停止录制")};
     wstring label;
     int count=0;
     for(int id:{RecordStop,RecordStart,RecordPause,ManualZoom,SaveShot}) {
         if(keys[id] || (id==RecordStart && opt.sharedRecordKey()))continue;
-        if(!count++)label=id==RecordStop && opt.sharedRecordKey()?L"开始和停止":labels[id];
+        if(!count++)label=id==RecordStop && opt.sharedRecordKey()?tr(L"开始和停止"):labels[id];
     }
     if(!count)return {};
-    if(count>1)label+=L"等 "+to_wstring(count)+L" 项";
-    return label+L"快捷键已占用";
+    if(count>1)label+=tr(L"等 ")+to_wstring(count)+tr(L" 项");
+    return label+tr(L"快捷键已占用");
 }
 void App::globalKey(int id,LPARAM lp) {
     if(id==ShortcutCount) {
@@ -731,27 +736,27 @@ void App::hotkey(int n) {
     if (page==Page::Home && pop.items.empty() && (n==RecordStart || n==SaveShot))request(n==SaveShot);
 }
 void App::request(bool png) {
-    if(reading){tell(L"请等页面准备好再录制");return;}
+    if(reading){tell(tr(L"请等页面准备好再录制"));return;}
     if(worker.joinable() || chooseActive || (page!=Page::Home && page!=Page::BoardDesk))return;
     if(page==Page::BoardDesk) {
         if(png){boardFile();return;}
-        if(!validate(boardTarget)){tell(L"显示器已变化，请先保存板书");return;}
+        if(!validate(boardTarget)){tell(tr(L"显示器已变化，请先保存板书"));return;}
         if(!sketch.white || !sketch.editing)return;
         fromDesk=true;control.reset(true);sketch.folded=false;
         if(opt.countdown>0)setCountdown();else start();
         return;
     }
-    if(boardSelected && png){tell(L"点「先写」进入白板后可保存图片");return;}
+    if(boardSelected && png){tell(tr(L"点「先写」进入白板后可保存图片"));return;}
     if(!boardSelected && !png && !mediaAvailable(opt.backdrop)){
-        enter(Page::Effects);openDecor();tell(L"背景文件已移动，请重新选择或关闭背景");return;
+        enter(Page::Effects);openDecor();tell(tr(L"背景文件已移动，请重新选择或关闭背景"));return;
     }
     if(boardSelected) {
         if(!checkBoard())return;
     } else if (!validate(target)) {
-        if (target.mode==Mode::Window) {listWindows();tell(L"窗口已关闭或最小化，请重新选择");}
+        if (target.mode==Mode::Window) {listWindows();tell(tr(L"窗口已关闭或最小化，请重新选择"));}
         else {
             auto ds=displays(); if (!ds.empty()) target=ds.front();
-            tell(L"显示器有变化，请确认范围后再开始");
+            tell(tr(L"显示器有变化，请确认范围后再开始"));
         }
         return;
     }
@@ -777,9 +782,9 @@ void App::start() {
         if(!screenGuard && control.board!=BoardSession::WhiteOnly)
             screenGuard=SetWindowDisplayAffinity(hwnd,WDA_EXCLUDEFROMCAPTURE)!=FALSE;
         if(inBoard()) {
-            if(!validate(boardTarget))fail(L"白板显示器已变化，请确认后重试。");
+            if(!validate(boardTarget))fail(tr(L"白板显示器已变化，请确认后重试。"));
             if(!fromDesk)sketch.begin(*this,true);
-            if(!sketch.white || !sketch.editing)fail(L"白板未准备好，已取消录制。");
+            if(!sketch.white || !sketch.editing)fail(tr(L"白板未准备好，已取消录制。"));
             // The ordinary "hide recording controls" preference must never
             // strand someone behind an opaque whiteboard with no way out.
             layout(true);SetForegroundWindow(hwnd);
@@ -791,7 +796,7 @@ void App::start() {
                 minimizedByUser=!shooting;
             } else layout(true);
             if (!shooting && !screenGuard && !canHide && target.mode!=Mode::Window)
-                fail(L"无法隐藏悬浮条且没有停止快捷键。请启用快捷键后再试。");
+                fail(tr(L"无法隐藏悬浮条且没有停止快捷键。请启用快捷键后再试。"));
         }
         if(inBoard())tray(true);
         DwmFlush();
@@ -837,10 +842,10 @@ void App::tray(bool show) {
     ni.uCallbackMessage=wmTray;
     ni.hIcon=reinterpret_cast<HICON>(GetClassLongPtrW(hwnd,GCLP_HICONSM));
     if(!ni.hIcon)ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
-    wstring text=inBoard()?L"WinkNya 白板   ":L"WinkNya   ";
-    if (control.saving||control.finish) text+=L"正在保存";
-    else if (!control.ready) text+=L"准备中";
-    else text+=(control.pause||control.hiddenTarget ? L"已暂停  " : L"录制中  ")+timeText(control.elapsed);
+    wstring text=inBoard()?tr(L"WinkNya 白板   "):L"WinkNya   ";
+    if (control.saving||control.finish) text+=tr(L"正在保存");
+    else if (!control.ready) text+=tr(L"准备中");
+    else text+=(control.pause||control.hiddenTarget ? tr(L"已暂停  ") : tr(L"录制中  "))+timeText(control.elapsed);
     wcscpy_s(ni.szTip,text.c_str());
     if (!Shell_NotifyIconW(trayVisible?NIM_MODIFY:NIM_ADD,&ni)) {
         trayVisible=false;
@@ -864,18 +869,18 @@ void App::showBar() {
 }
 void App::recordingMenu(HMENU menu) const {
     if (inBoard() || screenGuard || target.mode==Mode::Window)
-        AppendMenuW(menu,MF_STRING,1,sketch.editing?(sketch.folded?L"展开绘画工具":L"收起绘画工具"):
-                    IsWindowVisible(hwnd)?L"隐藏悬浮条":L"显示悬浮条");
+        AppendMenuW(menu,MF_STRING,1,sketch.editing?(sketch.folded?tr(L"展开绘画工具"):tr(L"收起绘画工具")):
+                    IsWindowVisible(hwnd)?tr(L"隐藏悬浮条"):tr(L"显示悬浮条"));
     if(!shooting && control.ready && !control.finish && (screenGuard || recordingTarget().mode==Mode::Window)) {
         if(!sketch.white && control.board!=BoardSession::WhiteOnly)
-            AppendMenuW(menu,MF_STRING,6,sketch.editing?L"退出画笔，恢复鼠标":L"屏幕画笔");
-        if(canSwitch())AppendMenuW(menu,MF_STRING,7,sketch.white?L"切到屏幕":L"返回白板");
+            AppendMenuW(menu,MF_STRING,6,sketch.editing?tr(L"退出画笔，恢复鼠标"):tr(L"屏幕画笔"));
+        if(canSwitch())AppendMenuW(menu,MF_STRING,7,sketch.white?tr(L"切到屏幕"):tr(L"返回白板"));
     }
-    AppendMenuW(menu,MF_STRING,2,control.pause?L"继续录制":L"暂停录制");
-    if(opt.mic) AppendMenuW(menu,MF_STRING,3,control.micMuted?L"恢复麦克风":L"麦克风静音");
-    if(opt.loopback) AppendMenuW(menu,MF_STRING,4,control.systemMuted?L"恢复系统声音":L"关闭系统声音");
+    AppendMenuW(menu,MF_STRING,2,control.pause?tr(L"继续录制"):tr(L"暂停录制"));
+    if(opt.mic) AppendMenuW(menu,MF_STRING,3,control.micMuted?tr(L"恢复麦克风"):tr(L"麦克风静音"));
+    if(opt.loopback) AppendMenuW(menu,MF_STRING,4,control.systemMuted?tr(L"恢复系统声音"):tr(L"关闭系统声音"));
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-    AppendMenuW(menu,MF_STRING,5,L"停止并保存");
+    AppendMenuW(menu,MF_STRING,5,tr(L"停止并保存"));
 }
 void App::trayMenu() {
     auto menu=CreatePopupMenu();
@@ -904,9 +909,9 @@ void App::tick() {
         if(sketch.surface) {
             try {sketch.sync();}
             catch (...) {
-                if(page==Page::BoardDesk)tell(L"画布不可用，请先保存板书");
-                else if(inBoard())boardInterrupted(L"画布不可用，录制已结束。");
-                else {control.pause=true;sketch.reset();control.ink.dismiss();sizeBar();tell(L"画布不可用，录制已暂停");}
+                if(page==Page::BoardDesk)tell(tr(L"画布不可用，请先保存板书"));
+                else if(inBoard())boardInterrupted(tr(L"画布不可用，录制已结束。"));
+                else {control.pause=true;sketch.reset();control.ink.dismiss();sizeBar();tell(tr(L"画布不可用，录制已暂停"));}
             }
         }
         if (page==Page::BoardDesk)return;

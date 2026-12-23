@@ -36,7 +36,7 @@ public:
         check_hresult(frame->SetSize(target.w,target.h));
         auto format=GUID_WICPixelFormat8bppIndexed;
         check_hresult(frame->SetPixelFormat(&format));
-        if(format!=GUID_WICPixelFormat8bppIndexed)fail(L"系统没有提供可用的 GIF 编码器。");
+        if(format!=GUID_WICPixelFormat8bppIndexed)fail(tr(L"系统没有提供可用的 GIF 编码器。"));
         com_ptr<IWICMetadataQueryWriter> meta;
         check_hresult(frame->GetMetadataQueryWriter(meta.put()));
         PROPVARIANT hold{};hold.vt=VT_UI2;hold.uiVal=USHORT(std::clamp(delay,1,65535));

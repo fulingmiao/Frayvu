@@ -140,8 +140,8 @@ struct CaptureGraph::Impl {
         };
         if (FAILED(init(D3D_DRIVER_TYPE_HARDWARE,flags)) &&
             FAILED(init(D3D_DRIVER_TYPE_HARDWARE,D3D11_CREATE_DEVICE_BGRA_SUPPORT)))
-            require(init(D3D_DRIVER_TYPE_WARP,D3D11_CREATE_DEVICE_BGRA_SUPPORT), L"无法初始化 Direct3D 11。");
-        if (level < D3D_FEATURE_LEVEL_11_0) fail(L"显卡不支持 Direct3D 11，请更新显卡驱动。");
+            require(init(D3D_DRIVER_TYPE_WARP,D3D11_CREATE_DEVICE_BGRA_SUPPORT), tr(L"无法初始化 Direct3D 11。"));
+        if (level < D3D_FEATURE_LEVEL_11_0) fail(tr(L"显卡不支持 Direct3D 11，请更新显卡驱动。"));
         if (auto multi = dc.try_as<ID3D11Multithread>()) multi->SetMultithreadProtected(TRUE);
         auto native = dev.as<IDXGIDevice>();
         com_ptr<IInspectable> obj;
@@ -154,7 +154,7 @@ struct CaptureGraph::Impl {
         whiteOnly=true;
         input=target.size();
         out=fit(input,opt.maxSide);
-        if(out.w<64 || out.h<64)fail(L"白板尺寸不可用，请重新选择显示器。");
+        if(out.w<64 || out.h<64)fail(tr(L"白板尺寸不可用，请重新选择显示器。"));
         if(opt.camera)camera=std::make_unique<Camera>(opt.cameraId);
         constexpr uint32_t paperPixel=0xffffffffu;
         screen=texture({1,1},bgra,D3D11_BIND_SHADER_RESOURCE);
@@ -166,26 +166,26 @@ struct CaptureGraph::Impl {
         if(target.mode!=Mode::Window || target.pid!=GetCurrentProcessId())
             fail(L"Capture tests must target the owned window only.");
 #endif
-        if (!wc::GraphicsCaptureSession::IsSupported()) fail(L"此设备不支持 Windows 图形捕获，请检查系统版本和录屏权限。");
+        if (!wc::GraphicsCaptureSession::IsSupported()) fail(tr(L"此设备不支持 Windows 图形捕获，请检查系统版本和录屏权限。"));
         auto factory = winrt::get_activation_factory<wc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
         const auto id = winrt::guid_of<wc::GraphicsCaptureItem>();
         HRESULT hr = target.mode == Mode::Window ?
             factory->CreateForWindow(target.window,id,winrt::put_abi(item)) :
             factory->CreateForMonitor(target.monitor,id,winrt::put_abi(item));
-        require(hr,L"无法捕获选定的画面，请检查录屏权限或重新选择。");
+        require(hr,tr(L"无法捕获选定的画面，请检查录屏权限或重新选择。"));
         token = item.Closed([closed=gone](auto&&, auto&&) { *closed = true; });
         poolSize = item.Size();
-        if (poolSize.Width < 2 || poolSize.Height < 2) fail(L"录制对象没有可见画面，请先还原窗口。");
+        if (poolSize.Width < 2 || poolSize.Height < 2) fail(tr(L"录制对象没有可见画面，请先还原窗口。"));
         Dims original = target.mode == Mode::Area ? target.size() : Dims{poolSize.Width,poolSize.Height};
         out = still ? original : opt.backdrop.output(fit(original, opt.maxSide));
-        if (!still && (out.w < 64 || out.h < 64)) fail(L"画面太小，请选择更大的窗口或区域。");
+        if (!still && (out.w < 64 || out.h < 64)) fail(tr(L"画面太小，请选择更大的窗口或区域。"));
         if (target.mode != Mode::Window && (poolSize.Width != width(target.screen) || poolSize.Height != height(target.screen)))
-            fail(L"屏幕分辨率已经变化，请重新选择范围。");
+            fail(tr(L"屏幕分辨率已经变化，请重新选择范围。"));
         if (!still && opt.camera) camera = std::make_unique<Camera>(opt.cameraId);
         pool = wc::Direct3D11CaptureFramePool::CreateFreeThreaded(bridge,wgcFormat,3,poolSize);
         session = pool.CreateCaptureSession(item);
         if (auto v2 = session.try_as<wc::IGraphicsCaptureSession2>()) v2.IsCursorCaptureEnabled(opt.cursor);
-        else if(!still && opt.separateCursor())fail(L"当前系统不支持隐藏指针，请将鼠标指针改为直接录入。");
+        else if(!still && opt.separateCursor())fail(tr(L"当前系统不支持隐藏指针，请将鼠标指针改为直接录入。"));
         // Limit work on high-refresh displays, leaving headroom for compositor
         // jitter. Older Windows builds just use the ordinary frame pool.
         if (!still) {
@@ -269,7 +269,7 @@ struct CaptureGraph::Impl {
         if (sz.Width <= 0 || sz.Height <= 0) { fresh.Close(); return true; }
         if (poolSize.Width != sz.Width || poolSize.Height != sz.Height) {
             fresh.Close();
-            if (target.mode != Mode::Window) fail(L"录制期间显示器分辨率发生了变化。");
+            if (target.mode != Mode::Window) fail(tr(L"录制期间显示器分辨率发生了变化。"));
             poolSize = sz;
             pool.Recreate(bridge,wgcFormat,3,poolSize);
             return true;
@@ -293,7 +293,7 @@ struct CaptureGraph::Impl {
         loadedIcon.reset();tipTexture=nullptr;
         if(!icon)return;
         if(!*icon || icon->w>256 || icon->h>256 || icon->bgra.size()!=size_t(icon->w)*icon->h*4)
-            fail(L"鼠标图片无效。");
+            fail(tr(L"鼠标图片无效。"));
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width=icon->w;desc.Height=icon->h;desc.ArraySize=1;
         desc.Format=bgra;desc.SampleDesc.Count=1;
@@ -403,15 +403,15 @@ bool CaptureGraph::update(bool start, State& state) {
         g->updateCamera();
         if (!start || (g->source && (!g->camera || g->pip))) return true;
         if (clockNow() >= until) {
-            if (g->source) fail(L"摄像头没有返回画面。请关闭其他使用摄像头的程序，或关闭画中画。");
-            fail(L"未收到画面，请还原窗口并确认应用允许被录制。");
+            if (g->source) fail(tr(L"摄像头没有返回画面。请关闭其他使用摄像头的程序，或关闭画中画。"));
+            fail(tr(L"未收到画面，请还原窗口并确认应用允许被录制。"));
         }
         Sleep(5);
     }
 }
 void CaptureGraph::refreshFirstFrame() {
     if (!g->session) return; // board-only and offline frames are already composed
-    if (!g->acquire()) fail(L"准备录制时目标已关闭。");
+    if (!g->acquire()) fail(tr(L"准备录制时目标已关闭。"));
     g->updateCamera();
     render({});
 }
@@ -424,12 +424,12 @@ Pointer CaptureGraph::mapPointer(Pointer p) const {
 void CaptureGraph::upload(const Image& frame) {
     auto source=sourceSize();
     if(frame.w!=source.w || frame.h!=source.h || frame.bgra.size()!=size_t(frame.w)*frame.h*4)
-        fail(L"视频的画面尺寸已改变。");
+        fail(tr(L"视频的画面尺寸已改变。"));
     g->dc->UpdateSubresource(g->sourceTarget?g->intermediate.get():g->composed.get(),0,nullptr,frame.bgra.data(),frame.w*4,0);
 }
 void CaptureGraph::apply(const FocusFrame& look) {
     if(!look.active() && !g->sourceTarget)return;
-    if(look.shape==5 && look.tip.inside && !look.art)fail(L"缺少自定义鼠标图片。");
+    if(look.shape==5 && look.tip.inside && !look.art)fail(tr(L"缺少自定义鼠标图片。"));
     if(look.art)g->bindPointer(look.art);
     g->loadBackdrop(look.backdrop,look.time);
     Layout layout{};

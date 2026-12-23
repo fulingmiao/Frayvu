@@ -3,6 +3,7 @@
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
     using namespace qf;
+    i18n::use(0);
     try {
         HANDLE once=CreateMutexW(nullptr,FALSE,L"Local\\QingFrame.Native.Main.1");
         const DWORD status=GetLastError();
@@ -18,7 +19,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         }
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         Finally uninit([]{winrt::uninit_apartment();});
-        require(MFStartup(MF_VERSION),L"请安装 Windows 媒体功能包。");
+        require(MFStartup(MF_VERSION),tr(L"请安装 Windows 媒体功能包。"));
         Finally shutdown([] {MFShutdown();});
         int count=0;
         auto args=CommandLineToArgvW(GetCommandLineW(),&count);

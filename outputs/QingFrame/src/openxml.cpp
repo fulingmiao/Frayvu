@@ -63,14 +63,14 @@ struct Container {
         check_hresult(CoCreateInstance(__uuidof(OpcFactory),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.put())));
         com_ptr<IStream> stream;
         check_hresult(SHCreateStreamOnFileEx(path.c_str(),STGM_READ|STGM_SHARE_DENY_WRITE,0,FALSE,nullptr,stream.put()));
-        require(factory->ReadPackageFromStream(stream.get(),OPC_READ_DEFAULT,package.put()),invalid);
+        require(factory->ReadPackageFromStream(stream.get(),OPC_READ_DEFAULT,package.put()),tr(invalid));
         check_hresult(package->GetPartSet(parts.put()));
     }
     com_ptr<IOpcPart> part(const wstring& name) const {
         com_ptr<IOpcPartUri> uri;
         check_hresult(factory->CreatePartUri(name.c_str(),uri.put()));
         com_ptr<IOpcPart> part;
-        require(parts->GetPart(uri.get(),part.put()),invalid);
+        require(parts->GetPart(uri.get(),part.put()),tr(invalid));
         return part;
     }
     wstring link(const wstring& from,const wstring& id) const {
@@ -98,7 +98,7 @@ struct Container {
         check_hresult(part(name)->GetContentStream(input.put()));
         STATSTG stat{};
         check_hresult(input->Stat(&stat,STATFLAG_NONAME));
-        if(stat.cbSize.QuadPart>limit)fail(L"内容过多，请将文档分成几份或导出 PDF");
+        if(stat.cbSize.QuadPart>limit)fail(tr(L"内容过多，请将文档分成几份或导出 PDF"));
         return input;
     }
     Node xml(const wstring& partName) const {
@@ -119,26 +119,26 @@ struct Container {
         XmlNodeType type{};
         HRESULT hr{};
         while((hr=reader->Read(&type))==S_OK) {
-            if(--budget<0)fail(L"文档结构过于复杂，请导出 PDF");
+            if(--budget<0)fail(tr(L"文档结构过于复杂，请导出 PDF"));
             if(type==XmlNodeType_Element) {
                 auto& n=stack.back()->children.emplace_back();
                 n.tag=field(false);
                 const bool empty=reader->IsEmptyElement()!=FALSE;
                 if(reader->MoveToFirstAttribute()==S_OK) {
                     do {
-                        if(--budget<0)fail(invalid);
+                        if(--budget<0)fail(tr(invalid));
                         n.attrs.emplace_back(field(false),field(true));
                     }while(reader->MoveToNextAttribute()==S_OK);
                     reader->MoveToElement();
                 }
                 if(!empty)stack.push_back(&n);
             } else if(type==XmlNodeType_EndElement) {
-                if(stack.size()<2)fail(invalid);
+                if(stack.size()<2)fail(tr(invalid));
                 stack.pop_back();
             } else if(type==XmlNodeType_Text || type==XmlNodeType_CDATA ||
                      (type==XmlNodeType_Whitespace && stack.back()->is(L"t")))stack.back()->text+=field(true);
         }
-        if(FAILED(hr) || root.children.size()!=1 || stack.size()!=1)fail(invalid);
+        if(FAILED(hr) || root.children.size()!=1 || stack.size()!=1)fail(tr(invalid));
         return std::move(root.children[0]);
     }
 };
@@ -254,7 +254,7 @@ void SimpleBook::paragraphs(const Container& pkg,const Node& body,std::stop_toke
     float left=side(L"left",w),top=side(L"top",h),content=w-left-side(L"right",w),bottom=h-side(L"bottom",h);
     float y=top;
     auto advance=[&]{
-        if(sheets.size()>=4096)fail(invalid);
+        if(sheets.size()>=4096)fail(tr(invalid));
         sheets.emplace_back();y=top;
     };
     auto space=[&](float height) {if(y>top && y+height>bottom)advance();};
@@ -369,16 +369,16 @@ Image SimpleBook::render(int index,Dims size) const {
     PageLayout local;
     if(!word)local=slide(pkg,index);
     auto& layout=word?sheets.at(index):local;
-    if(layout.items.empty() && !word)fail(L"此页包含不支持的图形，请另存为 PDF 后导入");
+    if(layout.items.empty() && !word)fail(tr(L"此页包含不支持的图形，请另存为 PDF 后导入"));
     auto [rw,rh]=contained(w,h,size);
     auto dc=CreateCompatibleDC(nullptr);
-    if(!dc)fail(L"页面内存不足");
+    if(!dc)fail(tr(L"页面内存不足"));
     Finally release([&]{DeleteDC(dc);});
     BITMAPINFO info{};
     info.bmiHeader={sizeof(BITMAPINFOHEADER),rw,-rh,1,32,BI_RGB};
     void* bits{};
     auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
-    if(!bitmap || !bits)fail(L"页面内存不足");
+    if(!bitmap || !bits)fail(tr(L"页面内存不足"));
     auto old=SelectObject(dc,bitmap);
     Finally restore([&]{SelectObject(dc,old);DeleteObject(bitmap);});
     float scale=std::min(rw/w,rh/h);
@@ -394,7 +394,7 @@ Image SimpleBook::render(int index,Dims size) const {
         if(!e.image.empty()) {
             Dims fit{std::clamp(int(std::ceil(b.w*scale)),1,rw),std::clamp(int(std::ceil(b.h*scale)),1,rh)};
             picturePixels+=uint64_t(fit.w)*fit.h;
-            if(picturePixels>96'000'000)fail(L"此页图片过多，请导出 PDF");
+            if(picturePixels>96'000'000)fail(tr(L"此页图片过多，请导出 PDF"));
             auto input=pkg.stream(e.image,64u<<20);
             auto im=paperPicture(input.get(),fit);
             c.alphaImage(im,b);
@@ -429,12 +429,12 @@ std::shared_ptr<BoardBook> simpleOffice(const fs::path& file,std::stop_token sto
             if(stop.stop_requested())return {};
             if(!ref.is(L"sldId"))continue;
             auto slide=pkg.link(presentation,ref.attr(L"r:id"));
-            if(slide.empty() || src->slides.size()>=4096)fail(invalid);
+            if(slide.empty() || src->slides.size()>=4096)fail(tr(invalid));
             src->slides.push_back(slide);
         }
         src->count=int(src->slides.size());
     }
-    if(!src->count)fail(invalid);
+    if(!src->count)fail(tr(invalid));
     return src;
 }
 } // namespace qf

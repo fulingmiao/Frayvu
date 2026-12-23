@@ -190,7 +190,7 @@ struct Interpolator::Data {
         }
     }
     void reset(Size s,bool borrowed=false){
-        if(!s.valid())fail(L"窗口尺寸超出支持范围，请调整窗口大小。");
+        if(!s.valid())fail(tr(L"窗口尺寸超出支持范围，请调整窗口大小。"));
         if(!borrowed)d.dc->ClearState();
         size=s;levelReset();
         mip=0;
@@ -218,7 +218,7 @@ struct Interpolator::Data {
         if(sz!=size || !incoming.tex)reset(sz);
         D3D11_TEXTURE2D_DESC desc{};src->GetDesc(&desc);
         if(area.left<0 || area.top<0 || UINT(area.right)>desc.Width || UINT(area.bottom)>desc.Height ||
-           desc.Format!=bgra)fail(L"输入画面格式或范围发生变化，请重新选择窗口。");
+           desc.Format!=bgra)fail(tr(L"输入画面格式或范围发生变化，请重新选择窗口。"));
         D3D11_BOX box{UINT(area.left),UINT(area.top),0,UINT(area.right),UINT(area.bottom),1};
         d.dc->CopySubresourceRegion(incoming.tex.get(),0,0,0,0,src,0,&box);
         d.dc->GenerateMips(incoming.srv.get());
@@ -235,7 +235,7 @@ struct Interpolator::Data {
         if(sz!=size || incoming.tex)reset(sz,true);
         if(discontinuity)levelReset();
         if(desc.Format!=bgra || desc.MipLevels<UINT(levels) || desc.ArraySize!=1 || desc.SampleDesc.Count!=1)
-            fail(L"解码画面格式或纹理层级不匹配。");
+            fail(tr(L"解码画面格式或纹理层级不匹配。"));
         incoming.srv.copy_from(input);
         return classify(resource.get(),false);
     }

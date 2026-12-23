@@ -59,6 +59,11 @@ void storageTests() {
     touch(output);
     auto label=recordingLabel(output);
     expect(label.when==L"2026-12-21  23:59:58" && label.title==L"教学 向量 图形  ·  窗口录制  ·  60帧",L"library readable title");
+    i18n::use(3);
+    const auto localized=recordingLabel(output);
+    expect(localized.when==label.when && localized.title==L"教学 向量 图形  ·  Window recording  ·  60 FPS" &&
+           derivedName(o,raw,L"_剪辑").parent_path()==expected,L"translated labels preserve subject and paths");
+    i18n::use(1);
     auto gif=derivedName(o,output,L"_动图",L".gif");
     expect(gif.parent_path()==expected && gif.extension()==L".gif",L"GIF of a copy uses original day");
     touch(gif);

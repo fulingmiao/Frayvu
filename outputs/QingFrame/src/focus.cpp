@@ -243,7 +243,7 @@ constexpr auto problem=L"镜头文件损坏、版本过旧或与视频不匹配�
 uint32_t encodeCursor(const CursorStyle& c) {
     if(!c.separate)return 0;
     if(c.scale<75 || c.scale>250 || c.scale%25 || c.scale==225 || c.shape<0 || c.shape>5 || c.color<0 || c.color>3 ||
-        c.smooth<0 || c.smooth>2)fail(problem);
+        c.smooth<0 || c.smooth>2)fail(tr(problem));
     return 0x51000000u|unsigned(c.shape)|(unsigned(c.smooth)<<3)|(unsigned(c.pulse)<<5)|
         (unsigned(c.color)<<6)|(unsigned(c.scale)<<8);
 }
@@ -252,7 +252,7 @@ CursorStyle decodeCursor(uint32_t flags) {
     if(!flags)return c;
     c.separate=true;c.shape=int(flags&7);c.smooth=int((flags>>3)&3);
     c.pulse=(flags&32)!=0;c.color=int((flags>>6)&3);c.scale=int((flags>>8)&255);
-    if(encodeCursor(c)!=flags)fail(problem);
+    if(encodeCursor(c)!=flags)fail(tr(problem));
     return c;
 }
 uint64_t fingerprint(const fs::path& path,uint64_t bytes) {
@@ -262,7 +262,7 @@ uint64_t fingerprint(const fs::path& path,uint64_t bytes) {
         unsigned char buffer[2048];
         auto n=std::min<uint64_t>(sizeof buffer,bytes-offset);
         f.seekg(std::streamoff(offset));
-        if(!f.read((char*)buffer,n)) fail(L"读取原片失败，请检查视频文件。");
+        if(!f.read((char*)buffer,n)) fail(tr(L"读取原片失败，请检查视频文件。"));
         for (size_t i=0;i<n;++i)k=(k^buffer[i])*1099511628211ull;
     }
     return k;
@@ -283,18 +283,18 @@ constexpr const wchar_t* formats[]{L"",L".png",L".jpg",L".jpeg",L".bmp",L".gif",
 constexpr auto mediaProblem=L"背景素材缺失、已被替换或无法复制。请重新选择素材并检查原片文件夹。";
 std::array<BYTE,32> digest(const fs::path& p) {
     BCRYPT_HASH_HANDLE hash{};
-    if(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&hash,nullptr,0,nullptr,0,0)<0)fail(mediaProblem);
+    if(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&hash,nullptr,0,nullptr,0,0)<0)fail(tr(mediaProblem));
     Finally cleanup([&]{BCryptDestroyHash(hash);});
     std::ifstream file(p,std::ios::binary);
-    if(!file)fail(mediaProblem);
+    if(!file)fail(tr(mediaProblem));
     vector<BYTE> buffer(512*1024);
     while(file) {
         file.read((char*)buffer.data(),std::streamsize(buffer.size()));
         auto n=ULONG(file.gcount());
-        if(n && BCryptHashData(hash,buffer.data(),n,0)<0)fail(mediaProblem);
+        if(n && BCryptHashData(hash,buffer.data(),n,0)<0)fail(tr(mediaProblem));
     }
     std::array<BYTE,32> result;
-    if(!file.eof() || BCryptFinishHash(hash,result.data(),ULONG(result.size()),0)<0)fail(mediaProblem);
+    if(!file.eof() || BCryptFinishHash(hash,result.data(),ULONG(result.size()),0)<0)fail(tr(mediaProblem));
     return result;
 }
 fs::path canvasPath(const fs::path& movie,const CanvasRecord& rec) {
@@ -308,39 +308,39 @@ bool ordinaryDirectory(const fs::path& folder) {
     return attr!=INVALID_FILE_ATTRIBUTES && (attr&FILE_ATTRIBUTE_DIRECTORY) && !(attr&FILE_ATTRIBUTE_REPARSE_POINT);
 }
 CanvasRecord archiveCanvas(const fs::path& movie,const Backdrop& b) {
-    if(!b.valid() || !b.style)fail(problem);
+    if(!b.valid() || !b.style)fail(tr(problem));
     CanvasRecord r{b.style,b.video,b.zoom,b.x,b.y,b.bx,b.by,b.radius,b.offset};
     r.dimensions=unsigned(b.width)|(unsigned(b.height)<<16);
     if(!b.external())return r;
-    if(!mediaAvailable(b))fail(mediaProblem);
+    if(!mediaAvailable(b))fail(tr(mediaProblem));
     for(unsigned i=1;i<std::size(formats);++i)
         if(!_wcsicmp(formats[i],b.file.extension().c_str()))r.format=i;
-    if(!r.format)fail(mediaProblem);
+    if(!r.format)fail(tr(mediaProblem));
     r.bytes=fs::file_size(b.file);r.stamp=fingerprint(b.file,r.bytes);r.id=digest(b.file);
     auto dest=canvasPath(movie,r),folder=dest.parent_path();
     fs::create_directories(folder);
-    if(!ordinaryDirectory(folder))fail(mediaProblem);
+    if(!ordinaryDirectory(folder))fail(tr(mediaProblem));
     if(fs::exists(dest)) {
         if((GetFileAttributesW(dest.c_str())&FILE_ATTRIBUTE_REPARSE_POINT) ||
-           fs::file_size(dest)!=r.bytes || (!fs::equivalent(b.file,dest) && digest(dest)!=r.id))fail(mediaProblem);
+           fs::file_size(dest)!=r.bytes || (!fs::equivalent(b.file,dest) && digest(dest)!=r.id))fail(tr(mediaProblem));
         return r;
     }
     ensureSpace(folder,r.bytes+1024*1024);
     auto temp=folder/(L".bg-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(clockNow())+L".tmp");
-    if(!CopyFileW(b.file.c_str(),temp.c_str(),TRUE))fail(mediaProblem);
+    if(!CopyFileW(b.file.c_str(),temp.c_str(),TRUE))fail(tr(mediaProblem));
     Finally remove([&]{DeleteFileW(temp.c_str());});
     SetFileAttributesW(temp.c_str(),FILE_ATTRIBUTE_NORMAL);
     if(fs::file_size(temp)!=r.bytes || digest(temp)!=r.id ||
-       !MoveFileExW(temp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH))fail(mediaProblem);
+       !MoveFileExW(temp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH))fail(tr(mediaProblem));
     return r;
 }
 Backdrop restoreCanvas(const fs::path& movie,const CanvasRecord& r) {
     Backdrop b{r.style,r.video,r.zoom,r.x,r.y,r.bx,r.by,r.radius,r.offset,{}};
     b.width=int(r.dimensions&65535);b.height=int(r.dimensions>>16);
     if(!b.valid() || !b.style || r.format>=std::size(formats) ||
-       b.external()!=bool(r.format) || (b.style!=4 && r.offset))fail(problem);
+       b.external()!=bool(r.format) || (b.style!=4 && r.offset))fail(tr(problem));
     if(!b.external())return b;
-    if(!r.bytes || (r.format>=10)!=(b.style==4))fail(problem);
+    if(!r.bytes || (r.format>=10)!=(b.style==4))fail(tr(problem));
     auto path=canvasPath(movie,r);
     if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES) {
         for(auto dir:{L"Frayvu Assets",L"轻帧素材"}){
@@ -390,7 +390,7 @@ CursorStyle preferredPointer() noexcept {
 }
 void saveDefaultPointer(const CursorStyle& s) {
     auto path=defaultTipFile();
-    constexpr auto error=L"无法保存默认图案，请检查 WinkNya 设置目录的写入权限。";
+    const auto error=tr(L"无法保存默认图案，请检查 WinkNya 设置目录的写入权限。");
     if(!s.art) {
         if(!DeleteFileW(path.c_str()) && GetLastError()!=ERROR_FILE_NOT_FOUND && GetLastError()!=ERROR_PATH_NOT_FOUND)fail(error);
         return;
@@ -416,9 +416,9 @@ fs::path focusPath(const fs::path& movie) {
 bool loadProject(const Clip& clip,Project& dst) {
     auto path=focusPath(clip.file);
     if(!fs::exists(path))return false;
-    if(!fs::is_regular_file(path) || GetFileAttributesW(path.c_str())&FILE_ATTRIBUTE_REPARSE_POINT)fail(problem);
+    if(!fs::is_regular_file(path) || GetFileAttributesW(path.c_str())&FILE_ATTRIBUTE_REPARSE_POINT)fail(tr(problem));
     std::ifstream f(path,std::ios::binary);
-    auto read=[&](auto& x){if(!f.read((char*)&x,sizeof x))fail(problem);};
+    auto read=[&](auto& x){if(!f.read((char*)&x,sizeof x))fail(tr(problem));};
     FileHeader h;read(h);
     bool extended=h.code==choicesMagic;
     bool canvas=h.code==framed || (extended && (h.halo&8));
@@ -429,18 +429,18 @@ bool loadProject(const Clip& clip,Project& dst) {
        h.duration<=0 || h.duration>72*3600*sec || abs(h.duration-clip.duration)>2*sec ||
        h.halo>(extended?31u:1u) || h.easing>1200 ||
        (art?(bytes<body+sizeof(TipRecord)+4 || bytes>body+sizeof(TipRecord)+256*256*4):bytes!=body) ||
-       fs::file_size(clip.file)!=h.bytes || h.stamp!=fingerprint(clip.file,h.bytes))fail(problem);
+       fs::file_size(clip.file)!=h.bytes || h.stamp!=fingerprint(clip.file,h.bytes))fail(tr(problem));
     Project next;
     auto& style=next.edits.cursor;
     style=decodeCursor(h.reserved);style.hidden=(h.halo&4)!=0;
-    if((style.shape==5 && !art) || (!style.separate && (art || style.hidden)))fail(problem);
+    if((style.shape==5 && !art) || (!style.separate && (art || style.hidden)))fail(tr(problem));
     next.edits.zoomMuted=(h.halo&2)!=0;
     next.edits.easing=int(h.easing);next.edits.halo=(h.halo&1)!=0;
     next.cues.reserve(h.cues);
     Tick last=0;
     for(uint32_t i=0;i<h.cues;i++) {
         Sample c;read(c);
-        if(c.action>3 || c.t<last || c.t>h.duration+2*sec)fail(problem);
+        if(c.action>3 || c.t<last || c.t>h.duration+2*sec)fail(tr(problem));
         last=c.t;
         next.cues.push_back({c.t,c.x/65535.f,c.y/65535.f,c.action});
     }
@@ -448,7 +448,7 @@ bool loadProject(const Clip& clip,Project& dst) {
     for(uint32_t i=0;i<h.shots;i++) {
         Segment s;read(s);
         if(!validRange(s.begin,s.end,h.duration) || s.begin<last || s.follow>1 || !unit(s.x) || !unit(s.y) ||
-            s.percent<110 || s.percent>450)fail(problem);
+            s.percent<110 || s.percent>450)fail(tr(problem));
         last=s.end;
         Tick end=s.end==h.duration?clip.duration:std::min(s.end,clip.duration);
         if(end-s.begin>=minShot)next.edits.shots.push_back({s.begin,end,s.x,s.y,s.percent,s.follow!=0});
@@ -456,7 +456,7 @@ bool loadProject(const Clip& clip,Project& dst) {
     for(uint32_t i=0;i<h.areas;i++) {
         Cover c;read(c);
         if(!validRange(c.begin,c.end,h.duration) || !unit(c.left) || !unit(c.top) || !unit(c.right) ||
-            !unit(c.bottom) || c.right<=c.left || c.bottom<=c.top)fail(problem);
+            !unit(c.bottom) || c.right<=c.left || c.bottom<=c.top)fail(tr(problem));
         if(c.end==h.duration)c.end=clip.duration;
         c.end=std::min(clip.duration,c.end);
         if(c.begin<c.end)next.edits.covers.push_back(c);
@@ -467,11 +467,11 @@ bool loadProject(const Clip& clip,Project& dst) {
     }
     if(art){
         TipRecord info;read(info);
-        if(!validTip(info) || bytes!=body+sizeof info+info.width*info.height*4)fail(problem);
+        if(!validTip(info) || bytes!=body+sizeof info+info.width*info.height*4)fail(tr(problem));
         auto im=std::make_shared<Image>();
         im->w=int(info.width);im->h=int(info.height);
         im->bgra.resize(info.width*info.height*4);
-        if(!f.read((char*)im->bgra.data(),std::streamsize(im->bgra.size())) || !validPixels(*im))fail(problem);
+        if(!f.read((char*)im->bgra.data(),std::streamsize(im->bgra.size())) || !validPixels(*im))fail(tr(problem));
         style.hotX=info.hotX;style.hotY=info.hotY;style.art=std::move(im);
     }
     dst=std::move(next);return true;
@@ -511,28 +511,28 @@ void trimProject(const Clip& source,Tick start,Clip& excerpt) {
             saveProject(excerpt,kept);
             excerpt.hasProject=true;
         }
-    } catch (...) {excerpt.warning=L"剪辑已保存，但未能复制镜头轨道。"+describe();}
+    } catch (...) {excerpt.warning=tr(L"剪辑已保存，但未能复制镜头轨道。")+describe();}
 }
 fs::path saveProject(const Clip& clip,const Project& p,bool replace) {
     auto path=focusPath(clip.file);
     if(p.cues.size()>maxCues || p.edits.shots.size()>maxShots || p.edits.covers.size()>maxCovers ||
-        clip.duration<=0)fail(problem);
+        clip.duration<=0)fail(tr(problem));
     bool exists=fs::exists(path);
     if(exists) {
-        if(!replace)fail(L"同名镜头文件已存在，未覆盖。");
+        if(!replace)fail(tr(L"同名镜头文件已存在，未覆盖。"));
         Project old;
-        if(!loadProject(clip,old))fail(problem);
+        if(!loadProject(clip,old))fail(tr(problem));
     }
     auto bytes=fs::file_size(clip.file);
     FileHeader h{magic,bytes,fingerprint(clip.file,bytes),clip.duration,uint32_t(p.cues.size()),
         uint32_t(p.edits.shots.size()),uint32_t(p.edits.covers.size()),uint32_t(p.edits.easing),p.edits.halo,encodeCursor(p.edits.cursor)};
     const auto& style=p.edits.cursor;
-    if((style.shape==5 && !style.art) || (!style.separate && (style.art || style.hidden)))fail(problem);
+    if((style.shape==5 && !style.art) || (!style.separate && (style.art || style.hidden)))fail(tr(problem));
     TipRecord tip;
     if(style.art){
         auto& im=*style.art;
         tip={unsigned(im.w),unsigned(im.h),style.hotX,style.hotY};
-        if(!validTip(tip) || im.bgra.size()!=size_t(im.w)*im.h*4 || !validPixels(im))fail(problem);
+        if(!validTip(tip) || im.bgra.size()!=size_t(im.w)*im.h*4 || !validPixels(im))fail(tr(problem));
     }
     CanvasRecord layout;
     if(p.edits.backdrop.style) {
@@ -544,7 +544,7 @@ fs::path saveProject(const Clip& clip,const Project& p,bool replace) {
         h.halo|=(p.edits.zoomMuted?2u:0u)|(style.hidden?4u:0u)|(p.edits.backdrop.style?8u:0u)|(style.art?16u:0u);
     }
     auto temp=path;temp+=L"."+to_wstring(clockNow())+L".tmp";
-    constexpr auto error=L"没有保存镜头设置。请检查原片文件夹的写入权限和可用空间。";
+    const auto error=tr(L"没有保存镜头设置。请检查原片文件夹的写入权限和可用空间。");
     HANDLE out=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(out==INVALID_HANDLE_VALUE)fail(error);
     Finally cleanup([&]{

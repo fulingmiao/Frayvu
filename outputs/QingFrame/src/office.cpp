@@ -14,7 +14,7 @@ struct Automation {
         check_hresult(CoCreateInstance(id,nullptr,CLSCTX_LOCAL_SERVER,IID_PPV_ARGS(object.put())));
     }
     explicit Automation(const V& v) {
-        if(v.vt!=VT_DISPATCH || !v.pdispVal)fail(L"本机 Office 未能打开课件");
+        if(v.vt!=VT_DISPATCH || !v.pdispVal)fail(tr(L"本机 Office 未能打开课件"));
         object.copy_from(v.pdispVal);
     }
     V call(const wchar_t* key,WORD flags=DISPATCH_PROPERTYGET,vector<V> params={}) const {
@@ -45,7 +45,7 @@ struct Scratch {
         StringFromGUID2(id,name,int(std::size(name)));
         dir=fs::temp_directory_path()/(L"WinkNya-"+wstring(name));
         file=dir/L"pages.pdf";
-        if(!CreateDirectoryW(dir.c_str(),nullptr))fail(L"无法创建临时目录");
+        if(!CreateDirectoryW(dir.c_str(),nullptr))fail(tr(L"无法创建临时目录"));
     }
     ~Scratch() {
         DeleteFileW(file.c_str());
@@ -68,7 +68,7 @@ void exportPDF(const fs::path& file,const fs::path& temp,bool word,std::stop_tok
     Automation list(app.call(word?L"Documents":L"Presentations"));
     // PowerPoint may be a singleton. Do not change an interactive instance,
     // close someone else's document, quit a shared application, or touch MRU.
-    if(list.number(L"Count")!=0 || app.number(L"Visible")!=0)fail(L"本机 Office 正在使用");
+    if(list.number(L"Count")!=0 || app.number(L"Visible")!=0)fail(tr(L"本机 Office 正在使用"));
     Finally exit([&]{
         try {
             if(!list.number(L"Count") && !app.number(L"Visible"))
@@ -80,7 +80,7 @@ void exportPDF(const fs::path& file,const fs::path& temp,bool word,std::stop_tok
         auto previous=app.call(L"AutomationSecurity");
         Finally restore([&]{try{app.set(L"AutomationSecurity",previous);}catch(...){}});
         app.set(L"AutomationSecurity",V(3L)); // msoAutomationSecurityForceDisable
-        if(app.number(L"AutomationSecurity")!=3)fail(L"无法关闭宏，已取消导入");
+        if(app.number(L"AutomationSecurity")!=3)fail(tr(L"无法关闭宏，已取消导入"));
         if(!word)return list.call(L"Open",DISPATCH_METHOD,{V(file.c_str()),V(-1L),V(-1L),V(0L)});
         V missing(DISP_E_PARAMNOTFOUND,VT_ERROR);
         // ConfirmConversions off, read-only, no recent entry, no password UI,
@@ -109,9 +109,9 @@ std::shared_ptr<BoardBook> officeHandout(const fs::path& f,Dims,std::stop_token 
     }
     if(modern) {
         try {return simpleOffice(f,stop);}
-        catch(...) {fail(L"无法读取文档，请检查格式和密码，或导出为 PDF 后重试。");}
+        catch(...) {fail(tr(L"无法读取文档，请检查格式和密码，或导出为 PDF 后重试。"));}
     }
-    fail(word?L"旧版 DOC 需要本机 Word。请关闭正在使用的 Word 或另存为 DOCX、PDF。":
-              L"旧版 PPT 需要本机 PowerPoint。请关闭正在使用的 PowerPoint 或另存为 PPTX、PDF。");
+    fail(word?tr(L"旧版 DOC 需要本机 Word。请关闭正在使用的 Word 或另存为 DOCX、PDF。"):
+              tr(L"旧版 PPT 需要本机 PowerPoint。请关闭正在使用的 PowerPoint 或另存为 PPTX、PDF。"));
 }
 } // namespace qf

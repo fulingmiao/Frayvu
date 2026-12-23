@@ -45,7 +45,7 @@ Placement place(const Backdrop& b,Dims canvas,Dims media,float fitX,float fitY) 
         return {(1-w)*(.01f*x),(1-h)*(.01f*y),w,h};
     };
     if(!b.style)return {aligned(fitX,fitY,50,50),{},0};
-    if(!b.valid())fail(L"背景布局超出范围。");
+    if(!b.valid())fail(tr(L"背景布局超出范围。"));
     float scale=.01f*b.video,zoom=.01f*b.zoom;
     float w=zoom,h=zoom;
     if(b.external() && media.w>0 && media.h>0 && canvas.w>0 && canvas.h>0) {
@@ -112,12 +112,12 @@ bool describeWall(const fs::path& folder,Wallpaper& w) {
     if(!stillFormat(thumb))thumb.clear();
     auto type=field(L"type");
     if(movieFormat(primary)) {
-        w.movie=true;w.kind=L"视频";w.media=primary;
+        w.movie=true;w.kind=tr(L"视频");w.media=primary;
     } else if(stillFormat(primary)) {
-        w.kind=L"图片";w.media=primary;
+        w.kind=tr(L"图片");w.media=primary;
     } else {
         if(thumb.empty())return false;
-        w.kind=!_wcsicmp(type.c_str(),L"web")?L"网页预览图":!_wcsicmp(type.c_str(),L"scene")?L"场景预览图":L"静态预览图";
+        w.kind=!_wcsicmp(type.c_str(),L"web")?tr(L"网页预览图"):!_wcsicmp(type.c_str(),L"scene")?tr(L"场景预览图"):tr(L"静态预览图");
         w.previewOnly=true;w.media=thumb;
     }
     w.thumb=thumb.empty()?w.media:thumb;
@@ -135,7 +135,7 @@ fs::path desktopWallpaper() {
     if(SystemParametersInfoW(SPI_GETDESKWALLPAPER,UINT(std::size(name)),name,0) && plain(name) && stillFormat(name))return name;
     auto file=registry(HKEY_CURRENT_USER,L"Control Panel\\Desktop",L"WallPaper");
     if(plain(file)&&stillFormat(file))return file;
-    fail(L"没有找到系统桌面图片。可从 Wallpaper Engine 或本地文件选择。");
+    fail(tr(L"没有找到系统桌面图片。可从 Wallpaper Engine 或本地文件选择。"));
 }
 vector<Wallpaper> wallpapers(const fs::path& folder) {
     vector<Wallpaper> result;
@@ -184,12 +184,12 @@ fs::path pickBackdrop(HWND owner) {
     com_ptr<IFileOpenDialog> dlg;
     check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_ALL,IID_PPV_ARGS(dlg.put())));
     COMDLG_FILTERSPEC types[]={
-        {L"背景图片或视频",L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jfif;*.tif;*.tiff;*.mp4;*.m4v"},
-        {L"图片（动图取首帧）",L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jfif;*.tif;*.tiff"},
-        {L"视频（静音循环）",L"*.mp4;*.m4v"}};
+        {tr(L"背景图片或视频"),L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jfif;*.tif;*.tiff;*.mp4;*.m4v"},
+        {tr(L"图片（动图取首帧）"),L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jfif;*.tif;*.tiff"},
+        {tr(L"视频（静音循环）"),L"*.mp4;*.m4v"}};
     dlg->SetFileTypes(UINT(std::size(types)),types);
     dlg->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
-    dlg->SetTitle(L"导入本地背景");
+    dlg->SetTitle(tr(L"导入本地背景"));
     if(FAILED(dlg->Show(owner)))return {};
     com_ptr<IShellItem> item;
     check_hresult(dlg->GetResult(item.put()));

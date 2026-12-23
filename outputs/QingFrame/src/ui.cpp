@@ -1,6 +1,7 @@
 #include "ui.hpp"
 #ifdef QF_TEST
 #include "../../FrayvuLive/tests/portrait_check.hpp"
+#include "../../FrayvuLive/tests/language_check.hpp"
 #endif
 #include <wtsapi32.h>
 #include <shlobj.h>
@@ -14,6 +15,7 @@ UINT useDpi(UINT dpi,HMONITOR monitor,bool normal,Box size={0,0,W,H}) {
 }
 }
 App::App(HINSTANCE module) :instance(module),opt(loadOptions()),defaultPointer(preferredPointer()) {
+    i18n::use(opt.language);
     auto ds=displays();
     if (!ds.empty()) target=ds[0];
     BOOL enabled{};
@@ -66,8 +68,28 @@ void App::syncAppearance() {
     }
 }
 void App::appearanceMenu(Box anchor) {
-    beginMenu(anchor,{{L"跟随系统",opt.appearance==0},{L"浅色",opt.appearance==1},{L"深色",opt.appearance==2}},
+    beginMenu(anchor,{{tr(L"跟随系统"),opt.appearance==0},{tr(L"浅色"),opt.appearance==1},{tr(L"深色"),opt.appearance==2}},
         [this](int n){opt.appearance=n;syncAppearance();store();});
+}
+void App::applyLanguage() {
+    i18n::use(opt.language);
+    // Only re-label the app’s display list. A window title may be user input.
+    if(target.mode==Mode::Display || boardTarget.mode==Mode::Display) {
+        for(const auto& d:displays()) {
+            if(target.mode==Mode::Display && target.monitor==d.monitor)target.title=d.title;
+            if(boardTarget.mode==Mode::Display && boardTarget.monitor==d.monitor)boardTarget.title=d.title;
+        }
+    }
+    lookedUp=false;
+    toast.clear();resetHits();redraw();
+}
+void App::languageMenu(Box anchor) {
+    vector<Choice> locales;
+    for(int i=0;i<=i18n::count;++i)locales.push_back({i18n::label(i),opt.language==i});
+    beginMenu(anchor,std::move(locales),[this](int n){
+        opt.language=n;applyLanguage();store();
+    });
+    pop.capacity=i18n::count+1;pop.first=0;
 }
 void App::resetHits() {
     hits.clear();pop={};
@@ -171,7 +193,7 @@ void App::createWindow() {
     DWORD style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     hwnd=CreateWindowExW(WS_EX_APPWINDOW,className,L"WinkNya",style,0,0,int(W),int(H),
         nullptr,nullptr,instance,this);
-    if (!hwnd) fail(L"无法创建主窗口。",HRESULT_FROM_WIN32(GetLastError()));
+    if (!hwnd) fail(tr(L"无法创建主窗口。"),HRESULT_FROM_WIN32(GetLastError()));
     dpi=float(useDpi(GetDpiForWindow(hwnd),MonitorFromWindow(hwnd,MONITOR_DEFAULTTOPRIMARY),true));
     scale=dpi/96;
     centerWindow();
@@ -231,6 +253,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     case WM_SETTINGCHANGE: {
+        if(!opt.language && i18n::current()!=i18n::system())applyLanguage();
         BOOL enabled{};
         allowMotion=SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0) && enabled;
         if(!allowMotion){endMotion();redraw();}
@@ -365,7 +388,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         }
         else if (wp==4) {
             KillTimer(hwnd,4);
-            try {saveOptions(opt);savePending=false;} catch (...) {tell(L"无法保存偏好设置");}
+            try {saveOptions(opt);savePending=false;} catch (...) {tell(tr(L"无法保存偏好设置"));}
         }
         return 0;
     case WM_DROPFILES:{
@@ -375,7 +398,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         DragQueryFileW(h,0,path,UINT(std::size(path)));
         if((page==Page::Home || page==Page::BoardDesk) && boardSelected && handoutFormat(path)) {
             auto count=DragQueryFileW(h,0xffffffff,nullptr,0);
-            if(count>128){tell(L"一次最多导入 128 个文件");return 0;}
+            if(count>128){tell(tr(L"一次最多导入 128 个文件"));return 0;}
             vector<fs::path> files;
             for(UINT i=0;i<count;i++) {
                 if(DragQueryFileW(h,i,path,UINT(std::size(path))))files.emplace_back(path);
@@ -403,7 +426,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         }
         if(_wcsicmp(extension.c_str(),L".mp4") && _wcsicmp(extension.c_str(),L".qfz")) {
-            tell(L"请拖入 MP4 视频或 .mp4.qfz 工程");return 0;
+            tell(tr(L"请拖入 MP4 视频或 .mp4.qfz 工程"));return 0;
         }
         if((page==Page::Studio || ((page==Page::Engine || page==Page::Encoding) && engineBack==Page::Studio) ||
            (page==Page::Gif && gifBack==Page::Studio)) && !confirmLeave())return 0;
@@ -460,7 +483,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
         if(page==Page::BoardDesk){leaveBoard();return 0;}
         if(active) {stop();return 0;}
         if(page==Page::Exporting && job) {
-            if (MessageBoxW(hwnd,L"要取消导出并退出 WinkNya 吗？原视频会保留。",L"正在导出",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
+            if (MessageBoxW(hwnd,tr(L"要取消导出并退出 WinkNya 吗？原视频会保留。"),tr(L"正在导出"),MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
                 exiting=true;
                 if(job) job->cancel=true;
                 else DestroyWindow(hwnd);
@@ -482,6 +505,7 @@ LRESULT App::message(UINT msg,WPARAM wp,LPARAM lp) {
 
 #ifdef QF_TEST
 void App::snapshots(const fs::path& dir) {
+    if(!winknya::test::checkLanguages(1090))fail(L"Invalid recorder language resource");
     createWindow();
     fs::create_directories(dir);
     wstring invalidChrome;
@@ -535,11 +559,39 @@ void App::snapshots(const fs::path& dir) {
         }
 
     };
+    auto localized=[&](const wchar_t* name){
+        for(int id=2;id<=i18n::count;++id){
+            i18n::use(id);
+            render((wstring(i18n::language().tag)+L"-"+name).c_str(),1);
+        }
+        i18n::use(1);
+    };
     opt=Options{};opt.studio=true;opt.editCursor=true;opt.ripple=false;
     canvas.dark=false;
     opt.folder=L"C:\\Videos\\WinkNya";
     keys.fill(true);
     enter(Page::Home);
+    for(int id=1;id<=i18n::count;++id){
+        opt.language=id;applyLanguage();
+        const auto stem=wstring(i18n::language().tag);
+        render((stem+L"-home").c_str(),1);
+        enter(Page::Settings);
+        for(int tab=0;tab<3;tab++){
+            settingsTab=tab;canvas.dark=tab==1;
+            render((stem+L"-settings"+to_wstring(tab)).c_str(),tab==1?1.5f:1.f);
+        }
+        if(id==1 || id==3){
+            languageMenu({181,14,132,35});
+            render((stem+L"-languages").c_str(),1.5f);
+            hideMenu();
+        }
+        enter(Page::Keys);render((stem+L"-keys").c_str(),1);
+        enter(Page::Effects);render((stem+L"-effects").c_str(),1);
+        enter(Page::Storage);render((stem+L"-storage").c_str(),1);
+        enter(Page::Encoding);render((stem+L"-encoding").c_str(),1);
+        enter(Page::Home);
+    }
+    opt.language=1;applyLanguage();
     render(L"home");render(L"100",1);render(L"125",1.25f);render(L"200",2);
     auto baseFolder=opt.folder;
     opt.folder=L"C:\\Videos\\WinkNya\\课程录制与演示素材示例\\第十二单元超长文件夹名称检查";
@@ -556,7 +608,7 @@ void App::snapshots(const fs::path& dir) {
     target.mode=Mode::Area;target.area={30,20,1310,740};
     render(L"areaHome",1);canvas.dark=true;render(L"areaHomeDark");canvas.dark=false;
     target=originalTarget;
-    selectBoard();cursor={-100,-100};render(L"boardHome");render(L"boardHome100",1);
+    selectBoard();cursor={-100,-100};render(L"boardHome");render(L"boardHome100",1);localized(L"board-home");
     allowScreen=true;canvas.dark=true;render(L"boardSwitch");render(L"boardSwitch100",1);
     boardSelected=false;allowScreen=false;canvas.dark=false;
     opt.studio=false;opt.autoSmooth=true;
@@ -573,7 +625,7 @@ void App::snapshots(const fs::path& dir) {
     canvas.dark=true;render(L"encodingDark",1);canvas.dark=false;
     opt.exportCodec=0;back();
     press({301,154});release({301,154});render(L"choices");hideMenu();
-    settingsTab=1;showRates();render(L"defaultRates",1);closeRates(false);
+    settingsTab=1;showRates();render(L"defaultRates",1);localized(L"rates");closeRates(false);
     cursor={-100,-100};settingsTab=2;render(L"more");canvas.dark=true;render(L"moreDark",1);canvas.dark=false;
     enter(Page::Storage);render(L"storage",1);opt.storage=1;
     canvas.dark=true;render(L"storageDark",1);canvas.dark=false;opt.storage=0;back();
@@ -581,11 +633,11 @@ void App::snapshots(const fs::path& dir) {
     opt.keys[RecordStart]={VK_F8,0};opt.keys[RecordStop]={VK_F9,0};
     render(L"keysSplit",1);opt.keys=Options{}.keys;
     opt.studio=true;opt.editCursor=true;enter(Page::Effects);render(L"effects");canvas.dark=true;render(L"effectsDark",1);canvas.dark=false;
-    openPointer();render(L"newPointer",1);back();opt.editCursor=false;
+    openPointer();render(L"newPointer",1);localized(L"pointer");back();opt.editCursor=false;
     openDecor();decorPreset(1);decor.choice.video=76;decor.choice.zoom=122;decor.choice.radius=34;
     target.screen={0,0,1920,1080};
-    render(L"layout",1);render(L"layout150");
-    decor.sizing=true;decor.input={L"1080",L"1920"};render(L"canvas",1);canvas.dark=true;render(L"canvasDark",1);canvas.dark=false;
+    render(L"layout",1);localized(L"layout");render(L"layout150");
+    decor.sizing=true;decor.input={L"1080",L"1920"};render(L"canvas",1);localized(L"canvas");canvas.dark=true;render(L"canvasDark",1);canvas.dark=false;
     chooseCanvas({1080,1920});render(L"vertical",1);
     chooseCanvas({});
     auto art=dir.parent_path()/L"test-clips"/L"art";
@@ -600,19 +652,19 @@ void App::snapshots(const fs::path& dir) {
         decor.gallery=false;
     }
     finishDecor(false);toast.clear();
-    enter(Page::Engine);render(L"engine");
+    enter(Page::Engine);render(L"engine");localized(L"engine");
     detected={{},false,L"未找到安装目录"};lookedUp=true;
     render(L"missing");
     opt.studio=false;
-    enter(Page::Webcam);render(L"webcam");
-    enter(Page::Sound);render(L"audio");
+    enter(Page::Webcam);render(L"webcam");localized(L"webcam");
+    enter(Page::Sound);render(L"audio");localized(L"audio");
     opt.folder=dir.parent_path()/L"test-clips";
-    library();render(L"library");
+    library();render(L"library");localized(L"library");
     auto p=opt.folder/L"tone-device.mp4";
     if (fs::exists(p)) {
         file(p);
         opt.folder=L"C:\\Videos\\WinkNya";cursor={-100,-100};
-        onResult=true;render(L"result");canvas.dark=true;render(L"resultDark",1);canvas.dark=false;
+        onResult=true;render(L"result");localized(L"result");canvas.dark=true;render(L"resultDark",1);canvas.dark=false;
         auto sample=clip;
         for (const auto& candidate:history) {
             if (candidate.stem().wstring().find(L"_60帧")==wstring::npos) continue;
@@ -627,9 +679,9 @@ void App::snapshots(const fs::path& dir) {
             } catch (...) {}
         }
         clip=sample;
-        enter(Page::Trim);begin=350*ms;end=2200*ms;render(L"trim");canvas.dark=true;render(L"trimDark",1);canvas.dark=false;
-        gifBack=Page::Trim;enter(Page::Gif);render(L"gif");
-        enter(Page::Convert);render(L"convert");clipFps=144;
+        enter(Page::Trim);begin=350*ms;end=2200*ms;render(L"trim");localized(L"trim");canvas.dark=true;render(L"trimDark",1);canvas.dark=false;
+        gifBack=Page::Trim;enter(Page::Gif);render(L"gif");localized(L"gif");
+        enter(Page::Convert);render(L"convert");localized(L"convert");clipFps=144;
         canvas.dark=true;render(L"convertDark",1);showRates();render(L"ratesDark",1);closeRates(false);
         canvas.dark=false;render(L"target144");showRates();render(L"rates",1.5f);
         typeRate('1');typeRate('1');typeRate('3');render(L"customRate",1);
@@ -661,7 +713,7 @@ void App::snapshots(const fs::path& dir) {
         previewTime=1250*ms;
         preview=readVideo(demo,previewTime,1120);clip.file=L"自动放大示例.mp4";
         desk.selected=0;indexEvents();enter(Page::Studio);cursor={-100,-100};
-        render(L"showcase",1.5f);canvas.dark=true;render(L"showcaseDark",1.f);
+        render(L"showcase",1.5f);localized(L"studio");canvas.dark=true;render(L"showcaseDark",1.f);
         frame={0,0,1304,862};render(L"wide",1.f);frame=studioSize;
         canvas.dark=false;
         desk.cursorPanel=true;render(L"pointer",1.5f);render(L"pointer100",1.f);desk.cursorPanel=false;
@@ -669,7 +721,7 @@ void App::snapshots(const fs::path& dir) {
             auto& e=desk.data.edits;
             e.shots.clear();e.halo=false;desk.selected=-1;desk.reviewPanel=true;
             e.cursor.pulse=false;
-            render(L"review",1.5f);render(L"review100",1.f);render(L"review125",1.25f);
+            render(L"review",1.5f);render(L"review100",1.f);localized(L"review");render(L"review125",1.25f);
             render(L"review175",1.75f);render(L"review200",2.f);
             frame={0,0,1144,780};render(L"editing",1.f);
             press({968,31});release({968,31});render(L"studioMore",1.f);hideMenu();cursor={-100,-100};frame=studioSize;
@@ -702,8 +754,18 @@ void App::snapshots(const fs::path& dir) {
     opt.loopback=false;frame=recordingBar();render(L"barQuiet",1);
     opt.mic=true;frame=recordingBar();render(L"barMic",1);
     sketch.editing=true;frame=recordingBar();render(L"barPen");render(L"barPen100",1);
+    for(int id=1;id<=i18n::count;++id){
+        i18n::use(id);
+        render((wstring(i18n::language().tag)+L"-pen").c_str(),1);
+    }
+    i18n::use(1);
     control.board=BoardSession::WhiteOnly;sketch.white=true;sketch.tool=Nib::Marker;
     enter(Page::BoardDesk);render(L"boardDesk");render(L"boardDesk100",1);
+    for(int id=1;id<=i18n::count;++id){
+        i18n::use(id);
+        render((wstring(i18n::language().tag)+L"-board").c_str(),1);
+    }
+    i18n::use(1);
     // This STA snapshot only needs a page label. Real PDF rendering uses
     // the app's background reader in the separate display test.
     struct SampleBook final:BoardBook {

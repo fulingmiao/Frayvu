@@ -30,11 +30,11 @@ struct Input {
         com_ptr<IMMDevice> endpoint;
         isSystem = system;
         level = float(gain)*.01f;
-        const wstring kind = system ? L"系统声音" : L"麦克风";
+        const wstring kind = system ? tr(L"系统声音") : tr(L"麦克风");
         HRESULT hr = id.empty() ? e->GetDefaultAudioEndpoint(system?eRender:eCapture,eConsole,endpoint.put()) :
             e->GetDevice(id.c_str(),endpoint.put());
-        require(hr,L"找不到" + kind + L"设备。请重新选择，或关闭该声源后重试。");
-        require(endpoint->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,client.put_void()),L"无法打开" + kind + L"设备。");
+        require(hr,kind+L" · "+tr(L"未找到设备。请重新选择，或关闭该声源后重试。"));
+        require(endpoint->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,client.put_void()),kind+L" · "+tr(L"无法打开设备。"));
         WAVEFORMATEX* f{};
         check_hresult(client->GetMixFormat(&f));
         Finally release([&]{ CoTaskMemFree(f); });
@@ -48,10 +48,10 @@ struct Input {
         channels = f->nChannels; hz = f->nSamplesPerSec;
         if (!channels || !hz || bytesPerFrame < channels*bytesPerSample ||
             (real ? bytesPerSample != 4 : (fmt != KSDATAFORMAT_SUBTYPE_PCM || bytesPerSample < 2 || bytesPerSample > 4)))
-            fail(kind+L"的音频格式不受支持，请改用其他设备。");
+            fail(kind+L" · "+tr(L"音频格式不受支持，请改用其他设备。"));
         DWORD flags = system ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0u;
         require(client->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,400*ms,0,f,nullptr),
-            L"无法初始化" + kind + L"，请检查设备占用和 Windows 隐私设置。");
+            kind+L" · "+tr(L"无法初始化。请检查设备占用和 Windows 隐私设置。"));
         check_hresult(client->GetService(IID_PPV_ARGS(port.put())));
     }
     float value(const BYTE* sample) const {
@@ -66,7 +66,7 @@ struct Input {
     }
     void start() {
         if (client && !running) {
-            require(client->Start(),isSystem?L"无法启动系统声音。":L"无法启用麦克风，请确认权限。");
+            require(client->Start(),isSystem?tr(L"无法启动系统声音。"):tr(L"无法启用麦克风，请确认权限。"));
             running = true; next = 0;
         }
     }
@@ -83,7 +83,7 @@ struct Input {
             UINT64 stamp{};
             auto hr = port->GetBuffer(&data,&frames,&flags,nullptr,&stamp);
             if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
-            require(hr,isSystem?L"系统声音设备断开，录制已停止。":L"麦克风断开，录制已停止。");
+            require(hr,isSystem?tr(L"系统声音设备断开，录制已停止。"):tr(L"麦克风断开，录制已停止。"));
             Finally release([&]{ port->ReleaseBuffer(frames); });
             if (!frames) break;
             const Tick now = clockNow();

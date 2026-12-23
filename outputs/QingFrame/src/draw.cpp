@@ -1,4 +1,5 @@
 #include "draw.hpp"
+#include "../../FrayvuLive/src/typography.hpp"
 #include "../../FrayvuLive/src/brand.hpp"
 namespace qf {
 void Canvas::translate(float x,float y) {
@@ -90,11 +91,11 @@ void Canvas::poly(std::initializer_list<Pt> points,Color c,bool filled,float thi
     else dc->DrawGeometry(path.get(),brush(c,alpha),thick,round.get());
 }
 com_ptr<IDWriteTextLayout> Canvas::layout(const wstring& text,float width,float height,float size,int weight,Align align,bool wrap) {
-    int key=int(size*10)*1000+weight;
+    int key=i18n::current()*1000000+int(size*10)*1000+weight;
     auto& font=fonts[key];
     if (!font) {
-        check_hresult(write->CreateTextFormat(L"Microsoft YaHei UI",nullptr,DWRITE_FONT_WEIGHT(weight),
-            DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"zh-CN",font.put()));
+        check_hresult(write->CreateTextFormat(i18n::language().face,nullptr,DWRITE_FONT_WEIGHT(weight),
+            DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,i18n::language().tag,font.put()));
         font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         com_ptr<IDWriteInlineObject> dot;
@@ -112,6 +113,7 @@ com_ptr<IDWriteTextLayout> Canvas::layout(const wstring& text,float width,float 
 void Canvas::text(const wstring& s,Box r,float size,Color c,int weight,Align align,bool wrap) {
     if (s.empty() || r.w<=0 || r.h<=0) return;
     auto l=layout(s,r.w,r.h,size,weight,align,wrap);
+    if(i18n::current()!=1)i18n::fit(l.get(),s,size,wrap);
     dc->DrawTextLayout({r.x,r.y},l.get(),brush(c),D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 float Canvas::measure(const wstring& s,float size,int weight) {
@@ -228,6 +230,10 @@ void Canvas::symbol(Mark id,float x,float y,float size,Color c) {
     case Mark::Spark:
         wire({{11,3},{13.2f,9.7f},{20,12},{13.2f,14.3f},{11,21},{8.8f,14.3f},{2,12},{8.8f,9.7f},{11,3}});
         bar(18,3,18,7);bar(16,5,20,5);break;
+    case Mark::Globe:
+        ring(12,12,9.5f,c,s);
+        dc->DrawEllipse(D2D1::Ellipse({12,12},4,9.5f),brush(c),1.5f);
+        bar(3,12,21,12);break;
     case Mark::Theme:
         ring(12,12,9,c,s);
         fill({{12,3.4f},{15.4f,4.1f},{18.2f,6},{20.1f,8.7f},{20.7f,12},{20.1f,15.4f},{18.1f,18.3f},{15.4f,20},{12,20.6f}});

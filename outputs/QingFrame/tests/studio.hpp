@@ -142,7 +142,9 @@ void testStudio(HINSTANCE instance) {
             if(ok())return;
             MsgWaitForMultipleObjects(0,nullptr,FALSE,5,QS_ALLINPUT);
         }
-        fail(L"Studio operation timed out");
+        fail(L"Studio operation timed out on page "+to_wstring(int(app.page))+
+             (app.job?L", export progress "+to_wstring(app.job->progress.load()):L", no export job")+
+             L", status "+app.toast+L", error "+app.failure);
     };
     // Draw to a memory DC even when the test window is hidden.
     auto draw=[&]{
@@ -216,7 +218,17 @@ void testStudio(HINSTANCE instance) {
     click(746,31);expect(app.pop.items.size()==3,L"studio more commands");
     app.select(0);
     expect(fs::file_size(raw.file)==length,L"export still preserves video");
-    click(581,612);
+    // Labels and button widths vary with the locale. Click the real control.
+    draw();
+    auto exportHit=[&](const wchar_t* name){
+        for(const auto& hit:app.hits)if(hit.hint==name)return hit.bounds;
+        fail(L"Missing studio export button");
+    };
+    const Box sourceRate=exportHit(tr(L"按原帧率导出"));
+    const Box interpolated=exportHit(tr(L"补帧并导出"));
+    expect(sourceRate.right()<interpolated.x,L"separate original and interpolated export buttons");
+    click(sourceRate.cx(),sourceRate.cy());
+    expect(app.page==Page::Exporting && app.job && !app.job->interpolate,L"original rate export started");
     pump([&]{return app.page==Page::Result;},90000);
     expect(app.clip.edited && abs(app.clip.fps-30)<.1 && app.clip.hasAudio && app.clip.original==raw.file,L"edit UI export");
     note(app.clip);

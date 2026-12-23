@@ -72,6 +72,7 @@ wstring hotkey(const Options& o){
     return txt+wchar_t(o.key);
 }
 Options canonical(Options o){
+    o.language=i18n::valid(o.language);
     if(o.multiplier<2 || o.multiplier>4)o.multiplier=2;
     if(o.target && !contains(goals,o.target))o.target=0;
     if(!contains(analysisLevels,o.analysis))o.analysis=0;
@@ -104,6 +105,7 @@ Options loadOptions(){
         o.tray=k.read(L"Tray",o.tray)!=0;
         o.delay=int(k.read(L"Delay",o.delay));
         o.perApp=k.read(L"PerApp",o.perApp)!=0;
+        o.language=int(k.read(L"Language",0));
     }
     return canonical(o);
 }
@@ -111,7 +113,8 @@ bool saveOptions(Options o){
     Key k;
     o=canonical(o);
     return k.open({}) && k.writeFlow(o) && k.set(L"Modifiers",o.mods) && k.set(L"Key",o.key)
-        && k.set(L"Tray",o.tray) && k.set(L"Delay",o.delay) && k.set(L"PerApp",o.perApp);
+        && k.set(L"Tray",o.tray) && k.set(L"Delay",o.delay) && k.set(L"PerApp",o.perApp)
+        && k.set(L"Language",DWORD(o.language));
 }
 bool restoreProfile(const wstring& id,Options& o){
     Key k;

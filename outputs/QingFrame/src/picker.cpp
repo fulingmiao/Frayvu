@@ -53,7 +53,7 @@ struct Selector {
         };
         brush(r,RGB(12,12,12));
         auto draw=[&](RECT area,const wstring& label,int sz,UINT flags) {
-            HFONT font=CreateFontW(-scale(sz),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Microsoft YaHei UI");
+            HFONT font=CreateFontW(-scale(sz),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,i18n::language().face);
             auto prev=SelectObject(memory,font);
             SetBkMode(memory,TRANSPARENT); SetTextColor(memory,RGB(255,255,255));
             DrawTextW(memory,label.c_str(),-1,&area,flags|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
@@ -80,11 +80,12 @@ struct Selector {
             auto s=active.screen;
             OffsetRect(&s,-desktop.left,-desktop.top);
             LONG x=(s.left+s.right)/2,y=(s.top+s.bottom)/2;
-            auto nx=scale(260),ny=scale(57);
+            const LONG nx=std::min<LONG>(scale(i18n::current()<=2?260:347),std::max(1L,(s.right-s.left)/2-scale(8)));
+            const int ny=scale(57);
             RECT box{x-nx,y-ny,x+nx,y+ny};
             brush(box,RGB(0,0,0));
-            draw({box.left,y-scale(41),box.right,y+scale(4)},tooSmall?L"区域过小，请重新选择":L"按住鼠标拖选录制区域",21,DT_CENTER);
-            draw({box.left,y+scale(6),box.right,y+scale(41)},L"松开确认     ·     Shift 固定 16:9     ·     Esc 或右键取消",14,DT_CENTER);
+            draw({box.left,y-scale(41),box.right,y+scale(4)},tooSmall?tr(L"区域过小，请重新选择"):tr(L"按住鼠标拖选录制区域"),21,DT_CENTER);
+            draw({box.left,y+scale(6),box.right,y+scale(41)},tr(L"松开确认     ·     Shift 固定 16:9     ·     Esc 或右键取消"),14,DT_CENTER);
         }
         BitBlt(dc,0,0,width(r),height(r),memory,0,0,SRCCOPY);
         EndPaint(hwnd,&ps);
@@ -140,9 +141,9 @@ std::optional<Target> pickArea(HWND parent,HINSTANCE instance) {
     cls.hCursor=LoadCursorW(nullptr,IDC_CROSS); cls.lpfnWndProc=Selector::proc;
     cls.hInstance=instance; cls.lpszClassName=L"QingFrame.Selector";
     RegisterClassW(&cls);
-    HWND overlay=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED,cls.lpszClassName,L"框选录制区域",
+    HWND overlay=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED,cls.lpszClassName,tr(L"框选录制区域"),
         WS_POPUP,x,y,w,h,parent,nullptr,instance,&s);
-    if(!overlay) fail(L"无法打开区域选择器。");
+    if(!overlay) fail(tr(L"无法打开区域选择器。"));
     SetLayeredWindowAttributes(overlay,transparentKey,176,LWA_COLORKEY|LWA_ALPHA);
     ShowWindow(overlay,SW_SHOW);
     SetForegroundWindow(overlay);

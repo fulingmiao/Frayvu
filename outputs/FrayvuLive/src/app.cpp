@@ -35,7 +35,7 @@ template<size_t N>int menuNumber(HWND owner,POINT pt,const int (&values)[N],int 
     int pos=-1;
     for(auto n:values){
         if(n==current)pos=int(entries.size());
-        entries.push_back(n?to_wstring(n)+unit:L"跟随画质");
+        entries.push_back(n?to_wstring(n)+unit:tr(L"跟随画质"));
     }
     int picked=popup(owner,pt,entries,pos);
     return picked<0?current:values[picked];
@@ -114,7 +114,7 @@ class App{
         ni.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;ni.uCallbackMessage=trayEvent;
         ni.hIcon=reinterpret_cast<HICON>(GetClassLongPtrW(h,GCLP_HICONSM));
         if(!ni.hIcon)ni.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
-        auto tip=wstring(product)+(job?L" · 补帧中":L"")+L"   "+hotkey(page.o);
+        auto tip=wstring(product)+(job?tr(L" · 补帧中"):L"")+L"   "+hotkey(page.o);
         wcsncpy_s(ni.szTip,tip.c_str(),_TRUNCATE);
         return ni;
     }
@@ -166,43 +166,43 @@ class App{
         vector<AdapterChoice> cards;
         try{cards=adaptersFor(currentMonitor());}
         catch(...){
-            if(!page.o.adapter){notify(L"无法获取可用显卡，请检查驱动。",true);return;}
+            if(!page.o.adapter){notify(tr(L"无法获取可用显卡，请检查驱动。"),true);return;}
         }
-        vector<wstring> names{L"自动 · 跟随目标屏幕",L""};
+        vector<wstring> names{tr(L"自动 · 跟随目标屏幕"),L""};
         int selected=page.o.adapter?-1:0;
         for(auto& c:cards){
             if(c.id==page.o.adapter)selected=int(names.size());
             auto label=c.label;
-            if(c.drivesMonitor)label+=page.specific?L"   （连接目标屏幕）":L"   （连接当前屏幕）";
+            if(c.drivesMonitor)label+=page.specific?tr(L"   （连接目标屏幕）"):tr(L"   （连接当前屏幕）");
             names.push_back(std::move(label));
         }
         auto picked=popup(h,where,names,selected);
         if(picked==0){
             page.o.adapter=0;page.adapterName.clear();
-            notify(L"补帧将优先使用连接目标屏幕的显卡。");
+            notify(tr(L"补帧将优先使用连接目标屏幕的显卡。"));
         }else if(picked>=2 && picked-2<int(cards.size())){
             const auto& c=cards[picked-2];
             page.o.adapter=c.id;page.adapterName=c.label;
-            notify(c.drivesMonitor?L"已选择 "+c.label:L"已选择 "+c.label+L"。跨显卡传输可能增加延迟。");
+            notify(c.drivesMonitor?tr(L"已选择 ")+c.label:tr(L"已选择 ")+c.label+tr(L"。跨显卡传输可能增加延迟。"));
         }else return;
         persist(true);
     }
     void persist(bool flow){
         auto o=canonical(page.o);
         defaults.key=o.key;defaults.mods=o.mods;defaults.delay=o.delay;defaults.tray=o.tray;
-        defaults.perApp=o.perApp;
+        defaults.perApp=o.perApp;defaults.language=o.language;
         bool own=page.specific && !profile.empty() && o.perApp;
         if(flow && own){
-            if(!storeProfile(profile,o))notify(L"无法保存此应用配置。",true);
+            if(!storeProfile(profile,o))notify(tr(L"无法保存此应用配置。"),true);
             else page.hasProfile=true;
         }else if(flow)defaults=o;
-        if(!saveOptions(defaults))notify(L"设置仅在本次运行期间有效，无法写入本机。",true);
+        if(!saveOptions(defaults))notify(tr(L"设置仅在本次运行期间有效，无法写入本机。"),true);
         redraw();
     }
     void choose(POINT point){
         vector<Choice> entries;
         EnumWindows(collect,reinterpret_cast<LPARAM>(&entries));
-        vector<wstring> rows{L"自动选择前台窗口",L""};
+        vector<wstring> rows{tr(L"自动选择前台窗口"),L""};
         int current=0;
         for(auto& e:entries){
             if(specific==e.ref)current=int(rows.size());
@@ -210,13 +210,13 @@ class App{
             if(title.size()>44){title.resize(43);if(IS_HIGH_SURROGATE(title.back()))title.pop_back();title+=L"…";}
             rows.push_back(std::move(title));
         }
-        if(entries.empty())rows.push_back(L"暂无其他可用窗口");
+        if(entries.empty())rows.push_back(tr(L"暂无其他可用窗口"));
         auto k=popup(h,point,rows,current);
         if(k==0)changeProfile({});
         else if(k>=2 && k-2<int(entries.size())){
             auto candidate=entries[k-2].ref;
             if(isTarget(candidate))changeProfile(candidate);
-            else notify(L"窗口已关闭或最小化，请重新选择。",true);
+            else notify(tr(L"窗口已关闭或最小化，请重新选择。"),true);
         }
         redraw();
     }
@@ -230,12 +230,12 @@ class App{
     bool arm(){
         if(escape)return true;
         if(RegisterHotKey(h,hotEscape,emergencyMask|MOD_NOREPEAT,emergencyKey)){escape=true;return true;}
-        failStart(L"紧急停止键 Ctrl + Shift + End 已被占用。请释放该快捷键后重试。");
+        failStart(tr(L"紧急停止键 Ctrl + Shift + End 已被占用。请释放该快捷键后重试。"));
         return false;
     }
     void start(WindowRef source,bool chosen){
         if(job || closing)return;
-        if(!isTarget(source) || !foreground(source)){failStart(L"没有选中可用的前台窗口。请切换到窗口化的游戏后再试。");return;}
+        if(!isTarget(source) || !foreground(source)){failStart(tr(L"没有选中可用的前台窗口。请切换到窗口化的游戏后再试。"));return;}
         if(!arm())return;
         KillTimer(h,countdown);page.left=0;armed=false;
         auto cfg=defaults;
@@ -248,7 +248,7 @@ class App{
             page.o=cfg;page.active=true;page.title=windowTitle(source);
             page.refresh=displayHz(source.hwnd);page.r={};page.lastValid=false;
             page.hasProfile=hasProfile;
-            if(!SetTimer(h,track,16,nullptr))fail(L"无法启动显示计时器。");
+            if(!SetTimer(h,track,16,nullptr))fail(tr(L"无法启动显示计时器。"));
             lastReport=now();
             if(cfg.tray && putTray())ShowWindow(h,SW_HIDE);
             else if(IsWindowVisible(h) && !IsIconic(h))ShowWindow(h,SW_SHOWMINNOACTIVE);
@@ -257,18 +257,18 @@ class App{
     }
     void request(){
         if(job){job->cancel();return;}
-        if(armed){unarm();front();notify(L"已取消倒计时");return;}
+        if(armed){unarm();front();notify(tr(L"已取消倒计时"));return;}
         if(page.specific){
-            if(!isTarget(specific)){changeProfile({});notify(L"之前的窗口已不可用，请重新选择。",true);return;}
+            if(!isTarget(specific)){changeProfile({});notify(tr(L"之前的窗口已不可用，请重新选择。"),true);return;}
             if(!arm())return;
             SetForegroundWindow(specific.hwnd);
-            if(!foreground(specific)){failStart(L"请切到目标窗口后按 "+hotkey(page.o)+L"。");return;}
+            if(!foreground(specific)){failStart(tr(L"请切到目标窗口后按 ")+hotkey(page.o)+L"。");return;}
             start(specific,true);return;
         }
         if(!arm())return;
         cleanInput();
         armed=true;page.left=page.o.delay;expires=now()+page.left;
-        if(!SetTimer(h,countdown,100,nullptr))failStart(L"无法启动倒计时。");
+        if(!SetTimer(h,countdown,100,nullptr))failStart(tr(L"无法启动倒计时。"));
         redraw();
     }
     void finish(){
@@ -285,13 +285,13 @@ class App{
             wstring note=completed.reason;
             if(completed.generated){
                 if(completed.seconds>=.5)
-                    note+=L"   ·   平均 "+to_wstring(int(completed.totalFrames/completed.seconds+.5))+L" → "+
+                    note+=tr(L"   ·   平均 ")+to_wstring(int(completed.totalFrames/completed.seconds+.5))+L" → "+
                         to_wstring(int(completed.presents/completed.seconds+.5))+L" FPS";
-                note+=L"   ·   生成 "+to_wstring(completed.generated)+L" 帧";
+                note+=tr(L"   ·   生成 ")+to_wstring(completed.generated)+tr(L" 帧");
             }else if(completed.totalFrames>=2){
-                note=L"未生成中间帧，可能是画面静止或已接近刷新率。";
+                note=tr(L"未生成中间帧，可能是画面静止或已接近刷新率。");
             }
-            if(completed.adapterFallback)note=L"指定显卡不可用，本次已改用 "+completed.gpu+L"。";
+            if(completed.adapterFallback)note=tr(L"指定显卡不可用，本次已改用 ")+completed.gpu+L"。";
             notify(note,completed.adapterFallback,true);
         }
 
@@ -318,6 +318,16 @@ class App{
         page.alert=false;page.message.clear();
         switch(act){
         case Act::Options:pageTo(1);return;
+        case Act::Language:{
+            vector<wstring> choices;
+            for(int i=0;i<=i18n::count;++i)choices.push_back(i18n::label(i));
+            int picked=popup(h,anchor,choices,o.language);
+            if(picked<0 || picked==o.language)return;
+            o.language=picked;
+            i18n::use(picked);
+            pageTo(1);
+            flow=false;break;
+        }
         case Act::Help:pageTo(2);return;
         case Act::Report:if(page.lastValid)pageTo(3);return;
         case Act::Back:pageTo(0);return;
@@ -333,17 +343,17 @@ class App{
             o.multiplier=2+int(act)-int(Act::X2);o.target=0;break;
         case Act::Fps:
             o.target=menuNumber(h,anchor,goals,o.target,L" FPS");
-            if(o.target>page.refresh)notify(L"当前屏幕为 "+to_wstring(page.refresh)+L" Hz，提交帧率会自动按刷新率限制。");
+            if(o.target>page.refresh)notify(tr(L"当前屏幕为 ")+to_wstring(page.refresh)+tr(L" Hz，提交帧率会自动按刷新率限制。"));
             break;
         case Act::Adaptive:case Act::Fast:case Act::Fine:
             o.quality=Quality(int(act)-int(Act::Adaptive));break;
         case Act::ToggleHud:o.hud=!o.hud;break;
         case Act::Camera:o.camera=!o.camera;break;
         case Act::Queue:{
-            int q=menuValue(h,anchor,{L"低延迟",L"优先流畅"},o.smooth?1:0);
+            int q=menuValue(h,anchor,{tr(L"低延迟"),tr(L"优先流畅")},o.smooth?1:0);
             if(q>=0)o.smooth=q!=0;break;
         }
-        case Act::Delay:o.delay=menuNumber(h,anchor,delays,o.delay,L" 秒");flow=false;break;
+        case Act::Delay:o.delay=menuNumber(h,anchor,delays,o.delay,tr(L" 秒"));flow=false;break;
         case Act::Gpu:chooseAdapter(anchor);return;
         case Act::Analysis:o.analysis=menuNumber(h,anchor,analysisLevels,o.analysis,L"%");break;
         case Act::Key:page.captureKey=!page.captureKey;redraw();return;
@@ -352,22 +362,23 @@ class App{
             defaults.perApp=!o.perApp;
             changeProfile(specific);flow=false;
             if(o.perApp){
-                if(page.specific && profile.empty())notify(L"无法读取这个程序的标识，当前使用通用设置。",true);
-                else if(!page.specific)notify(L"回主页选择窗口后，修改画质或倍数即可为它单独保存。");
-                else if(page.hasProfile)notify(L"已载入这个程序的补帧配置。");
-                else notify(L"修改画质或倍数后，将为已选程序单独保存。");
+                if(page.specific && profile.empty())notify(tr(L"无法读取这个程序的标识，当前使用通用设置。"),true);
+                else if(!page.specific)notify(tr(L"回主页选择窗口后，修改画质或倍数即可为它单独保存。"));
+                else if(page.hasProfile)notify(tr(L"已载入这个程序的补帧配置。"));
+                else notify(tr(L"修改画质或倍数后，将为已选程序单独保存。"));
             }
             break;
         case Act::Forget:
-            if(!forgetProfile(profile))notify(L"无法清除此应用配置。",true);
-            else {changeProfile(specific);notify(L"已恢复该应用的通用配置");}
+            if(!forgetProfile(profile))notify(tr(L"无法清除此应用配置。"),true);
+            else {changeProfile(specific);notify(tr(L"已恢复该应用的通用配置"));}
             return;
         case Act::Reset:{
             Options clean;
+            clean.language=o.language;
             if(!setKey(clean.mods,clean.key)){
                 clean.key=o.key;clean.mods=o.mods;
-                notify(L"默认键被占用，已保留原快捷键。",true);
-            }else notify(L"已恢复默认设置，已保存的应用配置仍然保留。");
+                notify(tr(L"默认键被占用，已保留原快捷键。"),true);
+            }else notify(tr(L"已恢复默认设置，已保存的应用配置仍然保留。"));
             defaults=clean;changeProfile(specific);flow=false;break;
         }
         default:return;
@@ -382,10 +393,10 @@ class App{
             UINT mods=(GetKeyState(VK_CONTROL)<0?MOD_CONTROL:0)|(GetKeyState(VK_MENU)<0?MOD_ALT:0)|
                 (GetKeyState(VK_SHIFT)<0?MOD_SHIFT:0);
             if(!validKey(mods,key) || GetKeyState(VK_LWIN)<0 || GetKeyState(VK_RWIN)<0){
-                notify(L"请按 Ctrl 或 Alt 加字母、数字，也可以使用 F1 到 F11。",true);return;
+                notify(tr(L"请按 Ctrl 或 Alt 加字母、数字，也可以使用 F1 到 F11。"),true);return;
             }
-            if(!setKey(mods,key)){notify(L"快捷键已被占用，原按键仍然保留。请换一个组合。",true);return;}
-            page.captureKey=false;persist(false);notify(L"快捷键已改为 "+hotkey(page.o));return;
+            if(!setKey(mods,key)){notify(tr(L"快捷键已被占用，原按键仍然保留。请换一个组合。"),true);return;}
+            page.captureKey=false;persist(false);notify(tr(L"快捷键已改为 ")+hotkey(page.o));return;
         }
         switch(key){
         case VK_ESCAPE:
@@ -432,7 +443,7 @@ class App{
         if(id!=globalId || closing)return;
         if(job || armed){request();return;}
         if(page.captureKey && GetForegroundWindow()==h){
-            page.captureKey=false;notify(L"已保留原快捷键");return;
+            page.captureKey=false;notify(tr(L"已保留原快捷键"));return;
         }
         auto target=WindowRef::from(GetForegroundWindow());
         if(target.hwnd==h){
@@ -460,7 +471,7 @@ class App{
     LRESULT dispatch(UINT msg,WPARAM wp,LPARAM lp){
         switch(msg){
         case WM_CREATE:{
-            defaults=loadOptions();changeProfile({});
+            defaults=loadOptions();i18n::use(defaults.language);changeProfile({});
             setKey(defaults.mods,defaults.key);
             page.keyOk=globalId!=0;
             syncAppearance();
@@ -468,6 +479,7 @@ class App{
             return 0;
         }
         case WM_SETTINGCHANGE:case WM_THEMECHANGED:
+            if(!defaults.language)i18n::use(0);
             syncAppearance();redraw();break;
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{
@@ -477,7 +489,7 @@ class App{
             try{paint.draw(dc,rect,page);}
             catch(...){
                 FillRect(dc,&rect,HBRUSH(GetStockObject(WHITE_BRUSH)));
-                DrawTextW(dc,L"显示初始化失败，请重启 WinkNya Live。",-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+                DrawTextW(dc,tr(L"显示初始化失败，请重启 WinkNya Live。"),-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
             }
             return 0;
         }
@@ -508,7 +520,7 @@ class App{
         case WM_ACTIVATE:
             if(LOWORD(wp)==WA_INACTIVE){page.captureKey=false;page.hover=Act::None;redraw();}
             else if(!job && page.specific && !isTarget(specific)){
-                changeProfile({});notify(L"之前的窗口不可用，已切换回自动选择。");
+                changeProfile({});notify(tr(L"之前的窗口不可用，已切换回自动选择。"));
             }
             break;
         case WM_HOTKEY:eventKey(UINT(wp));return 0;
@@ -531,7 +543,7 @@ class App{
             if(lp==WM_LBUTTONUP)front();
             else if(lp==WM_RBUTTONUP){
                 POINT pt;GetCursorPos(&pt);SetForegroundWindow(h);
-                int item=menuValue(h,pt,{L"打开 WinkNya Live",job?L"停止补帧":L"显示设置",L"退出"},-1);
+                int item=menuValue(h,pt,{tr(L"打开 WinkNya Live"),job?tr(L"停止补帧"):tr(L"显示设置"),tr(L"退出")},-1);
                 if(item==0)front();
                 if(item==1){if(job)job->cancel();else{if(armed)unarm();front();pageTo(1);}}
                 if(item==2)PostMessageW(h,WM_CLOSE,0,0);
@@ -571,10 +583,10 @@ public:
         w.hIconSm=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,
                                                 GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
         w.hCursor=LoadCursorW(nullptr,IDC_ARROW);w.lpszClassName=appClass;w.lpfnWndProc=proc;
-        if(!RegisterClassExW(&w))fail(L"无法创建程序窗口。");
+        if(!RegisterClassExW(&w))fail(tr(L"无法创建程序窗口。"));
         auto window=CreateWindowExW(0,appClass,product,WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
             CW_USEDEFAULT,CW_USEDEFAULT,panelW,panelH,nullptr,nullptr,instance,this);
-        if(!window)fail(L"初始化程序失败。");
+        if(!window)fail(tr(L"初始化程序失败。"));
         winSize(window,int(GetDpiForWindow(window)),false);
         return window;
     }
@@ -592,7 +604,7 @@ public:
         confirm(page.section==0 && !IsWindowVisible(window),L"窗口初始状态");
         action(Act::Feedback);
         confirm(page.section==0 && !job && !armed && winknya::feedback::lastDraft==
-            L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.1&title=%5BWinkNya%20Live%5D%20",
+            L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.4.0&title=%5BWinkNya%20Live%5D%20",
             L"反馈草稿地址错误");
         winknya::feedback::lastDraft.clear();
         const bool initialTheme=page.dark;
@@ -688,6 +700,7 @@ int program(HINSTANCE app,int show){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
+    winknya::i18n::use(0);
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         live::AtExit done{[]{winrt::uninit_apartment();}};

@@ -59,10 +59,10 @@ struct Camera::Impl {
         for (UINT i=0;i<input.count;i++) {
             if (!id.empty() && id != input.id(i)) continue;
             require(input.list[i]->ActivateObject(__uuidof(IMFMediaSource),media.put_void()),
-                L"无法打开摄像头。请检查 Windows 相机权限，或关闭正在使用相机的程序。");
+                tr(L"无法打开摄像头。请检查 Windows 相机权限，或关闭正在使用相机的程序。"));
             break;
         }
-        if (!media) fail(L"未找到摄像头，请选择其他设备或者关闭画中画。");
+        if (!media) fail(tr(L"未找到摄像头，请选择其他设备或者关闭画中画。"));
         auto a = attributes();
         check_hresult(a->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE));
         check_hresult(a->SetUnknown(MF_SOURCE_READER_ASYNC_CALLBACK,static_cast<IMFSourceReaderCallback*>(request.get())));
@@ -83,7 +83,7 @@ struct Camera::Impl {
         }
         if (preferred) reader->SetCurrentMediaType(stream,nullptr,preferred.get());
         auto rgb = typeOf(MFMediaType_Video,MFVideoFormat_RGB32);
-        require(reader->SetCurrentMediaType(stream,nullptr,rgb.get()),L"摄像头不支持可用的视频格式。");
+        require(reader->SetCurrentMediaType(stream,nullptr,rgb.get()),tr(L"摄像头不支持可用的视频格式。"));
         com_ptr<IMFMediaType> actual;
         check_hresult(reader->GetCurrentMediaType(stream,actual.put()));
         layout = displayLayout(actual.get());
@@ -98,15 +98,15 @@ Image Camera::next() {
     bool ask{};
     {
         std::lock_guard lock(i.request->guard);
-        require(i.request->hr,L"摄像头已断开，或相机访问权限被关闭。");
+        require(i.request->hr,tr(L"摄像头已断开，或相机访问权限被关闭。"));
         sample = std::move(i.request->current);
         ask = !i.request->waiting;
         i.request->waiting = true;
     }
     if (ask) require(i.reader->ReadSample(DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM),0,nullptr,nullptr,nullptr,nullptr),
-        L"读取摄像头失败，请检查相机权限。");
+        tr(L"读取摄像头失败，请检查相机权限。"));
     if (!sample) {
-        if (clockNow()-i.last > 10*sec) fail(L"摄像头长时间没有返回画面。");
+        if (clockNow()-i.last > 10*sec) fail(tr(L"摄像头长时间没有返回画面。"));
         return {};
     }
     i.last = clockNow();

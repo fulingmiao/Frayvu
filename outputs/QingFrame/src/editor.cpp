@@ -21,14 +21,14 @@ void render(const Clip& in, Export& job,const fs::path& destination,int storage)
     const Tick total=clip.OriginalDuration().count();
     const Tick begin=std::clamp<Tick>(job.begin,0,total);
     const Tick end=std::clamp<Tick>(job.end,0,total);
-    if (end-begin < 150*ms) fail(L"请至少保留 0.2 秒的内容。");
+    if (end-begin < 150*ms) fail(tr(L"请至少保留 0.2 秒的内容。"));
     clip.TrimTimeFromStart(Foundation::TimeSpan(begin));
     clip.TrimTimeFromEnd(Foundation::TimeSpan(total-end));
     edit::MediaComposition composition;
     composition.Clips().Append(clip);
     auto encoding=props::MediaEncodingProfile::CreateFromFileAsync(file).get();
     auto v=encoding.Video();
-    if (!v) fail(L"文件中没有可用的视频轨。");
+    if (!v) fail(tr(L"文件中没有可用的视频轨。"));
     // A static desktop can have a very low observed bitrate. Keep text sharp on re-encode.
     const uint32_t rate=std::clamp(v.Width()*v.Height()*5u,1000000u,55000000u);
     v.Bitrate(std::max(rate,v.Bitrate()));
@@ -52,14 +52,14 @@ void render(const Clip& in, Export& job,const fs::path& destination,int storage)
     auto result=run.get();
     if (job.cancel) return;
     if (result!=Media::Transcoding::TranscodeFailureReason::None)
-        fail(L"系统无法导出这个片段，原视频已保留。");
+        fail(tr(L"系统无法导出这个片段，原视频已保留。"));
     auto check=Storage::StorageFile::GetFileFromPathAsync(pending.native()).get();
     auto profile=props::MediaEncodingProfile::CreateFromFileAsync(check).get();
-    if (!profile.Video()) fail(L"剪辑没有生成可用的画面。");
+    if (!profile.Video()) fail(tr(L"剪辑没有生成可用的画面。"));
     check=nullptr;
     if (!MoveFileExW(pending.c_str(),out.c_str(),MOVEFILE_WRITE_THROUGH)) {
         keep=true;
-        fail(L"剪辑已完成，请在保存目录中查看临时文件。");
+        fail(tr(L"剪辑已完成，请在保存目录中查看临时文件。"));
     }
     keep=true;
     job.result.file=out; job.result.duration=end-begin;

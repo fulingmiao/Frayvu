@@ -22,8 +22,11 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include "language.hpp"
 
 namespace live {
+namespace i18n=winknya::i18n;
+using i18n::tr;
 using std::vector;
 using std::wstring;
 using std::to_wstring;
@@ -66,8 +69,8 @@ inline wstring currentError(){
         wchar_t code[24]{};
         swprintf_s(code,L" (0x%08X)",unsigned(e.code().value));
         return wstring(e.message())+(e.code()==E_FAIL?L"":code);
-    }catch(const std::bad_alloc&){return L"内存不足，请降低游戏分辨率后重试。";}
-    catch(...){return L"处理画面时遇到错误，请重新启动。";}
+    }catch(const std::bad_alloc&){return tr(L"内存不足，请降低游戏分辨率后重试。");}
+    catch(...){return tr(L"处理画面时遇到错误，请重新启动。");}
 }
 inline int64_t counter() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
 inline double frequency() {static const double value=[](){LARGE_INTEGER f;QueryPerformanceFrequency(&f);return double(f.QuadPart);}();return value;}
@@ -100,6 +103,7 @@ struct Options {
     bool smooth=false;
     bool tray=false;
     bool perApp=false;
+    int language{}; // Global UI preference, independent of application profiles.
     UINT key='G';
     UINT mods=toggleMask;
 };

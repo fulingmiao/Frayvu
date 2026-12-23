@@ -76,18 +76,18 @@ static_assert(sizeof(Constants)==48);
 EngineInfo findLocalEngine(const wstring& chosen) {
     try {
         auto dirs=chosen.empty()?locations():vector<fs::path>{fs::path(chosen)};
-        EngineInfo result{{},false,L"未找到安装目录"};
+        EngineInfo result{{},false,tr(L"未找到安装目录")};
         for(auto& dir:dirs) {
             if (!_wcsicmp(dir.filename().c_str(),L"Lossless.dll"))dir=dir.parent_path();
             auto dll=dir/L"Lossless.dll";
             std::error_code ec;
             if (!fs::is_regular_file(dll,ec) || !fs::is_regular_file(dir/L"LosslessScaling.exe",ec))continue;
             Archive files;
-            if(files.open(dll)) return {dll,true,L"LSFG 3.1 可用"};
-            result={dll,false,L"版本不兼容或无法读取"};
+            if(files.open(dll)) return {dll,true,tr(L"LSFG 3.1 可用")};
+            result={dll,false,tr(L"版本不兼容或无法读取")};
         }
         return result;
-    }catch(...){return {{},false,L"找不到可用的本机引擎"};}
+    }catch(...){return {{},false,tr(L"找不到可用的本机引擎")};}
 }
 
 struct LocalFlow::Driver {
@@ -126,10 +126,10 @@ struct LocalFlow::Driver {
         check_hresult(dx->GetAdapter(adapter.put()));
         DXGI_ADAPTER_DESC1 details{};
         check_hresult(adapter.as<IDXGIAdapter1>()->GetDesc1(&details));
-        if(details.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)fail(L"当前为软件渲染，LSFG 需要可用的硬件显卡。");
+        if(details.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)fail(tr(L"当前为软件渲染，LSFG 需要可用的硬件显卡。"));
         device->GetImmediateContext(dc.put());
         Archive archive;
-        if(!archive.open(file))fail(L"本机 LSFG 资源不匹配。");
+        if(!archive.open(file))fail(tr(L"本机 LSFG 资源不匹配。"));
         for(size_t i=0;i<shaders.size();i++){
             auto code=archive.kernels[i];
             if(code.data)check_hresult(device->CreateComputeShader(code.data,code.size,nullptr,shaders[i].put()));
@@ -151,7 +151,7 @@ struct LocalFlow::Driver {
         float ratio=std::clamp(scale*.01f,.25f,1.f);
         auto w=int(size.w*ratio),h=int(size.h*ratio);
         if (std::min(w,h)<128) {
-            if(std::min(size.w,size.h)<128) fail(L"LSFG 需要短边至少为 128 像素。");
+            if(std::min(size.w,size.h)<128) fail(tr(L"LSFG 需要短边至少为 128 像素。"));
             ratio=1;w=size.w;h=size.h;
         }
         cfg.inverseScale=1.f/ratio;

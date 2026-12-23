@@ -91,12 +91,12 @@ WindowGeometry geometry(HWND h,Size actual){
 HWND createSink(HINSTANCE instance){
     WNDCLASSEXW wc{};wc.cbSize=sizeof wc;
     wc.hInstance=instance;wc.lpfnWndProc=sinkProc;wc.lpszClassName=surfaceClass;
-    if(!RegisterClassExW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)fail(L"无法建立显示层。");
+    if(!RegisterClassExW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)fail(tr(L"无法建立显示层。"));
     auto hwnd=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_LAYERED,
-        surfaceClass,L"WinkNya Live · 帧生成",WS_POPUP,0,0,32,32,nullptr,nullptr,instance,nullptr);
-    if(!hwnd)fail(L"无法创建显示窗口。");
+        surfaceClass,tr(L"WinkNya Live · 帧生成"),WS_POPUP,0,0,32,32,nullptr,nullptr,instance,nullptr);
+    if(!hwnd)fail(tr(L"无法创建显示窗口。"));
     if(!SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA)){
-        DestroyWindow(hwnd);fail(L"当前系统不支持透明输入层。");
+        DestroyWindow(hwnd);fail(tr(L"当前系统不支持透明输入层。"));
     }
     return hwnd;
 }
@@ -104,7 +104,7 @@ namespace {
 struct Signal {
     Handle arrived{CreateEventW(nullptr,FALSE,FALSE,nullptr)};
     std::atomic<bool> closed{};
-    Signal(){if(!arrived)fail(L"窗口捕获事件初始化失败。");}
+    Signal(){if(!arrived)fail(tr(L"窗口捕获事件初始化失败。"));}
 };
 struct Capture {
     Bridge bridge{nullptr};
@@ -118,23 +118,23 @@ struct Capture {
 #ifdef LIVE_TEST
         if(ref.pid!=GetCurrentProcessId())fail(L"测试程序只能捕获自己创建的窗口。");
 #endif
-        if(!wc::GraphicsCaptureSession::IsSupported())fail(L"这个系统不支持窗口捕获。请检查系统版本和屏幕捕获权限。");
+        if(!wc::GraphicsCaptureSession::IsSupported())fail(tr(L"这个系统不支持窗口捕获。请检查系统版本和屏幕捕获权限。"));
         auto native=dev.gpu.as<IDXGIDevice>();
         com_ptr<IInspectable> inspectable;
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(native.get(),inspectable.put()));
         bridge=inspectable.as<Bridge>();
         auto factory=winrt::get_activation_factory<wc::GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         if(FAILED(factory->CreateForWindow(ref.hwnd,winrt::guid_of<wc::GraphicsCaptureItem>(),winrt::put_abi(item))))
-            fail(L"无法捕获此窗口。请切换至窗口化或无边框模式后重试。");
+            fail(tr(L"无法捕获此窗口。请切换至窗口化或无边框模式后重试。"));
         auto resolution=item.Size();
         buffer={resolution.Width,resolution.Height};
-        if(!buffer.valid())fail(L"窗口过小、过大或已最小化，请检查后重试。");
+        if(!buffer.valid())fail(tr(L"窗口过小、过大或已最小化，请检查后重试。"));
         closeToken=item.Closed([s=events](auto&&,auto&&){s->closed=true;SetEvent(s->arrived.get());});
         pool=wc::Direct3D11CaptureFramePool::CreateFreeThreaded(bridge,captureFormat,3,resolution);
         frameToken=pool.FrameArrived([s=events](auto&&,auto&&){SetEvent(s->arrived.get());});
         session=pool.CreateCaptureSession(item);
         if(auto v=session.try_as<wc::IGraphicsCaptureSession2>())v.IsCursorCaptureEnabled(false);
-        else fail(L"请使用 Windows 10 2004 或更高版本，以免重复显示指针。");
+        else fail(tr(L"请使用 Windows 10 2004 或更高版本，以免重复显示指针。"));
         // Capture timing is driven by the window, not a fixed polling loop.
         if(auto speed=session.try_as<wc::IGraphicsCaptureSession5>()){
             try{speed.MinUpdateInterval(winrt::Windows::Foundation::TimeSpan(10000));}
@@ -220,7 +220,7 @@ struct Display {
         if(!available)return true;
         HANDLE waits[]{stop,available.get()};
         auto signal=WaitForMultipleObjects(2,waits,FALSE,waitMs);
-        if(signal==WAIT_FAILED)fail(L"无法等待显示队列。");
+        if(signal==WAIT_FAILED)fail(tr(L"无法等待显示队列。"));
         return signal==WAIT_OBJECT_0+1;
     }
     bool submit(){
@@ -326,12 +326,12 @@ int Playback::testVisual(HWND window,int ms,const vector<uint64_t>& sourceSignat
 
 Playback::Playback(HWND panel,WindowRef ref,Options options):owner(panel),source(ref),
     stop(CreateEventW(nullptr,TRUE,FALSE,nullptr)){
-    if(!stop)fail(L"无法建立停止信号。");
+    if(!stop)fail(tr(L"无法建立停止信号。"));
 #ifdef LIVE_TEST
     checkFocus=false;
     if(!isTarget(ref,true) || ref.pid!=GetCurrentProcessId())fail(L"测试窗口不符合要求。");
 #else
-    if(!isTarget(ref) || !foreground(ref))fail(L"先切换到要补帧的窗口，再按快捷键。");
+    if(!isTarget(ref) || !foreground(ref))fail(tr(L"先切换到要补帧的窗口，再按快捷键。"));
 #endif
     sink=createSink(GetModuleHandleW(nullptr));
     try{task=std::thread(&Playback::run,this,options);}
@@ -396,7 +396,7 @@ void Playback::run(Options opt){
         HANDLE wake=input.events->arrived.get();
         Handle timer(CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS));
         if(!timer)timer.reset(CreateWaitableTimerW(nullptr,FALSE,nullptr));
-        if(!timer)fail(L"高精度帧计时器不可用。");
+        if(!timer)fail(tr(L"高精度帧计时器不可用。"));
         HANDLE waits[]{stop.get(),wake,timer.get()};
         Cadence plan;
         LoadControl load;
@@ -456,11 +456,11 @@ void Playback::run(Options opt){
         };
         while(!requested) {
             double t=now();
-            if(input.events->closed || !source.alive()){info.reason=L"目标窗口已关闭";break;}
+            if(input.events->closed || !source.alive()){info.reason=tr(L"目标窗口已关闭");break;}
             if(!IsWindowVisible(source.hwnd) || IsIconic(source.hwnd) || (checkFocus && !foreground(source))){
-                info.reason=L"离开目标窗口，已停止补帧";break;
+                info.reason=tr(L"离开目标窗口，已停止补帧");break;
             }
-            if(!shown && t-lastSeen>3.5)fail(L"没有收到画面。请使用窗口化或无边框模式，并检查捕获权限。");
+            if(!shown && t-lastSeen>3.5)fail(tr(L"没有收到画面。请使用窗口化或无边框模式，并检查捕获权限。"));
             publish(t);
             if(plan.waiting() && plan.deadline()<=t+.00008){next(t);continue;}
             if(!plan.waiting() && t>=settle){
@@ -471,12 +471,12 @@ void Playback::run(Options opt){
             if(std::isfinite(deadline)){
                 LARGE_INTEGER due{};
                 due.QuadPart=-std::max<int64_t>(1,llround((deadline-t)*1.e7));
-                need(SetWaitableTimer(timer.get(),&due,0,nullptr,nullptr,FALSE),L"无法设定显示时间。");
+                need(SetWaitableTimer(timer.get(),&due,0,nullptr,nullptr,FALSE),tr(L"无法设定显示时间。"));
                 n=3;
             }
             DWORD signal=WaitForMultipleObjects(n,waits,FALSE,100);
             if(signal==WAIT_OBJECT_0)break;
-            if(signal==WAIT_FAILED)fail(L"等待新画面时发生错误。");
+            if(signal==WAIT_FAILED)fail(tr(L"等待新画面时发生错误。"));
             if(signal!=WAIT_OBJECT_0+1 || input.events->closed)continue;
             auto capture=input.newest();
             if(!capture)continue;
@@ -498,7 +498,7 @@ void Playback::run(Options opt){
             Texture tex;
             check_hresult(native->GetInterface(IID_PPV_ARGS(tex.put())));
             D3D11_TEXTURE2D_DESC actual{};tex->GetDesc(&actual);
-            if(actual.Format!=bgra)fail(L"该窗口的捕获格式不可用，请改用 SDR 窗口。");
+            if(actual.Format!=bgra)fail(tr(L"该窗口的捕获格式不可用，请改用 SDR 窗口。"));
             if(g.sample.left<0 || g.sample.top<0 || UINT(g.sample.right)>actual.Width ||
                UINT(g.sample.bottom)>actual.Height){
                 // During interactive resize WGC may report the new content
@@ -513,7 +513,7 @@ void Playback::run(Options opt){
                 plan.clear();forceRestart=true;latestSize=0;
                 settle=std::numeric_limits<double>::infinity();
                 if(++staleSurfaces==3)input.resize(size);
-                if(staleSurfaces>60)fail(L"调整尺寸后仍未收到完整画面，请重新选择窗口。");
+                if(staleSurfaces>60)fail(tr(L"调整尺寸后仍未收到完整画面，请重新选择窗口。"));
                 continue;
             }
             staleSurfaces=0;
@@ -575,10 +575,10 @@ void Playback::run(Options opt){
             if(info.totalFrames==1)result.publish(info);
         }
         if(began>0)info.seconds=now()-began;
-        if(info.reason.empty())info.reason=L"已停止实时补帧";
+        if(info.reason.empty())info.reason=tr(L"已停止实时补帧");
     }catch(...){
         info.error=!requested;
-        info.reason=info.error?currentError():L"已停止实时补帧";
+        info.reason=info.error?currentError():tr(L"已停止实时补帧");
     }
     result.publish(info);
     done=true;

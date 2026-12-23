@@ -23,8 +23,11 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include "../../FrayvuLive/src/language.hpp"
 
 namespace qf {
+namespace i18n=winknya::i18n;
+using i18n::tr;
 using std::wstring;
 using std::vector;
 using std::to_wstring;
@@ -53,9 +56,9 @@ inline wstring describe() {
     try { throw; }
     catch (const Error& e) { return e.reason + (e.code == E_FAIL ? L"" : L"  (" + hrText(e.code) + L")"); }
     catch (const winrt::hresult_error& e) { return wstring(e.message()) + L"  (" + hrText(e.code()) + L")"; }
-    catch (const fs::filesystem_error&) { return L"无法读写文件，请检查保存位置和磁盘空间。"; }
-    catch (const std::bad_alloc&) { return L"可用内存不足。请关闭部分应用后重试。"; }
-    catch (...) { return L"操作未能完成，请重试。"; }
+    catch (const fs::filesystem_error&) { return tr(L"无法读写文件，请检查保存位置和磁盘空间。"); }
+    catch (const std::bad_alloc&) { return tr(L"可用内存不足。请关闭部分应用后重试。"); }
+    catch (...) { return tr(L"操作未能完成，请重试。"); }
 }
 template<class Fn> struct Finally {
     Fn fn;
@@ -119,7 +122,7 @@ struct Backdrop {
     }
     Dims output(Dims source) const {
         if(!style || (!width && !height))return source;
-        if(!canvasValid(width,height))fail(L"画布宽高需为 64 到 4096 的偶数，总像素不超过 4096 × 2160。");
+        if(!canvasValid(width,height))fail(tr(L"画布宽高需为 64 到 4096 的偶数，总像素不超过 4096 × 2160。"));
         return {width,height};
     }
     bool external() const { return style==3 || style==4; }
@@ -141,13 +144,13 @@ inline int suggestRate(double source,int preferred){
     if(!higherRate(source,maxOutputFps))return 0;
     return std::clamp(int(std::lround(source*2)),minOutputFps,maxOutputFps);
 }
-inline wstring fpsLabel(int fps){return to_wstring(fps)+L" 帧/秒";}
+inline wstring fpsLabel(int fps){return to_wstring(fps)+tr(L" 帧/秒");}
 inline wstring sourceFpsLabel(double fps){
-    if(fps<=0)return L"跟随原片";
+    if(fps<=0)return tr(L"跟随原片");
     if(std::abs(fps-std::round(fps))<.005)return fpsLabel(int(std::lround(fps)));
     wchar_t label[40]{};
-    swprintf_s(label,L"%.2f 帧/秒",fps);
-    return label;
+    swprintf_s(label,L"%.2f",fps);
+    return wstring(label)+tr(L" 帧/秒");
 }
 // 0..3 retain their original INI names. A missing stop key inherits start.
 enum ShortcutId : int { RecordStart, RecordPause, ManualZoom, SaveShot, RecordStop, ShortcutCount };
@@ -190,6 +193,7 @@ struct Options {
     fs::path wallFolder;
     int systemLevel{85}, micLevel{100};
     bool toolbar{true}, shortcuts{true}, stopOnLock{true}, gpu{true}, autoSmooth{false};
+    int language{}; // 0 follows the Windows display language.
     int appearance{}; // 0 follows Windows, 1 is light, 2 is dark.
     int smoothFps{60};
     int engine{},flowScale{100};
@@ -199,7 +203,7 @@ struct Options {
     bool sharedRecordKey() const {return keys[RecordStart]==keys[RecordStop];}
 };
 inline const wchar_t* codecName(int codec) {
-    return codec==0?L"H.264":codec==1?L"HEVC":codec==2?L"AV1":L"视频";
+    return codec==0?L"H.264":codec==1?L"HEVC":codec==2?L"AV1":tr(L"视频");
 }
 inline int videoBudget(Dims size,int fps,int quality,int codec,int fixedMbps) {
     if(fixedMbps>0)return std::clamp(fixedMbps,1,120)*1000000;
@@ -324,7 +328,7 @@ vector<fs::path> recent(const fs::path&);
 wstring fileSizeText(const fs::path&);
 void reveal(const fs::path&, bool select);
 bool copyFile(HWND, const fs::path&, bool asPath = false);
-fs::path pickFolder(HWND, const fs::path&, const wchar_t* title=L"选择视频和截图的保存文件夹");
+fs::path pickFolder(HWND, const fs::path&, const wchar_t* title=tr(L"选择视频和截图的保存文件夹"));
 fs::path pickVideo(HWND);
 // A studio recording stores only normalized positions in the captured area.
 struct Cue {

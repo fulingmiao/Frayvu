@@ -1,17 +1,23 @@
-# WinkNya Live 1.3.1
+# WinkNya Live 1.4.0
 
-[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.1/WinkNyaLive-1.3.1-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/live-v1.3.1) · [提交反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.1&title=%5BWinkNya%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
+[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.4.0/WinkNyaLive-1.4.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/live-v1.4.0) · [提交反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.4.0&title=%5BWinkNya%20Live%5D%20) · [验证记录](docs/验证记录.md) · [源码](src) · [构建与测试](#构建与测试)
 
 WinkNya Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相邻的真实画面，在选定的显卡上估计运动、生成中间帧，并把结果覆盖在原窗口的内容区。系统鼠标仍由 Windows 显示，键鼠操作留在原应用。软件不向游戏进程注入代码，不更改游戏设置，也不保存录屏文件。录制、剪辑与导出仍可使用 [WinkNya 录屏版](../QingFrame/README.md)。
 
-## 1.3.1 的变化
+## 切换语言
+
+在主面板右上角打开[设置](docs/settings.png)，点击顶部的地球图标，选择语言即可立即切换。Live 随应用安装 12 种语言，离线可用。选「跟随系统」会使用 Windows 显示语言，未支持的语言回退到英语。
+
+语言设置独立于录屏版和每个游戏的配置。切换目标窗口不会改变语言，窗口标题和显卡型号保持原样。安装向导沿用简体中文，系统对话框使用 Windows 的语言。
+
+## 界面与升级
 
 - Frayvu Live 现名 **WinkNya Live**。开始菜单和任务栏使用深蓝底的眨眼猫图标。[目标窗口](docs/home.png)、[使用说明](docs/help.png)和[上次表现](docs/report.png)现在显示项目首页的人物插画。图片内置在应用中，离线可见，也不会叠加到游戏画面上。
 - 从旧版升级时，快捷键、显卡选择和逐个应用保存的偏好继续生效。安装路径改为 `%LOCALAPPDATA%\WinkNya Live`，卸载旧文件由安装程序处理。
 - 主面板跟随 Windows 应用主题，支持[深色外观](docs/home-dark.png)。[长窗口名](docs/target.png)最多显示两行，超出时用省略号收尾，保留右侧插画。
-- 顶部的 **反馈** 打开 GitHub 的中文表单，预填 WinkNya Live 和当前版本。登录后可以描述问题或给出建议。倒计时和实时补帧期间，先停止再反馈。
+- 顶部的 **反馈** 打开 GitHub 的中英双语表单，预填 WinkNya Live 和当前版本。登录后可以描述问题或给出建议。倒计时和实时补帧期间，先停止再反馈。
 - 提交内容公开可见。程序不会发送窗口标题、显卡信息、日志或视频。若需要说明补帧异常，请自行补充倍率、画质档位和复现条件。
-- 本次界面更新沿用 1.3.0 的补帧算法和显示调度。可对照[历史测试记录](docs/验证记录.md)。
+- 1.4.0 的界面更新沿用 1.3.1 的补帧算法和显示调度。可对照[历史测试记录](docs/验证记录.md)。
 
 ## 1.1.0 的补帧改进
 
@@ -19,7 +25,7 @@ WinkNya Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 - 自动画质在负载允许时和精细画质会分别从前后两帧跟踪物体，核对运动方向后再混合。细长的彩色物体可以借用附近同步移动的轮廓来估计加速度。连续三帧都有可靠轨迹时，程序还会检查边缘附近的纹理是否也在同步移动。性能档保留轻量转向保护，跳过这两项额外分析。
 - 仅凭相邻画面无法准确判断所有遮挡。武器与怪物交错、烟雾、快速闪光和动画停格仍可能出现断裂、偏移或残影。更高的倍数也会增加画面等待时间。
 
-已有旧版时先退出程序，再使用同一 Windows 账户运行下载的 `WinkNyaLive-1.3.1-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
+已有旧版时先退出程序，再使用同一 Windows 账户运行下载的 `WinkNyaLive-1.4.0-x64.msi`。如需回退，请先卸载新版，再安装先前版本。
 
 ## 第一次使用
 
@@ -72,6 +78,8 @@ WinkNya Live 是独立的 Windows 窗口补帧工具。用窗口捕获取得相�
 
 ## 构建与测试
 
+[语言表](src/strings.tsv)在构建时作为资源嵌入 EXE。修改文案后，在仓库根目录执行 <code>py -3.12 outputs/FrayvuLive/tests/check_languages.py</code>，可离线检查两款应用的语言表和项目介绍页。原生测试会读取 EXE 内的资源并逐一切换语言。
+
 使用 Visual Studio 2022 的 C++ 桌面工具和 Windows 11 SDK 10.0.26100，包含 C++/WinRT、fxc 和 rc。运行时静态链接 MSVC，着色器在构建时编译。打包还需 WiX Toolset 3.14.1 的工具目录。以下命令在本目录的 PowerShell 中执行。
 
 ```powershell
@@ -90,7 +98,7 @@ $env:LIVE_OBSERVE='1'
 .\build.cmd "$PWD\build\quality" quality
 .\tools\package.ps1 -CompilerFolder '..\..\work\wix314'
 .\tools\check-package.ps1
-.\tools\check-payload.ps1 -Package .\build\WinkNyaLive-1.3.1-x64.msi -Release .\build\WinkNyaLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
+.\tools\check-payload.ps1 -Package .\build\WinkNyaLive-1.4.0-x64.msi -Release .\build\WinkNyaLive.exe -Destination "$PWD\build\verify-$([guid]::NewGuid())"
 ```
 
 [图标脚本](tools/icon.ps1)通过同一仓库中的录屏版测试工具生成 10 档尺寸的 Windows 图标。直接编译 Live 可使用仓库内已有的图标，无需先编译录屏版。

@@ -9,7 +9,7 @@
 namespace live {
 enum class Act:int {
     None,Options,Help,Back,Choose,Fixed,Target,X2,X3,X4,Fps,Adaptive,Fast,Fine,
-    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report,Gpu,Feedback
+    ToggleHud,Go,Camera,Analysis,Queue,Delay,Key,ToTray,Profiles,Reset,Forget,Report,Gpu,Feedback,Language
 };
 struct Hit{Act id;D2D1_RECT_F box;wstring name;};
 struct Page {
@@ -30,7 +30,7 @@ struct Painter {
     winknya::art::Portrait portrait;
     com_ptr<ID2D1SolidColorBrush> ink;
     // Cache the fixed set of text styles for the panel, never window titles or data.
-    using FontKey=std::tuple<int,int,int,bool,wstring>;
+    using FontKey=std::tuple<int,int,int,int,bool,wstring>;
     std::map<FontKey,com_ptr<IDWriteTextFormat>> styles;
     vector<Hit> controls;
     void init();

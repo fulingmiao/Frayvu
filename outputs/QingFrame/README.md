@@ -1,16 +1,22 @@
-# WinkNya 1.10.1
+# WinkNya 1.11.0
 
-[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/v1.10.1) · [编译步骤](#编译和打包) · [测试记录](docs/测试记录.md)
+[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/v1.11.0) · [编译步骤](#编译和打包) · [测试记录](docs/测试记录.md)
 
 > 示例视频和工程链接对应本机交付目录。使用自己的素材即可录制与编辑。
 
-WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，录完后生成 60、90、120、144 帧/秒等副本。支持 16 个预设和 24 至 240 帧/秒的自定义整数目标。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
+WinkNya 是支持 12 种界面语言的 Windows x64 录屏工具。录制、剪辑、镜头调整和补帧全部在本机完成。配置有限时可以先录 30 帧/秒，录完后生成 60、90、120、144 帧/秒等副本。支持 16 个预设和 24 至 240 帧/秒的自定义整数目标。使用步骤见[使用说明](../使用说明.md)，实测数据、限制和校验值见[测试记录](docs/测试记录.md)。
 
 | 录屏首页 | 录后编辑 |
 | --- | --- |
 | ![选择画面和声音](docs/home.png) | ![镜头和时间线](docs/combined.png) |
 
-## 1.10.1 的界面
+## 切换语言
+
+打开首页右上角的齿轮，点设置顶部的地球图标，选择[界面语言](docs/languages.png)。切换后立即生效。选择「跟随系统」可重新使用 Windows 显示语言，遇到未支持的语言时显示英语。录屏版和 [Live](../FrayvuLive/README.md) 分别保存选择。
+
+可选简体中文、繁體中文、English、日本語、한국어、Français、Deutsch、Español、Português (Brasil)、Русский、Italiano 和 Bahasa Indonesia。语言包随应用一起安装，可离线切换。原有录屏、工程路径和文件名保持不变，最近文件列表会翻译识别出的录制方式和导出类型。安装向导沿用简体中文，系统对话框由 Windows 决定语言。
+
+## 录制与编辑界面
 
 新版从开始菜单打开 **WinkNya**。亮蓝底的眨眼猫和红点代表录屏，深蓝底的飞行猫代表 [WinkNya Live](../FrayvuLive/README.md)。
 
@@ -20,7 +26,7 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 
 ## 反馈问题或建议
 
-从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.1&title=%5BWinkNya%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
+从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.11.0&title=%5BWinkNya%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
 
 ## 分类保存和编码
 
@@ -70,13 +76,15 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 
 ## 在其他电脑上使用
 
-- 使用[当前用户安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
+- 使用[当前用户安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
 - 目标环境为 Windows 10 2004（19041）及以上或 Windows 11 x64，需要系统图形捕获、Direct3D 11 和媒体组件。已在 Windows 11 x64 上测试。摄像头和麦克风需要访问权限。安装包自带编码库。使用内置引擎无需另装 FFmpeg、开发工具、浏览器内核、外部模型或 Lossless Scaling，可离线运行。
 - 可将带背景和鼠标的示例工程（本地 `示例/自定义背景与鼠标.mp4.qfz`）拖入应用，保留原片（本地 `示例/自定义背景与鼠标.mp4`）和“Frayvu Assets”文件夹。参见导出成片（本地 `Frayvu-录后选择预览.mp4`）和游戏转向对比（本地 `Frayvu-游戏转向对比.mp4`）。
 
 - WinkNya 由 Frayvu（原轻帧录屏）更名而来，沿用原有 MSI 升级标识。新用户的设置在 `%LOCALAPPDATA%\WinkNya`，已有用户继续使用旧配置目录。兼容“Frayvu_”和“轻帧_”开头的录制，可读取旧工程的“Frayvu Assets”和“轻帧素材”文件夹。工程源码目录和测试程序名沿用 QingFrame，方便直接检出旧版进行比对。
 
 ## 编译和打包
+
+[语言表](src/strings.tsv)采用 UTF-8，每行按[语言列表](../FrayvuLive/src/language.hpp)的顺序填写 12 列。第一列也是查找键。用 <code>\n</code> 表示换行，用 <code>\s</code> 保留末尾空格。请先从仓库根目录运行 <code>py -3.12 outputs/FrayvuLive/tests/check_languages.py</code>，检查两款程序的文案、介绍页和下载链接。该检查仅使用 Python 标准库。
 
 使用 Visual Studio 2022 的“使用 C++ 的桌面开发”、MSVC x64 和 Windows 11 SDK 10.0.26100。需要 SDK 自带的 C++/WinRT 头文件、`fxc.exe` 和 `rc.exe`。保留同级的 `../FrayvuLive/src` 目录。完整构建还需要 Git for Windows、Python、CMake 和 Ninja。以本目录为当前目录，在 PowerShell 中运行以下命令。
 
@@ -85,7 +93,7 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 .\build.cmd
 ```
 
-首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
+首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
 
 可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，编译 HLSL，嵌入图标、版本信息和清单，以 C++20、/O2、/MT 生成主程序。正式包还包含 `WinkNyaMedia.dll` 和 `ThirdParty.txt`。运行 `.\tools\icon.ps1` 可用标题栏的同一份矢量图形重新生成 10 档尺寸的 Windows 图标。此脚本默认构建测试程序，已有最新测试程序时可以传入 `-TestBinary`，通过 `-Output` 可指定其他输出路径。添加 `-Live` 生成实时补帧版图标。
 
@@ -93,7 +101,7 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 
 ```powershell
 .\tools\package.ps1 -CompilerFolder 'C:\Tools\wix314'
-.\tests\installer.ps1 -Package '.\build\WinkNya-1.10.1-x64.msi'
+.\tests\installer.ps1 -Package '.\build\WinkNya-1.11.0-x64.msi'
 ```
 
 检查脚本使用受限安装会话，验证系统版本条件、当前用户安装范围、快捷方式和升级时的默认值，检查完成页的用户启动操作。该按钮使用 [Windows Installer Type 18](https://learn.microsoft.com/en-us/windows/win32/msi/custom-action-type-18) 调用安装完成后的程序，只与完成页的[按钮事件](https://learn.microsoft.com/en-us/windows/win32/msi/doaction-controlevent)关联。测试不执行安装、注册或启动操作。要发布下一版本，请同步调整 `src/app.rc`、`src/app.manifest`、`../FrayvuLive/src/feedback.hpp` 的版本常量、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。

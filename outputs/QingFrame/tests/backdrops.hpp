@@ -107,7 +107,14 @@ void backdropTests(HINSTANCE instance) {
     fs::remove(oldAsset);
     auto newAsset=moved.file.parent_path()/L"轻帧素材"/asset.filename();
     fs::create_directories(newAsset.parent_path());fs::copy_file(asset,newAsset);
-    expect(loadProject(moved,absent) && absent.edits.backdrop.file==newAsset,L"portable legacy asset folder and renamed clip");
+    const int originalLanguage=winknya::i18n::current();
+    for(int id=1;id<=winknya::i18n::count;++id){
+        winknya::i18n::use(id);
+        Project localized;
+        expect(loadProject(moved,localized) && localized.edits.backdrop.file==newAsset &&
+               mediaAvailable(localized.edits.backdrop),L"legacy asset directory stays valid in every UI language");
+    }
+    winknya::i18n::use(originalLanguage);
     {std::ofstream file(newAsset,std::ios::binary|std::ios::trunc);file<<"bad";}
     expect(loadProject(moved,absent) && !mediaAvailable(absent.edits.backdrop),L"replaced media");
     b.video=235;blocked=false;

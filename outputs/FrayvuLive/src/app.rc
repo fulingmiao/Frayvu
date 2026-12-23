@@ -3,9 +3,10 @@
 1 RT_MANIFEST "src\\app.manifest"
 101 ICON "src\\app.ico"
 102 RCDATA "src\\portrait.jpg"
+103 RCDATA "src\\strings.tsv"
 1 VERSIONINFO
-FILEVERSION 1,3,1,0
-PRODUCTVERSION 1,3,1,0
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -14,11 +15,11 @@ BEGIN
   BLOCK "080404b0"
   BEGIN
    VALUE "FileDescription", "WinkNya Live\0"
-   VALUE "FileVersion", "1.3.1\0"
+   VALUE "FileVersion", "1.4.0\0"
    VALUE "InternalName", "WinkNya Live\0"
    VALUE "OriginalFilename", "WinkNyaLive.exe\0"
    VALUE "ProductName", "WinkNya Live\0"
-   VALUE "ProductVersion", "1.3.1\0"
+   VALUE "ProductVersion", "1.4.0\0"
   END
  END
  BLOCK "VarFileInfo"

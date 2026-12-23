@@ -116,6 +116,6 @@ void Device::init(HMONITOR preferred,uint64_t requested){
         fallback=requested && requested!=adapterId;
         return;
     }
-    fail(L"没有可用的 Direct3D 11 硬件显卡，请检查驱动。");
+    fail(tr(L"没有可用的 Direct3D 11 硬件显卡，请检查驱动。"));
 }
 }

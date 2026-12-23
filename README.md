@@ -3,18 +3,27 @@
 </p>
 
 <p align="center">
+  <strong>简体中文</strong> · <a href="docs/README.zh-TW.md">繁體中文</a> · <a href="docs/README.en.md">English</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ko.md">한국어</a>&nbsp;·&nbsp;<a href="docs/README.fr.md">Français</a><br>
+  <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.pt-BR.md">Português&nbsp;(Brasil)</a> · <a href="docs/README.ru.md">Русский</a> · <a href="docs/README.it.md">Italiano</a> · <a href="docs/README.id.md">Bahasa&nbsp;Indonesia</a>
+</p>
+
+<p align="center">
   <strong>简洁轻便的 Windows 录屏与补帧工具</strong><br>
   一键启停 · 按需安装 · 本机处理
 </p>
 
 <p align="center">
-  <a href="https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi"><img src=".github/assets/download-recorder.svg" width="328" alt="下载录屏版 1.10.1 · WinkNya · 3.80 MiB"></a>
-  <a href="https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.1/WinkNyaLive-1.3.1-x64.msi"><img src=".github/assets/download-live.svg" width="328" alt="下载 Live 1.3.1 · 实时补帧版 · 588 KiB"></a>
+  <a href="https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-x64.msi"><img src=".github/assets/download-recorder.svg" width="328" alt="下载录屏版 1.11.0 · WinkNya · 3.95 MiB"></a>
+  <a href="https://github.com/fulingmiao/WinkNya/releases/download/live-v1.4.0/WinkNyaLive-1.4.0-x64.msi"><img src=".github/assets/download-live.svg" width="328" alt="下载 Live 1.4.0 · 实时补帧版 · 624 KiB"></a>
 </p>
 
 <p align="center">
   Windows 10/11 x64 · <a href="#获取程序">安装说明</a> · <a href="https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml">反馈</a>
 </p>
+
+**12 种界面语言**　两款应用默认跟随 Windows 显示语言。打开设置，点击顶部的地球图标，选择语言后立即生效。录屏版和 Live 分别记住你的选择，选「跟随系统」可恢复默认设置。
+
+[查看录屏版语言菜单](outputs/QingFrame/docs/languages.png) · [查看 Live 设置](outputs/FrayvuLive/docs/settings.png)
 
 ## <a href="outputs/使用说明.md"><img src=".github/assets/recorder.svg" width="28" align="absmiddle" alt="录屏指南"></a> WinkNya · 录后选重点
 
@@ -62,12 +71,12 @@
 
 | Windows x64 安装包 | 更新说明 | 文件校验 |
 | --- | --- | --- |
-| [**WinkNya 录屏版**](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi) | [1.10.1](https://github.com/fulingmiao/WinkNya/releases/tag/v1.10.1) | [SHA-256](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.sha256) |
-| [**WinkNya Live 实时补帧版**](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.1/WinkNyaLive-1.3.1-x64.msi) | [1.3.1](https://github.com/fulingmiao/WinkNya/releases/tag/live-v1.3.1) | [SHA-256](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.1/WinkNyaLive-1.3.1-x64.sha256) |
+| [**WinkNya 录屏版**](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-x64.msi) | [1.11.0](https://github.com/fulingmiao/WinkNya/releases/tag/v1.11.0) | [SHA-256](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-x64.sha256) |
+| [**WinkNya Live 实时补帧版**](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.4.0/WinkNyaLive-1.4.0-x64.msi) | [1.4.0](https://github.com/fulingmiao/WinkNya/releases/tag/live-v1.4.0) | [SHA-256](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.4.0/WinkNyaLive-1.4.0-x64.sha256) |
 
-这两个安装包**尚未做数字签名**。可按更新说明核对校验值，再双击 MSI 为当前用户安装。
+这两个安装包**尚未做数字签名**。可按更新说明核对校验值，再双击 MSI 为当前用户安装。两款应用的安装向导均为简体中文，安装后可在应用设置里切换语言。
 
-**从 Frayvu 升级**　先保存工作并退出旧版，用同一 Windows 账户运行对应的安装包。原有录屏、工程素材和快捷键可继续使用，Live 也会保留各应用的配置。
+**从旧版升级**　先保存工作并退出旧版，用同一 Windows 账户运行对应的安装包。包括 Frayvu 在内的旧版录屏、工程素材和快捷键可继续使用，Live 也会保留各应用的配置。
 
 <details>
 <summary><strong>常见问题</strong>　录屏位置、视频格式和课件排版</summary>
@@ -83,12 +92,12 @@
 <details>
 <summary><strong>开发者入口</strong>　源码、构建和测试记录</summary>
 
-自行构建录屏版时，请保留完整仓库目录。[完整源码包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-source.zip)另含媒体库的五份依赖源码，附有[源码包校验值](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-source.sha256)。
+自行构建录屏版时，请保留完整仓库目录。[完整源码包](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-source.zip)另含媒体库的五份依赖源码，附有[源码包校验值](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-source.sha256)。
 
 | 应用 | 版本源码 | 构建说明 | 验证记录 |
 | --- | --- | --- | --- |
-| WinkNya | [1.10.1](https://github.com/fulingmiao/WinkNya/tree/v1.10.1) | [编译和打包](outputs/QingFrame/README.md#编译和打包) · [媒体库](outputs/QingFrame/codecs/README.md) | [录制与导出](outputs/QingFrame/docs/测试记录.md) |
-| WinkNya Live | [1.3.1](https://github.com/fulingmiao/WinkNya/tree/live-v1.3.1) | [构建与测试](outputs/FrayvuLive/README.md#构建与测试) | [窗口补帧](outputs/FrayvuLive/docs/验证记录.md) |
+| WinkNya | [1.11.0](https://github.com/fulingmiao/WinkNya/tree/v1.11.0) | [编译和打包](outputs/QingFrame/README.md#编译和打包) · [媒体库](outputs/QingFrame/codecs/README.md) | [录制与导出](outputs/QingFrame/docs/测试记录.md) |
+| WinkNya Live | [1.4.0](https://github.com/fulingmiao/WinkNya/tree/live-v1.4.0) | [构建与测试](outputs/FrayvuLive/README.md#构建与测试) | [窗口补帧](outputs/FrayvuLive/docs/验证记录.md) |
 
 [项目进度](outputs/WinkNya-项目任务.md) · [版本历史与回退](docs/版本管理.md)
 
@@ -96,7 +105,7 @@
 
 ## 提交反馈
 
-[录屏版反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.1&title=%5BWinkNya%5D%20) · [Live 反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.1&title=%5BWinkNya%20Live%5D%20) · [查看已有问题](https://github.com/fulingmiao/WinkNya/issues)
+[录屏版反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.11.0&title=%5BWinkNya%5D%20) · [Live 反馈](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.4.0&title=%5BWinkNya%20Live%5D%20) · [查看已有问题](https://github.com/fulingmiao/WinkNya/issues)
 
 点录屏版首页右下角或 Live 顶部的 **反馈**，浏览器会填好产品名和版本。**提交内容公开可见**，附图前请先遮住私人信息。软件不会自动上传日志、录屏、工程或设备信息。
 

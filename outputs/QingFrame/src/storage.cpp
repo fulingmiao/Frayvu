@@ -2,6 +2,8 @@
 
 namespace qf {
 namespace {
+// Stable category names are part of the on-disk format. Only localize the
+// label after parsing a known recording, never the subject or the actual path.
 constexpr const wchar_t* modes[]={
     L"全屏录制",L"窗口录制",L"区域录制",L"白板录制",L"白板与屏幕",
     L"全屏截图",L"窗口截图",L"区域截图",L"白板截图"
@@ -141,7 +143,7 @@ fs::path available(const fs::path& folder,Parts p,const wstring& ext) {
         p.subject.clear();p.mode.clear();
     }
     if(p.path(folder,ext).native().size()>pathBudget)
-        fail(L"保存路径太长，请在设置中选择较短的保存位置。");
+        fail(tr(L"保存路径太长，请在设置中选择较短的保存位置。"));
     fs::create_directories(folder);
     if(!p.mode.empty()){
         auto dir=folder;
@@ -161,7 +163,7 @@ fs::path available(const fs::path& folder,Parts p,const wstring& ext) {
         if(!fs::exists(file) && !fs::exists(pendingName(file)) &&
            (ext!=L".mp4" || !fs::exists(fs::path(file.wstring()+L".qfz"))))return file;
     }
-    fail(L"无法生成唯一文件名。");
+    fail(tr(L"无法生成唯一文件名。"));
 }
 }
 wstring safeSubject(const wstring& source,size_t limit) {
@@ -207,7 +209,7 @@ fs::path recordingName(const Options& o,const Target& t,BoardSession board,bool 
     return available(o.folder,captureParts(o,t,board,png,time),png?L".png":L".mp4");
 }
 fs::path recordingExample(const Options& o) {
-    Target t;t.mode=Mode::Window;t.title=L"视频剪辑课";
+    Target t;t.mode=Mode::Window;t.title=tr(L"视频剪辑课");
     return captureParts(o,t,BoardSession::Off,false).path({},L".mp4");
 }
 fs::path derivedName(const Options& o,const fs::path& input,const wstring& suffix,const wstring& ext) {
@@ -229,8 +231,33 @@ fs::path derivedName(const Options& o,const fs::path& input,const wstring& suffi
 RecordingLabel recordingLabel(const fs::path& path) {
     auto p=parse(path);
     if(!p)return {path.stem().wstring(),{}};
-    auto title=p->subject.empty()?p->mode:p->subject+L"  ·  "+p->mode;
-    if(!p->extra.empty())title+=L"  ·  "+p->extra.substr(1);
+    const wstring mode=tr(p->mode.c_str());
+    auto title=p->subject.empty()?mode:p->subject+L"  ·  "+mode;
+    if(!p->extra.empty()){
+        wstring extra=p->extra.substr(1);
+        if(i18n::current()!=1){
+            auto label=[](const wstring& part)->wstring{
+                if(part==L"动图")return tr(L"动图");
+                if(part==L"剪辑")return tr(L"剪辑");
+                if(part==L"截图")return tr(L"截图");
+                if(part==L"镜头")return tr(L"镜头");
+                if(part.size()>1 && part.size()<=4 && part.back()==L'帧' &&
+                   part.find_first_not_of(L"0123456789")==part.size()-1)
+                    return part.substr(0,part.size()-1)+tr(L" 帧/秒");
+                return part;
+            };
+            wstring translated;
+            for(size_t start=0;;){
+                auto end=extra.find(L'_',start);
+                translated+=label(extra.substr(start,end-start));
+                if(end==wstring::npos)break;
+                translated+=L"_";
+                start=end+1;
+            }
+            extra=std::move(translated);
+        }
+        title+=L"  ·  "+extra;
+    }
     const auto time=p->stamp.substr(p->stamp.size()-6);
     return {title,p->date+L"  "+time.substr(0,2)+L":"+time.substr(2,2)+L":"+time.substr(4,2)};
 }

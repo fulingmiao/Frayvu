@@ -14,14 +14,14 @@ struct Reader {
     com_ptr<IMFSample> current;
     Tick pts{}, len{};
     Reader(const fs::path& path,DWORD stream) : index(stream) {
-        if(!fs::is_regular_file(path))fail(L"找不到视频文件，请确认文件位置。");
+        if(!fs::is_regular_file(path))fail(tr(L"找不到视频文件，请确认文件位置。"));
         auto a=attributes();
         if (stream==videoStream) check_hresult(a->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE));
         auto hr=MFCreateSourceReaderFromURL(path.c_str(),a.get(),reader.put());
         if(SUCCEEDED(hr))hr=reader->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS),FALSE);
         if(SUCCEEDED(hr))hr=reader->SetStreamSelection(index,TRUE);
         if(FAILED(hr)){
-            if(stream==audioStream)fail(L"无法打开原片的音轨，已取消导出。",hr);
+            if(stream==audioStream)fail(tr(L"无法打开原片的音轨，已取消导出。"),hr);
             reader=nullptr;
         }
     }
@@ -30,7 +30,7 @@ struct Reader {
         while (!ended) {
             DWORD flags{};
             check_hresult(reader->ReadSample(index,0,nullptr,&flags,&pts,current.put()));
-            if (flags&MF_SOURCE_READERF_ERROR) fail(L"解码失败，视频可能不完整。");
+            if (flags&MF_SOURCE_READERF_ERROR) fail(tr(L"解码失败，视频可能不完整。"));
             if (flags&MF_SOURCE_READERF_ENDOFSTREAM) ended=true;
             if (flags&MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) changed=true;
             if (current) {
@@ -59,7 +59,7 @@ struct Video : Reader {
             if(subtype==MFVideoFormat_HEVC || subtype==MFVideoFormat_HEVC_ES)codec=frmedia::HEVC;
             if(subtype==MFVideoFormat_AV1)codec=frmedia::AV1;
             if(!thumb && MFGetAttributeUINT32(native.get(),MF_MT_VIDEO_ROTATION,0))
-                fail(L"请先将视频旋转到正确方向再导出。");
+                fail(tr(L"请先将视频旋转到正确方向再导出。"));
         }
         auto type=typeOf(MFMediaType_Video,MFVideoFormat_RGB32);
         if(!reader || codec==frmedia::HEVC || codec==frmedia::AV1 ||
@@ -68,7 +68,7 @@ struct Video : Reader {
             media=&codecApi();
             frmedia::Info desc{};
             frmedia::Reader* ptr{};
-            codecCheck(media->input(path.c_str(),&desc,&ptr),L"无法解码此文件，请使用 H.264、HEVC 或 AV1 的 MP4。");
+            codecCheck(media->input(path.c_str(),&desc,&ptr),tr(L"无法解码此文件，请使用 H.264、HEVC 或 AV1 的 MP4。"));
             software=decltype(software)(ptr,media->close);
             size={desc.width,desc.height};
             layout={size,{0,0,size.w,size.h},size.w*4};
@@ -82,21 +82,21 @@ struct Video : Reader {
         UINT w{},h{},n{},d{};
         check_hresult(MFGetAttributeSize(format.get(),MF_MT_FRAME_SIZE,&w,&h));
         if (!thumb && (w<32 || h<32 || w>4096 || h>4096 || (w&1) || (h&1) || uint64_t(w)*h>4096ull*2160))
-            fail(L"暂不支持此画面尺寸。请使用宽和高为偶数、最大 4K 的视频。");
+            fail(tr(L"暂不支持此画面尺寸。请使用宽和高为偶数、最大 4K 的视频。"));
         layout=displayLayout(format.get());
         size=layout.visible();
         if (SUCCEEDED(MFGetAttributeRatio(format.get(),MF_MT_FRAME_RATE,&n,&d)) && d) rate=double(n)/d;
         UINT32 rot=MFGetAttributeUINT32(format.get(),MF_MT_VIDEO_ROTATION,0);
-        if (rot && !thumb) fail(L"请先将视频旋转到正确方向再补帧。");
+        if (rot && !thumb) fail(tr(L"请先将视频旋转到正确方向再补帧。"));
         PROPVARIANT duration{};
         auto hr=reader->GetPresentationAttribute(DWORD(MF_SOURCE_READER_MEDIASOURCE),MF_PD_DURATION,&duration);
         if(!thumb)check_hresult(hr);
         total=duration.hVal.QuadPart;
         PropVariantClear(&duration);
-        if (!thumb && (total<sec/60 || total>72*3600*sec)) fail(L"视频时长无效。");
+        if (!thumb && (total<sec/60 || total>72*3600*sec)) fail(tr(L"视频时长无效。"));
     }
     bool seek(Tick t){
-        if(software)codecCheck(media->seek(software.get(),t),L"无法定位视频时间。");
+        if(software)codecCheck(media->seek(software.get(),t),tr(L"无法定位视频时间。"));
         else {
             PROPVARIANT pos{};pos.vt=VT_I8;pos.hVal.QuadPart=t;
             if(FAILED(reader->SetCurrentPosition(GUID_NULL,pos)))return false;
@@ -115,7 +115,7 @@ struct Video : Reader {
             check_hresult(buffer->Lock(&data,nullptr,nullptr));
             Finally unlock([&]{buffer->Unlock();});
             int state=media->read(software.get(),data,bytes,&pts,&len);
-            codecCheck(state,L"视频帧解码失败。");
+            codecCheck(state,tr(L"视频帧解码失败。"));
             if(!state){ended=true;return false;}
             current=std::move(frame);
             return true;
@@ -126,7 +126,7 @@ struct Video : Reader {
             check_hresult(reader->GetCurrentMediaType(index,format.put()));
             layout=displayLayout(format.get(),size);
             if (!preview && (layout.visible().w!=size.w || layout.visible().h!=size.h))
-                fail(L"视频的有效画面尺寸改变了，无法继续补帧。");
+                fail(tr(L"视频的有效画面尺寸改变了，无法继续补帧。"));
             changed=false;
         }
         return true;
@@ -156,7 +156,7 @@ struct Sound : Reader {
             check_hresult(pcm->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,16));
             check_hresult(pcm->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,4));
             check_hresult(pcm->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,bytesPerSecond));
-            require(reader->SetCurrentMediaType(index,nullptr,pcm.get()),L"音轨格式不支持转换，请使用带 AAC 音轨的 MP4。");
+            require(reader->SetCurrentMediaType(index,nullptr,pcm.get()),tr(L"音轨格式不支持转换，请使用带 AAC 音轨的 MP4。"));
         }
         if(begin>sec) {
             PROPVARIANT position{};position.vt=VT_I8;position.hVal.QuadPart=begin-250*ms;
@@ -204,7 +204,7 @@ void animated(const Clip& original,const Options& o,Export& job) {
     Video source(original.file);
     auto& settings=*job.gif;
     const Tick begin=std::max<Tick>(0,job.begin),end=std::min(source.total,job.end);
-    if(end-begin<150*ms || !source.next())fail(L"请选择一段至少为 0.2 秒的视频。");
+    if(end-begin<150*ms || !source.next())fail(tr(L"请选择一段至少为 0.2 秒的视频。"));
     fs::create_directories(o.folder);
     ensureSpace(o.folder,64ull*1024*1024);
     Clip result;
@@ -216,14 +216,14 @@ void animated(const Clip& original,const Options& o,Export& job) {
     result.file=derivedName(o,original.file,L"_动图",L".gif");
     auto temp=pendingName(result.file);
     HANDLE reservation=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(reservation==INVALID_HANDLE_VALUE)fail(L"GIF 无法写入，请选择其他文件夹。");
+    if(reservation==INVALID_HANDLE_VALUE)fail(tr(L"GIF 无法写入，请选择其他文件夹。"));
     CloseHandle(reservation);
     Finally clean([&]{DeleteFileW(temp.c_str());});
     GifWriter writer(temp,result.size,settings.loop);
     auto epoch=source.pts;
     if(begin>sec) {
         if(source.seek(begin)) {
-            if(!source.next())fail(L"无法定位所选片段。");
+            if(!source.next())fail(tr(L"无法定位所选片段。"));
         }
     }
     std::unique_ptr<CaptureGraph> graph;
@@ -248,7 +248,7 @@ void animated(const Clip& original,const Options& o,Export& job) {
         }
         if(!active())return;
         if(candidate) {image=format.image(candidate.get());candidate=nullptr;}
-        if(!image)fail(L"没有可用来导出 GIF 的画面。");
+        if(!image)fail(tr(L"没有可用来导出 GIF 的画面。"));
         auto view=job.project?viewAt(*job.project,t):FocusFrame{};
         int delay=int(centiseconds(i+1)-centiseconds(i));
         if(view.active()){
@@ -264,28 +264,28 @@ void animated(const Clip& original,const Options& o,Export& job) {
     writer.finish();result.frames=n;
     Dims size;
     if(!readPng(temp,240,&size) || size.w!=result.size.w || size.h!=result.size.h)
-        fail(L"GIF 文件校验失败。");
+        fail(tr(L"GIF 文件校验失败。"));
     if(job.cancel)return;
-    if(!MoveFileExW(temp.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH))fail(L"GIF 保存失败。");
+    if(!MoveFileExW(temp.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH))fail(tr(L"GIF 保存失败。"));
     job.result=result;job.progress=100;
 }
 void process(const Clip& original, Options o, Export& job) {
     Video src(original.file);
     const Tick from=job.trim?std::clamp<Tick>(job.begin,0,src.total):0;
     const Tick until=job.trim?std::clamp<Tick>(job.end,0,src.total):src.total;
-    if(job.trim && (job.interpolate || until-from<150*ms))fail(L"请至少保留 0.2 秒的内容。");
+    if(job.trim && (job.interpolate || until-from<150*ms))fail(tr(L"请至少保留 0.2 秒的内容。"));
     const bool mute=job.trim && job.mute;
     std::unique_ptr<Sound> audio;
     if (src.hasAudio && !mute)audio=std::make_unique<Sound>(original.file,from,job.trim?until:0);
-    if (original.hasAudio && !mute && !audio) fail(L"原片的音轨无法读取，已取消导出。");
-    if (!src.next()) fail(L"此视频里没有可用画面。");
+    if (original.hasAudio && !mute && !audio) fail(tr(L"原片的音轨无法读取，已取消导出。"));
+    if (!src.next()) fail(tr(L"此视频里没有可用画面。"));
     // The first timestamp can include a composition offset. Seek to a
     // keyframe before the cut, retaining the picture visible at that instant.
     const Tick epoch=src.pts+from;
     bool pending=false;
     Image trimmed;
     if(job.trim){
-        if(from>sec && src.seek(from-250*ms) && !src.next())fail(L"未找到剪辑起点。");
+        if(from>sec && src.seek(from-250*ms) && !src.next())fail(tr(L"未找到剪辑起点。"));
         do {
             if(job.cancel)return;
             if(src.pts>epoch+ms/10 && trimmed){pending=true;break;}
@@ -294,7 +294,7 @@ void process(const Clip& original, Options o, Export& job) {
         src.total=until-from;
     }
     if(job.interpolate && !higherRate(src.rate,o.smoothFps))
-        fail(L"目标帧率需要高于原视频，且在 24 到 240 帧/秒之间。");
+        fail(tr(L"目标帧率需要高于原视频，且在 24 到 240 帧/秒之间。"));
     o.fps=job.interpolate?o.smoothFps:std::clamp(src.rate>0?int(std::lround(src.rate)):30,1,240);
     // Derive every timestamp from its absolute output index. Accumulating
     // rounded frame durations causes drift at rates such as 144 and 165.
@@ -315,7 +315,7 @@ void process(const Clip& original, Options o, Export& job) {
     result.file=derivedName(o,original.file,suffix);
     auto part=pendingName(result.file);
     HANDLE reserve=CreateFileW(part.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if (reserve==INVALID_HANDLE_VALUE) fail(L"保存文件夹不可写，请更改保存位置。");
+    if (reserve==INVALID_HANDLE_VALUE) fail(tr(L"保存文件夹不可写，请更改保存位置。"));
     CloseHandle(reserve);
     Finally cleanup([&]{DeleteFileW(part.c_str());});
     if (job.cancel) return;
@@ -338,7 +338,7 @@ void process(const Clip& original, Options o, Export& job) {
     if(job.interpolate) {
         motion=std::make_unique<Flow>(graph,&o,&job);
         result.interpolation=job.activeEngine;
-        if (result.interpolation==3) result.warning=L"已改用内置补帧。"+job.fallback;
+        if (result.interpolation==3) result.warning=tr(L"已改用内置补帧。")+job.fallback;
         motion->push(src.image());
         motion->render(1);
     } else {spare=job.trim?std::move(trimmed):src.image();graph.upload(spare);}
@@ -367,7 +367,7 @@ void process(const Clip& original, Options o, Export& job) {
         const Tick now=src.pts-epoch;
         if (now<=previous) {future={};continue;}
         if (job.trim && now>=src.total)break;
-        if (now>src.total+sec) fail(L"视频时间戳无效，已停止导出。");
+        if (now>src.total+sec) fail(tr(L"视频时间戳无效，已停止导出。"));
         if(!job.interpolate) {
             // Editing alone keeps variable presentation times and never needs
             // a motion engine. Reuse the decoder and audio passthrough.
@@ -414,10 +414,10 @@ void process(const Clip& original, Options o, Export& job) {
     auto thumb=readVideo(part,0,256,&verified);
     if (!thumb || verified.codec!=result.codec || (job.interpolate && abs(verified.fps-o.fps)>.1) || verified.hasAudio!=bool(audio) ||
         abs(verified.duration-src.total)>std::max<Tick>(150*ms,src.total/1000))
-        fail(L"成片校验未通过，已保留原视频。");
+        fail(tr(L"成片校验未通过，已保留原视频。"));
     if (job.cancel) return;
     require(MoveFileExW(part.c_str(),result.file.c_str(),MOVEFILE_WRITE_THROUGH)?S_OK:HRESULT_FROM_WIN32(GetLastError()),
-            L"保存失败，请检查磁盘空间。");
+            tr(L"保存失败，请检查磁盘空间。"));
     result.duration=verified.duration;result.fps=verified.fps;
     if(job.trim)trimProject(original,from,result);
     job.result=result;
@@ -426,11 +426,11 @@ void process(const Clip& original, Options o, Export& job) {
 } // namespace
 Image readVideo(const fs::path& path,Tick when,int cap,Clip* info) {
     Video src(path,true);
-    if(!src.next())fail(L"视频中没有可读取的画面。");
+    if(!src.next())fail(tr(L"视频中没有可读取的画面。"));
     Tick offset=src.pts;
     if(when>0 && src.total>0)when=std::min(when,std::max<Tick>(0,src.total-1));
     if(when>0 && src.seek(std::max<Tick>(0,when-125*ms))) {
-        if(!src.next())fail(L"无法定位所选画面。");
+        if(!src.next())fail(tr(L"无法定位所选画面。"));
     }
     // Keep the picture at or immediately before the requested timestamp.
     auto last=src.current;
@@ -458,7 +458,7 @@ struct BackdropSource::State {
     std::unique_ptr<Video> movie;
     Tick epoch{},last{-1};
     State(const Backdrop& b,int limit):path(b.file),style(b.style),cap(limit) {
-        if(!mediaAvailable(b))fail(L"背景素材已移动或缺失，请重新选择图片或视频。");
+        if(!mediaAvailable(b))fail(tr(L"背景素材已移动或缺失，请重新选择图片或视频。"));
         if(style==3) {
             image=readPng(path,cap);
             // WIC returns premultiplied bytes. Flatten transparent areas onto
@@ -471,7 +471,7 @@ struct BackdropSource::State {
             }
         } else {
             movie=std::make_unique<Video>(path);
-            if(!movie->next())fail(L"背景视频没有画面。");
+            if(!movie->next())fail(tr(L"背景视频没有画面。"));
             epoch=movie->pts;
         }
     }
@@ -481,15 +481,15 @@ struct BackdropSource::State {
         auto t=std::max<Tick>(0,time)%v.total;
         if(last==t)return false;
         if(t<last || t-last>sec) {
-            if(!v.seek(t))fail(L"无法定位背景视频。");
-            if(!v.next())fail(L"无法定位背景视频的帧。");
+            if(!v.seek(t))fail(tr(L"无法定位背景视频。"));
+            if(!v.next())fail(tr(L"无法定位背景视频的帧。"));
             last=-1;
         }
         FrameFormat format=v.layout;
         com_ptr<IMFSample> chosen;
         unsigned guard=0;
         while(v.current && (v.pts-epoch<=t+ms/10 || (last<0 && !chosen))) {
-            if(++guard>4096)fail(L"背景视频的时间戳异常。");
+            if(++guard>4096)fail(tr(L"背景视频的时间戳异常。"));
             chosen=v.current;
             format=v.layout;
             if(!v.next())break;
@@ -497,7 +497,7 @@ struct BackdropSource::State {
         last=t;
         if(!chosen)return false;
         image=sampleBgra(chosen.get(),format.buffer,format.stride,cap,format.crop,std::move(image));
-        if(!image)fail(L"背景视频尺寸无效。");
+        if(!image)fail(tr(L"背景视频尺寸无效。"));
         return true;
     }
 };
@@ -513,7 +513,7 @@ const Image* BackdropSource::frame(const Backdrop& b,Tick t,int cap) {
         return (update || fresh)?&data->image:nullptr;
     } catch (...) {
         reset();
-        fail(L"读取背景失败。"+describe());
+        fail(tr(L"读取背景失败。")+describe());
     }
 }
 void playPreview(const fs::path& file,Tick start,std::atomic<bool>& stop,std::function<void(Image&&,Tick)> display) {

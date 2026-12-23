@@ -477,7 +477,7 @@ Flow::~Flow()=default;
 Image Flow::push(Image im,bool anticipated) {
     auto& f=*impl;
     if (im.w!=f.res.w || im.h!=f.res.h || im.bgra.size()<size_t(im.w)*im.h*4)
-        fail(L"视频分辨率发生了变化，无法继续补帧。");
+        fail(tr(L"视频分辨率发生了变化，无法继续补帧。"));
     // A static desktop can spend minutes on exactly the same decoded pixels.
     // Reuse the current texture. Exact comparison keeps small pointer changes.
     f.identical=f.count>0 && im.bgra==f.lastImage.bgra;
@@ -559,7 +559,7 @@ void Flow::anticipate(const Image& image,Tick previous,Tick gap,Tick future) {
 }
 bool Flow::render(float phase) {
     auto& f=*impl;
-    if (f.count<1) fail(L"无法读取补帧所需的画面。");
+    if (f.count<1) fail(tr(L"无法读取补帧所需的画面。"));
     // Never invent motion across an abrupt cut or when an actual frame exists.
     if (f.count==1 || phase<=.002f || phase>=.998f || f.scene || f.identical) {
         f.draw(f.destination,f.res,f.direct,f.identical || f.count==1 || phase>=.998f?f.b:f.a,nullptr,0,1);

@@ -221,11 +221,20 @@ void displayChecks(HINSTANCE instance) {
         auto feedbackIndex=app.hit({389,524});
         expect(feedbackIndex>=0 && app.hits[feedbackIndex].hint.find(L"GitHub")!=wstring::npos,L"feedback target at each DPI");
     }
-    const auto feedbackUrl=L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.1&title=%5BWinkNya%5D%20";
+    const auto feedbackUrl=L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.11.0&title=%5BWinkNya%5D%20";
     click(389,524);
     expect(app.page==Page::Home && winknya::feedback::lastDraft==feedbackUrl,L"recorder feedback draft, public constants only");
     winknya::feedback::lastDraft.clear();
     click(333,30);expect(app.page==Page::Settings && !app.settingsTab,L"recording tab");
+    click(246,30);expect(app.pop.items.size()==i18n::count+1,L"all locales and Windows default");
+    app.select(3);paint();
+    expect(app.opt.language==3 && !wcscmp(tr(L"设置"),L"Settings"),L"immediate language change");
+    SendMessageW(win,WM_TIMER,4,0);expect(loadOptions().language==3,L"saved language");
+    click(246,30);key(VK_UP);key(VK_RETURN);
+    expect(app.opt.language==2 && !wcscmp(tr(L"设置"),L"設定"),L"keyboard locale selection");
+    click(246,30);app.select(0);
+    expect(i18n::current()==i18n::system(),L"restore Windows language");
+    click(246,30);app.select(1);
     click(301,330);expect(app.page==Page::Encoding,L"codec panel");
     click(223,118);click(356,248);
     expect(app.opt.recordCodec==1 && app.opt.exportCodec==2,L"independent record and export codecs");

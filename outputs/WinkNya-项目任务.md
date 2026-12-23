@@ -6,10 +6,10 @@
 
 | 工具 | 当前版本 | 开发与验证 | Windows x64 安装包 |
 | --- | --- | --- | --- |
-| WinkNya 录屏和剪辑 | `v1.10.1` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | [WinkNya-1.10.1-x64.msi](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi) |
-| WinkNya Live 实时补帧 | `live-v1.3.1` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | [WinkNyaLive-1.3.1-x64.msi](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.3.1/WinkNyaLive-1.3.1-x64.msi) |
+| WinkNya 录屏和剪辑 | `v1.11.0` | [构建方法](QingFrame/README.md) · [测试记录](QingFrame/docs/测试记录.md) | [WinkNya-1.11.0-x64.msi](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-x64.msi) |
+| WinkNya Live 实时补帧 | `live-v1.4.0` | [构建方法](FrayvuLive/README.md) · [测试记录](FrayvuLive/docs/验证记录.md) | [WinkNyaLive-1.4.0-x64.msi](https://github.com/fulingmiao/WinkNya/releases/download/live-v1.4.0/WinkNyaLive-1.4.0-x64.msi) |
 
-更名和界面更新见 [GitHub 主分支](https://github.com/fulingmiao/WinkNya/tree/main)。仓库和反馈均为公开。发布目录的 `WinkNya-版本历史-v1.10.1.bundle` 可还原 Git 历史，[WinkNya-1.10.1-source.zip](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-source.zip) 包含编解码依赖源码。两个安装包和对应的校验文件已通过 [GitHub Releases](https://github.com/fulingmiao/WinkNya/releases) 发布。原始录屏、工程和 Git 备份仅保存在本机。
+多语言版的源码与界面更新见 [GitHub 主分支](https://github.com/fulingmiao/WinkNya/tree/main)。仓库和反馈均为公开。发布目录的 `WinkNya-版本历史-v1.11.0.bundle` 可还原 Git 历史，[WinkNya-1.11.0-source.zip](https://github.com/fulingmiao/WinkNya/releases/download/v1.11.0/WinkNya-1.11.0-source.zip) 包含编解码依赖源码。两个安装包和对应的校验文件已通过 [GitHub Releases](https://github.com/fulingmiao/WinkNya/releases) 发布。原始录屏、工程和 Git 备份仅保存在本机。
 
 ## 用户确认的方向
 
@@ -19,6 +19,8 @@
 - 重点关注快速转向的画面边缘、固定游戏界面和细长彩色物体。对比时检查局部细节、连续播放和帧时间，避免仅凭全画面平均分判断效果。
 
 ## 已实现
+
+- 录屏版和 Live 默认跟随系统语言，可在设置顶部选择 12 种语言，分别记忆，离线可用。[GitHub 首页](../README.md)提供相同的语言选项、对应界面和下载入口。语言表在两款应用各自的 src 目录中，共享[加载代码](FrayvuLive/src/language.hpp)。修改后可在仓库根目录运行 <code>py -3.12 outputs/FrayvuLive/tests/check_languages.py</code>。
 
 - 原 Frayvu 现名 **WinkNya**。两款程序共用[眨眼猫图标](FrayvuLive/src/brand.hpp)。录屏版沿用原有偏好、保存位置和旧版工程，Live 沿用既有应用配置。
 

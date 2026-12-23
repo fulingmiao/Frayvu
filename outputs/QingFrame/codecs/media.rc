@@ -1,8 +1,8 @@
 #pragma code_page(65001)
 #include <windows.h>
 1 VERSIONINFO
-FILEVERSION 1,10,1,0
-PRODUCTVERSION 1,10,1,0
+FILEVERSION 1,11,0,0
+PRODUCTVERSION 1,11,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_DLL
 BEGIN
@@ -11,11 +11,11 @@ BEGIN
   BLOCK "080404b0"
   BEGIN
    VALUE "FileDescription", "WinkNya HEVC and AV1 media library\0"
-   VALUE "FileVersion", "1.10.1\0"
+   VALUE "FileVersion", "1.11.0\0"
    VALUE "InternalName", "WinkNyaMedia\0"
    VALUE "OriginalFilename", "WinkNyaMedia.dll\0"
    VALUE "ProductName", "WinkNya\0"
-   VALUE "ProductVersion", "1.10.1\0"
+   VALUE "ProductVersion", "1.11.0\0"
   END
  END
  BLOCK "VarFileInfo"

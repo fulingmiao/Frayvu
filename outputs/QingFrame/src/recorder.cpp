@@ -23,14 +23,14 @@ void publish(fs::path partial, Clip& out) {
     if (!MoveFileExW(partial.c_str(),out.file.c_str(),MOVEFILE_WRITE_THROUGH)) {
         auto err = GetLastError();
         out.file=partial;
-        out.warning = L"录制已保存，文件未能改名。"+hrText(HRESULT_FROM_WIN32(err));
+        out.warning = tr(L"录制已保存，文件未能改名。")+hrText(HRESULT_FROM_WIN32(err));
     }
 }
 void run(const Target& target, Options o, State& st, bool still) {
     const bool board=st.board!=BoardSession::Off;
     const bool paperOnly=st.board==BoardSession::WhiteOnly;
     if(board) {
-        if(still)fail(L"请在白板中使用保存图片。");
+        if(still)fail(tr(L"请在白板中使用保存图片。"));
         // The drawing workspace has its own clean source. Keep the user's
         // ordinary review settings intact and out of board captures.
         o.studio=o.editCursor=o.ripple=o.follow=false;
@@ -38,7 +38,7 @@ void run(const Target& target, Options o, State& st, bool still) {
         o.backdrop={};
         std::lock_guard lock(st.ink.guard);
         if(!st.ink.visible || !st.ink.white || !st.ink.drawing || st.ink.pixels.empty())
-            fail(L"白板尚未就绪，已取消录制。");
+            fail(tr(L"白板尚未就绪，已取消录制。"));
         // A failed encoder attempt may have already drained a prepared page.
         // Each fresh video graph needs the complete first frame independently.
         st.ink.publish({0,0,st.ink.size.w,st.ink.size.h});
@@ -58,7 +58,7 @@ void run(const Target& target, Options o, State& st, bool still) {
         o.cursor=false;o.ripple=false;
     }
     Target t=target;
-    if (!validate(t)) fail(L"录制目标已改变，请重新选择。");
+    if (!validate(t)) fail(tr(L"录制目标已改变，请重新选择。"));
     fs::create_directories(o.folder);
     ensureSpace(o.folder,(still ? 12ull : 128ull)*1024*1024);
     Clip clip;
@@ -67,14 +67,14 @@ void run(const Target& target, Options o, State& st, bool still) {
     // Reserve a sibling before opening the encoder, then publish with a no-overwrite rename.
     fs::path part=pendingName(clip.file);
     HANDLE reservation=CreateFileW(part.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if (reservation==INVALID_HANDLE_VALUE) fail(L"无法写入保存文件夹，请选择其他位置。",HRESULT_FROM_WIN32(GetLastError()));
+    if (reservation==INVALID_HANDLE_VALUE) fail(tr(L"无法写入保存文件夹，请选择其他位置。"),HRESULT_FROM_WIN32(GetLastError()));
     CloseHandle(reservation);
     bool keep=false;
     Finally clean([&] { if (!keep) DeleteFileW(part.c_str()); });
     CaptureGraph graph(t,o,still,paperOnly);
     clip.size=graph.size();
     if (!graph.update(true,st)) {
-        if (!st.finish) fail(L"录制目标已经关闭。");
+        if (!st.finish) fail(tr(L"录制目标已经关闭。"));
         return;
     }
     graph.render({},0,board?&st.ink:nullptr);
@@ -117,7 +117,7 @@ void run(const Target& target, Options o, State& st, bool still) {
         base=clockNow(); st.ready=true; st.frames=1;
         for (;;) {
             const bool window = t.mode==Mode::Window;
-            if (window && !IsWindow(t.window)) { clip.warning=L"目标窗口已关闭，已保留录制内容。"; break; }
+            if (window && !IsWindow(t.window)) { clip.warning=tr(L"目标窗口已关闭，已保留录制内容。"); break; }
             bool iconic=window && IsIconic(t.window);
             st.hiddenTarget=iconic;
             if (st.finish) break;
@@ -180,7 +180,7 @@ void run(const Target& target, Options o, State& st, bool still) {
             }
             held=down;
             if (at>=videoIndex*sec/o.fps) {
-                if (!graph.update(false,st)) { clip.warning=L"录制目标已关闭。"; break; }
+                if (!graph.update(false,st)) { clip.warning=tr(L"录制目标已关闭。"); break; }
                 // Never let a slow encode change playback speed by generating a backlog.
                 videoIndex=std::max(videoIndex,at*o.fps/sec);
                 Tick timestamp=videoIndex*sec/o.fps;
@@ -204,7 +204,7 @@ void run(const Target& target, Options o, State& st, bool still) {
     catch (...) { fail(describe()+L"\n"+part.wstring()); }
     std::error_code ec;
     auto bytes=fs::file_size(part,ec);
-    if (ec || bytes<256) fail(L"未能生成有效 MP4，请检查磁盘或关闭硬件加速。");
+    if (ec || bytes<256) fail(tr(L"未能生成有效 MP4，请检查磁盘或关闭硬件加速。"));
     publish(part,clip);
     if(o.studio && (!studio.cues.empty() || studio.edits.backdrop.style || o.separateCursor())) {
         try {
@@ -216,11 +216,11 @@ void run(const Target& target, Options o, State& st, bool still) {
                 if(!studio.edits.backdrop.external())throw;
                 studio.edits.backdrop={};
                 saveProject(clip,studio);
-                clip.warning+=L"已保留指针轨迹和镜头，背景未能保存，请重新选择。";
+                clip.warning+=tr(L"已保留指针轨迹和镜头，背景未能保存，请重新选择。");
             }
             clip.hasProject=true;
-            if(studio.cues.size()==maxCues) clip.warning+=L"录制过长，后段鼠标轨迹未保存。";
-        } catch (...) {clip.warning+=L"原片已保存。"+describe();}
+            if(studio.cues.size()==maxCues) clip.warning+=tr(L"录制过长，后段鼠标轨迹未保存。");
+        } catch (...) {clip.warning+=tr(L"原片已保存。")+describe();}
     }
     st.result=clip;
 }

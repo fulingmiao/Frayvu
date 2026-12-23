@@ -51,7 +51,7 @@ vector<Target> displays() {
     },reinterpret_cast<LPARAM>(&v));
     std::stable_sort(v.begin(),v.end(),[](const auto& x,const auto& y){return x.primary && !y.primary;});
     int n=0;
-    for (auto& t:v) t.title=L"显示器 "+to_wstring(++n);
+    for (auto& t:v) t.title=tr(L"显示器 ")+to_wstring(++n);
     return v;
 }
 vector<Target> windows() {
@@ -137,6 +137,7 @@ Options loadOptions() {
 #endif
     }
     o.appearance=num(L"appearance",0,0,2);
+    o.language=num(L"language",0,0,i18n::count);
     o.maxSide=choice(L"side",1920,{0,1280,1920,2560,3840});
     o.fps=choice(L"fps",30,{15,24,30,60});
     o.smoothFps=num(L"smoothFps",60,minOutputFps,maxOutputFps);
@@ -201,6 +202,7 @@ void saveOptions(const Options& o) {
     n(L"limit",o.limitMinutes); n(L"system",o.loopback); n(L"mic",o.mic); n(L"camera",o.camera);
     n(L"corner",o.corner); n(L"cameraSize",o.cameraSize); n(L"mirror",o.mirror);
     n(L"cursor",o.cursor); n(L"ripple",o.ripple); n(L"follow",o.follow); n(L"zoom",o.zoomPercent);
+    n(L"language",i18n::valid(o.language));
     n(L"appearance",o.appearance);n(L"smoothFps",o.smoothFps);
     n(L"recordCodec",o.recordCodec);n(L"exportCodec",o.exportCodec);n(L"bitrateMbps",o.bitrateMbps);
     n(L"chooseAfter",o.review);n(L"studio",o.studio);n(L"editCursor",o.editCursor); n(L"engine",o.engine); n(L"turnGuard",o.turnGuard);
@@ -221,18 +223,18 @@ void saveOptions(const Options& o) {
     file.write(reinterpret_cast<const char*>(s.data()),std::streamsize(s.size()*sizeof(wchar_t)));
     file.close();
     if (!file || !MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-        fail(L"无法保存偏好设置。");
+        fail(tr(L"无法保存偏好设置。"));
 }
 void ensureSpace(const fs::path& dir,uint64_t minimum) {
     ULARGE_INTEGER avail{};
     if (!GetDiskFreeSpaceExW(dir.c_str(),&avail,nullptr,nullptr))
-        fail(L"无法访问保存文件夹，请检查磁盘连接。",HRESULT_FROM_WIN32(GetLastError()));
-    if (avail.QuadPart<minimum) fail(L"保存盘空间不足，请清理磁盘或更换文件夹。");
+        fail(tr(L"无法访问保存文件夹，请检查磁盘连接。"),HRESULT_FROM_WIN32(GetLastError()));
+    if (avail.QuadPart<minimum) fail(tr(L"保存盘空间不足，请清理磁盘或更换文件夹。"));
 }
 wstring fileSizeText(const fs::path& p) {
     std::error_code ec;
     auto bytes=fs::file_size(p,ec);
-    if (ec) return L"文件不可用";
+    if (ec) return tr(L"文件不可用");
     wchar_t s[32]{};
     if (bytes<1024*1024) swprintf_s(s,L"%.0f KB",bytes/1024.);
     else if (bytes < (1ull<<30)) swprintf_s(s,L"%.1f MB",bytes/1048576.);
@@ -250,7 +252,7 @@ void reveal(const fs::path& p,bool select) {
         return reveal(p.parent_path(),false);
     }
     if (INT_PTR(ShellExecuteW(nullptr,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
-        fail(L"无法打开文件或文件夹，请检查默认应用。");
+        fail(tr(L"无法打开文件或文件夹，请检查默认应用。"));
 }
 bool copyFile(HWND hwnd,const fs::path& p,bool asPath) {
     if (!fs::exists(p) || !OpenClipboard(hwnd)) return false;
@@ -294,10 +296,10 @@ fs::path pickFolder(HWND hwnd,const fs::path& folder,const wchar_t* title) {
 fs::path pickVideo(HWND hwnd) {
     com_ptr<IFileOpenDialog> dialog;
     check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_ALL,IID_PPV_ARGS(dialog.put())));
-    COMDLG_FILTERSPEC filters[]={{L"视频和 WinkNya 工程",L"*.mp4;*.mp4.qfz"},{L"MP4 视频",L"*.mp4"},{L"WinkNya 工程",L"*.mp4.qfz"}};
+    COMDLG_FILTERSPEC filters[]={{tr(L"视频和 WinkNya 工程"),L"*.mp4;*.mp4.qfz"},{tr(L"MP4 视频"),L"*.mp4"},{tr(L"WinkNya 工程"),L"*.mp4.qfz"}};
     dialog->SetFileTypes(UINT(std::size(filters)),filters);
     dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
-    dialog->SetTitle(L"选择本地视频或镜头工程");
+    dialog->SetTitle(tr(L"选择本地视频或镜头工程"));
     if (FAILED(dialog->Show(hwnd))) return {};
     com_ptr<IShellItem> dest;
     check_hresult(dialog->GetResult(dest.put()));
@@ -305,11 +307,11 @@ fs::path pickVideo(HWND hwnd) {
     check_hresult(dest->GetDisplayName(SIGDN_FILESYSPATH,&path));
     fs::path out(path);
     CoTaskMemFree(path);
-    if (_wcsicmp(out.extension().c_str(),L".mp4")!=0) fail(L"请选择 MP4 视频。");
+    if (_wcsicmp(out.extension().c_str(),L".mp4")!=0) fail(tr(L"请选择 MP4 视频。"));
     return out;
 }
 void savePng(const fs::path& p,const Image& im) {
-    if (!im) fail(L"截图缺少画面。");
+    if (!im) fail(tr(L"截图缺少画面。"));
     auto f=wic();
     com_ptr<IWICStream> stream;
     com_ptr<IWICBitmapEncoder> encoder;
@@ -323,7 +325,7 @@ void savePng(const fs::path& p,const Image& im) {
     check_hresult(frame->SetSize(im.w,im.h));
     WICPixelFormatGUID fmt=GUID_WICPixelFormat32bppBGRA;
     check_hresult(frame->SetPixelFormat(&fmt));
-    if (fmt!=GUID_WICPixelFormat32bppBGRA) fail(L"无法创建 PNG 编码器。");
+    if (fmt!=GUID_WICPixelFormat32bppBGRA) fail(tr(L"无法创建 PNG 编码器。"));
     check_hresult(frame->WritePixels(im.h,im.w*4,UINT(im.bgra.size()),const_cast<BYTE*>(im.bgra.data())));
     check_hresult(frame->Commit());
     check_hresult(encoder->Commit());
@@ -336,10 +338,10 @@ Image readPng(const fs::path& p,int cap,Dims* actual) {
     check_hresult(decoder->GetFrame(0,frame.put()));
     UINT w{},h{};
     check_hresult(frame->GetSize(&w,&h));
-    if (!w || !h || w>32768 || h>32768 || UINT64(w)*h>120'000'000) fail(L"无效的图片尺寸。");
+    if (!w || !h || w>32768 || h>32768 || UINT64(w)*h>120'000'000) fail(tr(L"无效的图片尺寸。"));
     if (actual) *actual={int(w),int(h)};
     auto size=cap?fit({int(w),int(h)},cap,false):Dims{int(w),int(h)};
-    if(!size.w || !size.h)fail(L"图片的宽高比例无效。");
+    if(!size.w || !size.h)fail(tr(L"图片的宽高比例无效。"));
     com_ptr<IWICBitmapScaler> scaler;
     check_hresult(f->CreateBitmapScaler(scaler.put()));
     check_hresult(scaler->Initialize(frame.get(),size.w,size.h,WICBitmapInterpolationModeFant));
@@ -373,7 +375,7 @@ FrameFormat displayLayout(IMFMediaType* type,Dims preferred) {
     return fmt;
 }
 Image sampleBgra(IMFSample* smp,Dims size,int stride,int cap,RECT visible,Image im) {
-    if (size.w<1 || size.h<1 || size.w>16384 || size.h>16384) fail(L"无效的视频画面尺寸。");
+    if (size.w<1 || size.h<1 || size.w>16384 || size.h>16384) fail(tr(L"无效的视频画面尺寸。"));
     com_ptr<IMFMediaBuffer> buff;
     check_hresult(smp->ConvertToContiguousBuffer(buff.put()));
     BYTE* row{};
@@ -385,15 +387,15 @@ Image sampleBgra(IMFSample* smp,Dims size,int stride,int cap,RECT visible,Image 
         check_hresult(buff->Lock(&row,nullptr,&len));
         if (step==0) step=size.w*4;
         if (uint64_t(std::abs(int64_t(step)))*size.h>len) {
-            buff->Unlock(); fail(L"视频数据不完整。");
+            buff->Unlock(); fail(tr(L"视频数据不完整。"));
         }
         if (step<0) row+=size_t(-step)*(size.h-1);
     }
     Finally release([&]{ if(buf) buf->Unlock2D(); else buff->Unlock(); });
-    if (abs(int64_t(step)) < size.w*4) fail(L"视频数据格式无效。");
+    if (abs(int64_t(step)) < size.w*4) fail(tr(L"视频数据格式无效。"));
     if (!IsRectEmpty(&visible)) {
         if (visible.left<0 || visible.top<0 || visible.right>size.w || visible.bottom>size.h)
-            fail(L"无法读取视频可见区域。");
+            fail(tr(L"无法读取视频可见区域。"));
         row+=ptrdiff_t(visible.top)*step+visible.left*4;
         size=sizeOf(visible);
     }
