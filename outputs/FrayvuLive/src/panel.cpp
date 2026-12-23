@@ -193,66 +193,41 @@ struct Tools:Palette {
         text(caption,label,16,ink,650,1);
         bind(id,b,label,14);
     }
-    void comet(float x,float y,float scale){
-        // A scarf, a few streaks and a pair of paws keep the running cat
-        // recognizable even on the compact version used for long titles.
-        using winknya::art::Transform;
-        using winknya::art::Pen;
-        Transform placement(c,Matrix3x2F::Scale(scale,scale)*Matrix3x2F::Translation(x,y));
-        const Pen pen{c,p.factory.get(),p.ink.get()};
-        const bool onPaper=state.section==2 && !state.dark;
-        const UINT trail=state.dark?0x6195ed:onPaper?0xb0d4ff:white;
-        const UINT glint=state.dark?0xffcf80:0xff9959;
-        pen.star(43,14,5.5f,glint);
-        pen.star(152,42,4,trail);
-        pen.star(72,77,3,trail);
-        pen.oval(12,48,1.8f,1.8f,trail);
-        pen.oval(59,7,1.5f,1.5f,trail);
-        pen.oval(147,64,2,2,glint);
-        pen.line({4,36},{56,36},2.5f,trail);
-        pen.line({22,64},{67,64},4,trail);
-        pen.line({40,71},{49,71},2,trail);
-        pen.line({23,26},{32,26},2,trail);
-        Transform tilt(c,Matrix3x2F::Rotation(-8,{102,43}));
-        pen.oval(94,67,46,10,0x1c448a,.17f);
-        pen.shape({80,54},{{60,68,41,26,16,40},{37,38,37,60,75,62}},0xff7185);
-        pen.shape({80,52},{{56,56,56,10,26,19},{51,23,38,56,74,61}},0xff4967);
-        pen.shape({85,42},{{72,37,55,45,51,59},{49,68,58,72,75,71},
-                 {102,69,116,76,128,63},{140,50,110,41,85,42}},0x3979e5);
-        pen.oval(100,55,34,15,0xf74d69);
-        pen.oval(99,54,32,12,0xff7c8b);
-        pen.cat(104,33,.93f,0,true);
-        pen.oval(78,62,12,8,0x194997,.20f);
-        pen.oval(78,60,12,8,0xf6faff);
-        pen.oval(126,57,14,9,0x194997,.20f);
-        pen.oval(126,55,14,9,white);
-        for(float u:{0.f,4.f}){
-            pen.line({82+u,60},{81+u,64},1.35f,0xaec6ec);
-            pen.line({131+u,55},{130+u,59},1.5f,0xaec6ec);
-        }
-        pen.star(142,13,8,glint);
-        pen.star(69,10,3,trail);
+    void illustrated(Box b,float radius,float span) {
+        if(!p.portrait.draw(c,b,radius,span,state.dark?0x1b3556:0xe7f2ff,
+                            state.dark?0x303752:0xfce9ed,state.dark))
+            gradient(b,radius,blueSoft,state.dark?0x1c3252:0xd8eaff);
     }
     void windowCard(bool busy){
         const bool lit=!busy && (hover(Act::Choose)||state.focus==Act::Choose);
         const bool wide=!state.title.empty() && measure(state.title,15,600)>248;
         const auto holder=box(26,69,552,111);
-        gradient(holder,18,state.dark?0x1e3451:0xe6f2ff,state.dark?0x1f4d83:0x9eceff);
+        illustrated(holder,18,161);
         outline(inset(holder,.5f),17.5f,lit?accent:outlineBlue,lit?1.5f:1);
-        if(wide)comet(468,75,.45f);else comet(389,83,1.03f);
         const auto label=state.active?L"当前窗口":state.specific?L"已选窗口":L"目标窗口";
         text(box(46,81,77,26),label,14,navy,600);
         const wstring rate=to_wstring(state.refresh)+L" Hz";
         rect(box(116,83,68,22),8,state.dark?0x254a74:0xd1e6ff);
         text(box(116,83,68,22),rate,12.5f,navy,600,1,L"Segoe UI");
         if(state.hasProfile)text(box(199,81,185,26),L"已载入此应用配置",13,navy,500);
-        Box target=box(46,114,wide?512.f:338.f,46);
-        tint(box(46,116,target.right-46,46),12,shadow,.10f);
+        // Two lines keep long window names readable without covering the face.
+        const auto target=wide?box(46,110,367,56):box(46,114,338,46);
+        tint({target.left,target.top+2,target.right,target.bottom+2},12,shadow,.10f);
         rect(target,12,lit?raised:paper,lit?focus:outlineBlue);
         outline(box(62,129,21,14),2,blue,1.6f);
         stroke(72.5f,143,72.5f,147,blue);stroke(66,147,79,147,blue);
-        text(box(96,114,target.right-96-(busy?12:38),46),
-             state.title.empty()?L"自动选择前台窗口":state.title,15,black,600);
+        const float end=target.right-(busy?12:38);
+        if(wide){
+            com_ptr<IDWriteTextLayout> title;
+            check_hresult(p.fonts->CreateTextLayout(state.title.c_str(),UINT32(state.title.size()),
+                font(14,600,0,L"Microsoft YaHei UI",false),end-96,40,title.put()));
+            check_hresult(title->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK));
+            check_hresult(title->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,20,15));
+            c->DrawTextLayout({96,118},title.get(),color(black),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }else{
+            text({96,target.top,end,target.bottom},
+                 state.title.empty()?L"自动选择前台窗口":state.title,15,black,600);
+        }
         if(!busy){
             chevron(target.right-20,137,secondary);
             bind(Act::Choose,holder,L"选择游戏或视频窗口",18);
@@ -397,15 +372,14 @@ struct Tools:Palette {
             swprintf_s(buf,L"%.1f",value);
             return wstring(buf);
         };
-        gradient(box(26,68,552,142),17,blueSoft,state.dark?0x1c3252:0xd8eaff);
+        illustrated(box(26,68,552,142),17,185);
         outline(box(26.5f,68.5f,551,141),16.5f,outlineBlue);
-        comet(424,94,.78f);
         text(box(46,83,292,24),L"平均捕获 → 平均提交",13,secondary,500);
-        text(box(235,83,169,24),decimal(r.seconds)+L" 秒",13,secondary,500,2);
+        text(box(235,83,143,24),decimal(r.seconds)+L" 秒",13,secondary,500,2);
         auto rate=r.seconds>=.5 ? decimal(r.totalFrames/r.seconds)+L"  →  "+decimal(r.presents/r.seconds)+L"  FPS" :
                                    L"会话时间不足";
         text(box(46,107,365,53),rate,29,navy,650);
-        text(box(46,162,510,31),L"按画面变化计数，包含静止时间。实际显示还受系统合成与刷新率影响。",12.5f,dim);
+        text(box(46,162,340,31),L"统计包含静止画面，实际显示受系统合成和刷新率影响。",12.5f,secondary);
         card(box(26,225,552,228));
         wstring mode=r.goal?L"目标 "+to_wstring(r.goal)+L" FPS":L"固定 "+to_wstring(r.factor)+L" 倍";
         auto row=[&](int n,const wchar_t* label,const wstring& value){
@@ -428,8 +402,8 @@ struct Tools:Palette {
     }
     void help(){
         card(box(26,68,552,393));
-        text(box(47,85,420,35),L"第一次使用实时补帧",20,black,650);
-        comet(440,77,.58f);
+        illustrated(box(27,69,550,62),14,96);
+        text(box(47,83,394,35),L"第一次使用实时补帧",20,black,650);
         auto step=[&](int n,const wchar_t* cap,const wstring& desc){
             float y=136.f+float(n-1)*72.f;
             circle(61,y+14,13,blueSoft);
@@ -475,7 +449,7 @@ void Painter::draw(HDC dc,RECT client,const Page& state){
     else if(state.section==3)g.report();
     else g.main();
     HRESULT status=canvas->EndDraw();
-    if(status==D2DERR_RECREATE_TARGET){ink=nullptr;canvas=nullptr;}
+    if(status==D2DERR_RECREATE_TARGET){portrait={};ink=nullptr;canvas=nullptr;}
     else check_hresult(status);
 }
 Act Painter::locate(float x,float y)const{

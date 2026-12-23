@@ -1,6 +1,6 @@
-# WinkNya 1.10.0
+# WinkNya 1.10.1
 
-[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/v1.10.0) · [编译步骤](#编译和打包) · [测试记录](docs/测试记录.md)
+[下载 Windows x64 安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi) · [版本说明与校验](https://github.com/fulingmiao/WinkNya/releases/tag/v1.10.1) · [编译步骤](#编译和打包) · [测试记录](docs/测试记录.md)
 
 > 示例视频和工程链接对应本机交付目录。使用自己的素材即可录制与编辑。
 
@@ -10,17 +10,17 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 | --- | --- |
 | ![选择画面和声音](docs/home.png) | ![镜头和时间线](docs/combined.png) |
 
-## 1.10 的界面
+## 1.10.1 的界面
 
 新版从开始菜单打开 **WinkNya**。亮蓝底的眨眼猫和红点代表录屏，深蓝底的飞行猫代表 [WinkNya Live](../FrayvuLive/README.md)。
 
-- [全屏](docs/100.png)、[窗口](docs/windowHome.png)、[区域](docs/areaHome.png)与[白板](docs/boardHome100.png)各有一幅模式插图。插图仅在操作面板里显示。要更换录制设备、窗口或区域，可点选该卡片。
+- [全屏](docs/100.png)、[窗口](docs/windowHome.png)、[区域](docs/areaHome.png)与[白板](docs/boardHome100.png)共用项目首页的人物插画，窗口边框、选区和画纸随模式变化。点卡片可以选择录制目标。图片内置在应用中，无需联网，也不会叠加到白板或视频里。
 - [录制](docs/settings100.png)、[补帧](docs/autoSettings.png)和[通用](docs/moreDark.png)设置增加了分项图标，补帧页并列显示录制帧率和目标值。
 - [录后编辑](docs/review100.png)里，蓝色轨道用于放大，橙色轨道用于遮挡。播放头增加了描边。预览下方可直接点 **加镜头** 或 **加遮挡**。
 
 ## 反馈问题或建议
 
-从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.0&title=%5BWinkNya%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
+从首页右下角、**设置 → 通用** 或操作失败页面点 **反馈**，也可以[直接在 GitHub 填写](https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.1&title=%5BWinkNya%5D%20)。浏览器使用你自己的 GitHub 账号。软件只打开包含产品名和版本号的草稿，是否提交由你决定。Issue 公开可见，上传截图前请遮住个人信息。
 
 ## 分类保存和编码
 
@@ -70,7 +70,7 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 
 ## 在其他电脑上使用
 
-- 使用[当前用户安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
+- 使用[当前用户安装包](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-x64.msi)。中文安装向导会创建开始菜单项，可选择桌面快捷方式。安装结束能手动打开程序。再次运行同版安装包可以修复或卸载，保留用户的录制、工程、背景素材和偏好设置。此版本未做数字签名。
 - 目标环境为 Windows 10 2004（19041）及以上或 Windows 11 x64，需要系统图形捕获、Direct3D 11 和媒体组件。已在 Windows 11 x64 上测试。摄像头和麦克风需要访问权限。安装包自带编码库。使用内置引擎无需另装 FFmpeg、开发工具、浏览器内核、外部模型或 Lossless Scaling，可离线运行。
 - 可将带背景和鼠标的示例工程（本地 `示例/自定义背景与鼠标.mp4.qfz`）拖入应用，保留原片（本地 `示例/自定义背景与鼠标.mp4`）和“Frayvu Assets”文件夹。参见导出成片（本地 `Frayvu-录后选择预览.mp4`）和游戏转向对比（本地 `Frayvu-游戏转向对比.mp4`）。
 
@@ -85,7 +85,7 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 .\build.cmd
 ```
 
-首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.0/WinkNya-1.10.0-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
+首次构建需要下载依赖或指定本地源码缓存。完整[源码归档](https://github.com/fulingmiao/WinkNya/releases/download/v1.10.1/WinkNya-1.10.1-source.zip)含编进媒体库的依赖源码，构建工具另备。详情见[媒体库的构建说明](codecs/README.md)。已有 `build\media` 后可直接重编应用。只有 H.264 的开发构建无法制作正式安装包。
 
 可用 `.\build.cmd "$PWD\build\release"` 指定输出目录。脚本通过 vswhere 定位工具链，编译 HLSL，嵌入图标、版本信息和清单，以 C++20、/O2、/MT 生成主程序。正式包还包含 `WinkNyaMedia.dll` 和 `ThirdParty.txt`。运行 `.\tools\icon.ps1` 可用标题栏的同一份矢量图形重新生成 10 档尺寸的 Windows 图标。此脚本默认构建测试程序，已有最新测试程序时可以传入 `-TestBinary`，通过 `-Output` 可指定其他输出路径。添加 `-Live` 生成实时补帧版图标。
 
@@ -93,7 +93,7 @@ WinkNya 是面向 Windows x64 的中文录屏工具。录制、剪辑、镜头�
 
 ```powershell
 .\tools\package.ps1 -CompilerFolder 'C:\Tools\wix314'
-.\tests\installer.ps1 -Package '.\build\WinkNya-1.10.0-x64.msi'
+.\tests\installer.ps1 -Package '.\build\WinkNya-1.10.1-x64.msi'
 ```
 
 检查脚本使用受限安装会话，验证系统版本条件、当前用户安装范围、快捷方式和升级时的默认值，检查完成页的用户启动操作。该按钮使用 [Windows Installer Type 18](https://learn.microsoft.com/en-us/windows/win32/msi/custom-action-type-18) 调用安装完成后的程序，只与完成页的[按钮事件](https://learn.microsoft.com/en-us/windows/win32/msi/doaction-controlevent)关联。测试不执行安装、注册或启动操作。要发布下一版本，请同步调整 `src/app.rc`、`src/app.manifest`、`../FrayvuLive/src/feedback.hpp` 的版本常量、打包脚本版本号及安装测试里的预期值，更新 `tools/QingFrame.wxs` 的 Product Id，保留 UpgradeCode。需要签名时先签程序，再打包并签 MSI，最后重新计算校验值。

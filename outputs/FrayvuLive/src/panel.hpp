@@ -5,6 +5,7 @@
 #include <dwrite.h>
 #include <map>
 #include <tuple>
+#include "portrait.hpp"
 namespace live {
 enum class Act:int {
     None,Options,Help,Back,Choose,Fixed,Target,X2,X3,X4,Fps,Adaptive,Fast,Fine,
@@ -26,6 +27,7 @@ struct Painter {
     com_ptr<ID2D1Factory> factory;
     com_ptr<IDWriteFactory> fonts;
     com_ptr<ID2D1DCRenderTarget> canvas;
+    winknya::art::Portrait portrait;
     com_ptr<ID2D1SolidColorBrush> ink;
     // Cache the fixed set of text styles for the panel, never window titles or data.
     using FontKey=std::tuple<int,int,int,bool,wstring>;

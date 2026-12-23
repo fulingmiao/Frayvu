@@ -1,4 +1,7 @@
 #include "ui.hpp"
+#ifdef QF_TEST
+#include "../../FrayvuLive/tests/portrait_check.hpp"
+#endif
 #include <wtsapi32.h>
 #include <shlobj.h>
 namespace qf {
@@ -503,8 +506,7 @@ void App::snapshots(const fs::path& dir) {
         for (size_t i=3;i<im.bgra.size();i+=4) im.bgra[i]=255;
         SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
         savePng(dir/(wstring(name)+L".png"),im);
-        // These views have no media, pen swatches or cursor art. They should
-        // never show green application chrome in either appearance.
+        // Verify the actual painting and retain palette checks on all controls.
         const wstring view=name;
         if(view==L"home" || view==L"dark" || view==L"100" || view==L"125" || view==L"200" ||
            view==L"dark100" || view==L"long" || view.starts_with(L"feedback") || view.starts_with(L"boardHome") ||
@@ -514,9 +516,18 @@ void App::snapshots(const fs::path& dir) {
            view==L"rates" || view==L"ratesDark" || view==L"engine" ||
            view.starts_with(L"settings") || view.starts_with(L"encoding") || view==L"autoSettings" ||
            view==L"more" || view==L"moreDark") {
+            winknya::test::PortraitCheck photo;
+            if(page==Page::Home){
+                if(boardSelected)photo={264,148,143,99};
+                else if(target.mode==Mode::Window)photo={263,152,145,96};
+                else photo={246,126,186,136};
+                if(!photo.matches(im.bgra.data(),w,h,zoom,zoom))
+                    fail(view+L" 首页插画缺失或构图错误");
+            }
             for(size_t i=0;i<im.bgra.size();i+=4) {
                 auto* px=im.bgra.data()+i;
-                if(px[1]>px[2]+10 && px[1]>px[0]+3 && px[1]>50){
+                if(px[1]>px[2]+10 && px[1]>px[0]+3 && px[1]>50 &&
+                   !photo.contains(float(i/4%w)/zoom,float(i/4/w)/zoom)){
                     invalidChrome+=view+L" @ "+to_wstring(i/4%w)+L","+to_wstring(i/4/w)+L"  ";
                     break;
                 }

@@ -3,6 +3,7 @@
 #include <d2d1.h>
 #include <dwrite.h>
 #include <map>
+#include "../../FrayvuLive/src/portrait.hpp"
 namespace qf {
 struct FocusFrame;
 // Literal colours remain unchanged in both themes (video, pointer art and masks).
@@ -47,6 +48,7 @@ class Canvas {
     com_ptr<ID2D1Factory> factory;
     com_ptr<IDWriteFactory> write;
     com_ptr<ID2D1DCRenderTarget> dc;
+    winknya::art::Portrait portrait;
     com_ptr<ID2D1SolidColorBrush> solid;
     com_ptr<ID2D1StrokeStyle> round;
     std::map<int,com_ptr<IDWriteTextFormat>> fonts;

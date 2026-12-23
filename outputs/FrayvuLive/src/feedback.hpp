@@ -5,8 +5,8 @@
 
 namespace winknya::feedback {
 enum class Product { Recorder, Live };
-inline constexpr wchar_t recorderVersion[]=L"1.10.0";
-inline constexpr wchar_t liveVersion[]=L"1.3.0";
+inline constexpr wchar_t recorderVersion[]=L"1.10.1";
+inline constexpr wchar_t liveVersion[]=L"1.3.1";
 
 // The only inputs are these release constants. Never pass in a window title,
 // filename, device ID or diagnostic data. The browser handles sign-in and submission.

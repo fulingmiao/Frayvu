@@ -263,7 +263,7 @@ void App::setCountdown() {
     SetTimer(hwnd,1,50,nullptr);
 }
 
-// Native artwork scales with the rest of the panel, with no image assets.
+// The illustration belongs to the selector, never the whiteboard surface.
 void App::boardCard() {
     constexpr Box area{22,126,410,136};
     auto& c=canvas;

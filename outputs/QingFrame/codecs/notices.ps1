@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference='Stop'
 $notices=New-Object Text.StringBuilder
 [void]$notices.AppendLine(@"
-WinkNya Media 1.10.0
+WinkNya Media 1.10.1
 ==================
 WinkNya uses FFmpeg (https://ffmpeg.org/) through the replaceable
 WinkNyaMedia.dll shared library. WinkNyaMedia and its FFmpeg components
@@ -13,7 +13,7 @@ are available under the GNU LGPL version 2.1 or later, without warranty.
 The DLL can be rebuilt or replaced with an ABI-compatible build. Modification
 and reverse engineering for debugging such modifications are permitted.
 The corresponding source, exact versioned dependency archives and build
-instructions are provided with the installer in WinkNya-1.10.0-source.zip.
+instructions are provided with the installer in WinkNya-1.10.1-source.zip.
 See outputs/QingFrame/codecs. FFmpeg configure is adapted to recognize
 localized MSVC compiler output. The library is configured without GPL,
 nonfree components or network access.

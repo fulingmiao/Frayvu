@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "portrait_check.hpp"
 #include "cadence.hpp"
 #include <cstdio>
 #include <filesystem>
@@ -25,10 +26,16 @@ void panel(Painter& paint,const Page& page,int dpi,const wchar_t* stem){
     GdiFlush();
     const auto pixels=static_cast<const BYTE*>(data);
     test((pixels[2]<100)==page.dark,L"主题背景错误");
-    // The app palette contains no video or user-selected swatches.
+    winknya::test::PortraitCheck photo;
+    if(page.section==0)photo={417,69,161,111};
+    if(page.section==2)photo={481,69,96,62};
+    if(page.section==3)photo={393,68,185,142};
+    const float sx=float(w)/panelW,sy=float(h)/panelH;
+    if(photo.width)test(photo.matches(pixels,w,h,sx,sy),L"面板插画缺失或构图错误");
     for(int i=0;i<w*h;i++) {
         auto pixel=pixels+i*4;
-        if(pixel[1]>pixel[2]+10 && pixel[1]>pixel[0]+3 && pixel[1]>50)
+        if(pixel[1]>pixel[2]+10 && pixel[1]>pixel[0]+3 && pixel[1]>50 &&
+           !photo.contains((i%w)/sx,(i/w)/sy))
             fail((wstring(stem)+L" 控件颜色偏绿 "+to_wstring(i%w)+L","+to_wstring(i/w)).c_str());
     }
     int n=0;
@@ -80,6 +87,7 @@ void ui(){
     panel(p,page,144,L"home150");
     panel(p,page,120,L"home125");
     panel(p,page,192,L"home200");
+    panel(p,page,288,L"home300");
     test(styleCount==p.styles.size(),L"缩放时重复创建字体");
     page.dark=true;panel(p,page,96,L"home-dark");panel(p,page,144,L"home-dark150");page.dark=false;
     page.focus=Act::Choose;page.hover=Act::Choose;panel(p,page,96,L"home-hover");
@@ -110,6 +118,12 @@ void ui(){
     panel(p,page,96,L"target");
     page.hover=Act::Choose;panel(p,page,96,L"target-hover");page.hover=Act::None;
     page.dark=true;panel(p,page,96,L"target-dark");page.dark=false;
+    { auto longTitle=page;
+      longTitle.title=wstring(260,L'W');
+      panel(p,longTitle,120,L"long-target");
+      longTitle.title=L"星空下的取景练习"+wstring(80,L'静')+L" · WinkNya";
+      longTitle.dark=true;
+      panel(p,longTitle,144,L"long-target-dark"); }
     page.active=true;page.r.source=30;page.r.output=60;page.o.target=0;
     panel(p,page,96,L"running");
     page.dark=true;panel(p,page,96,L"running-dark");page.dark=false;

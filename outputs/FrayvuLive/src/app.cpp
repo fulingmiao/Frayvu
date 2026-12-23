@@ -592,7 +592,7 @@ public:
         confirm(page.section==0 && !IsWindowVisible(window),L"窗口初始状态");
         action(Act::Feedback);
         confirm(page.section==0 && !job && !armed && winknya::feedback::lastDraft==
-            L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.0&title=%5BWinkNya%20Live%5D%20",
+            L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%20Live%201.3.1&title=%5BWinkNya%20Live%5D%20",
             L"反馈草稿地址错误");
         winknya::feedback::lastDraft.clear();
         const bool initialTheme=page.dark;

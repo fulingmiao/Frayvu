@@ -221,7 +221,7 @@ void displayChecks(HINSTANCE instance) {
         auto feedbackIndex=app.hit({389,524});
         expect(feedbackIndex>=0 && app.hits[feedbackIndex].hint.find(L"GitHub")!=wstring::npos,L"feedback target at each DPI");
     }
-    const auto feedbackUrl=L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.0&title=%5BWinkNya%5D%20";
+    const auto feedbackUrl=L"https://github.com/fulingmiao/WinkNya/issues/new?template=feedback.yml&build=WinkNya%201.10.1&title=%5BWinkNya%5D%20";
     click(389,524);
     expect(app.page==Page::Home && winknya::feedback::lastDraft==feedbackUrl,L"recorder feedback draft, public constants only");
     winknya::feedback::lastDraft.clear();

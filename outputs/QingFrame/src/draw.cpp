@@ -32,7 +32,7 @@ void Canvas::begin(HDC h,int w,int ht,float dpi) {
 }
 void Canvas::end() {
     HRESULT hr=dc->EndDraw();
-    if (hr==D2DERR_RECREATE_TARGET) {solid=nullptr; dc=nullptr;}
+    if (hr==D2DERR_RECREATE_TARGET) {portrait={}; solid=nullptr; dc=nullptr;}
     else check_hresult(hr);
 }
 void Canvas::box(Box r,float radius,Color c,float alpha) {
